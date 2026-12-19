@@ -1,0 +1,39 @@
+# wl-xcamacq, created 2026-12-19 on the PI's approval of its design that day.
+# Named wl-camacq on 2026-11-20 for camera frame capture; narrowed to the
+# behavior cameras on 2026-12-12 when the eye cameras became wl-xeyes'.
+schema: 1
+slug: wl-xcamacq
+class: application
+lifecycle: scaffolded
+visibility: public
+remote: https://github.com/westerberg-lab-be/wl-xcamacq.git
+
+summary: >-
+  The lab's behavior-sensing system. On the rig's camera PC it runs the
+  behavior cameras, tracks face, hands and mouth live with trained pose models
+  on the GPU, turns them into named signals for wl-xcon, and records the video
+  and measurements for wl-xpreproc. Shares wl-xeyes' lower layer as a library.
+
+status:
+  phase: >-
+    Design approved 2026-12-19; nothing is built. Where the build is lives in
+    docs/CHECKPOINT.md.
+  next: >-
+    See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
+  describes: HEAD
+
+# The camera computer of a rig (rig/cam), not bought yet.
+runs_on: [rig/cam]
+builds_on: [dws, mws]
+
+third_party: []
+
+requires: []
+
+consumes:
+  - name: session-id
+    why: >-
+      Recordings go in the session's folder, under the identity the sync box
+      minted for it.
+
+publishes: []

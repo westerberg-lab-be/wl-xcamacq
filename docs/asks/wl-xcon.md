@@ -1,0 +1,36 @@
+# What wl-xcamacq asks of wl-xcon
+
+Nothing here is done in wl-xcon by us. Each part names the contract it rests on. Later tasks of the plan add their
+parts to this file; what wl-xcon answers comes back here.
+
+## 1. The signals message (the design's §5)
+
+**Adopt the format, then own it:** [the contract](../contracts/signals-message.md), with the golden files in
+`tests/golden/message-v1/`. Until then this repository governs it, and a change wanted there is a change made here
+first.
+
+**A reader of its own, in the Rust trial engine, where eye windows live** (the design's §5: the reader, the
+signals-as-windows and the "not measured" rule live wherever wl-xcon's eye windows live, and after the trial-engine
+brainstorm that is the Rust engine). It is judged by the golden files and against `wl_xcamacq.message.Reader`, which
+is the reference for which records are given and what is counted:
+- **It empties the queue once each refresh without allocating.** The reference does allocate: it fixes the answers,
+  not the method.
+- **It takes tables outside that loop.** A table message is up to 8160 bytes of JSON and is parsed when it comes, not
+  in the refresh; the loop only looks a layout up by the table id each pulses message carries.
+- **It never reads pulses by a table it does not hold.** Those records are counted (`unknown_table`) and never given,
+  even after their table comes. A model changed mid-session sends its new table before any record laid out by it,
+  and the table is sent again once a second.
+- **It takes the table id as the CRC-32 of the bytes it received**, and refuses a table whose bytes are not the
+  canonical form the contract states. It needs to write no JSON.
+- **"Not measured" always carries its reason** (the record's `why`), and a task check that depends on a signal not
+  measured says "not measured", never pass or fail (the design's §4.4).
+- **Each message repeats the record before**, so one lost message costs nothing. `lost` counts only what the
+  reference counts; `restarts` counts new run numbers.
+- **The two times:** the middle of the exposure on the rig's clock (header flag bit 0 says it is trusted; otherwise
+  it is this PC's own clock), and in lab time, each with its error. Record flag bit 0 says the time is only an
+  arrival time.
+
+**It answers this program's time messages as it answers wl-xeyes'.** wl-xeyes' `docs/contracts/time-messages.md`
+says the rig sends each question back to where it came from, so it answers whoever asks; this program asks over the
+same direct link, with the same 32-byte question, through the shared layer (`xcore`). Nothing new is asked here
+beyond answering a second asker.

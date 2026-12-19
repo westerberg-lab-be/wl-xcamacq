@@ -8,7 +8,8 @@ experiment controller, wl-xcon. It records the video and the measurements for of
 It shares the lower layer of wl-xeyes, the lab's eye tracker, as a library: cameras, timing, recording
 and the console's link.
 
-**Status:** design approved 2026-12-19; nothing is built yet. Where the build is lives in
+**Status:** design approved 2026-12-19; the build has begun: the message to wl-xcon is fixed byte by byte
+(`docs/contracts/signals-message.md`), and nothing runs a camera yet. Where the build is lives in
 `docs/CHECKPOINT.md`. The design is `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`.
 
 License: Apache-2.0 (`LICENSE`).

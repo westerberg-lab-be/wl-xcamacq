@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wl-xcamacq"
+description = "The lab's behavior-sensing system: the Python side (reference readers, simulation, tests, tools)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = [
+  "numpy>=2",    # the tests' random buffers now; the simulated rig and the reference judges from the plan's Task 3 on
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",   # the suite
+  "coverage>=7.10", # tools/mutate.py's map: which tests reach each function
+  "cmake>=3.28", # the C++ build, where the system has none
+  "ninja",       # the C++ build, where the system has none
+]
+
+[tool.setuptools]
+packages = ["wl_xcamacq"]
+
+[tool.setuptools.dynamic]
+version = { attr = "wl_xcamacq.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools"]

@@ -1,0 +1,83 @@
+name: ci
+
+# **Small on purpose**, as wl-xeyes' is. The organization's repositories share one pool of job slots, and the PI
+# wants CI use kept down (2026-12-08). So:
+#   - a push runs ONE job: build and test on Linux, the GPU build off;
+#   - a newer push to the same ref cancels the older run;
+#   - the full check runs only when a person starts it (Actions > ci > Run workflow), once per branch, just before
+#     its merge is asked for. It is never cancelled by a push.
+# Mutation runs in the full check only: `tools/mutation_gate.py` breaks each Python function in turn and the tests
+# must notice. C++ checks are shown able to fail by hand.
+# GPU tests carry the ctest label `gpu` and never run here: no runner of this workflow has an NVIDIA GPU.
+#
+# A pull request from a branch of this repository has already run as a push, so only a fork's runs.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  test:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-24.04
+    # Not measured on GitHub's runner yet: nothing here has been pushed. A guess, with room.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF
+      - run: cmake --build build
+      - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error
+      - run: pytest -q
+
+  full:
+    # Both compilers; the sanitizers on one of them; both ends of the Python range.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cxx: g++, python: "3.11", sanitize: "ON" }
+          - { cxx: clang++, python: "3.13", sanitize: "OFF" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: >-
+          cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DXCAMACQ_SANITIZE=${{ matrix.sanitize }}
+      - run: cmake --build build
+      - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error
+      - run: pytest -q
+
+  mutation:
+    # Part of the full check, never of a push. It changes files in place, so it has a checkout of its own.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - run: cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF
+      - run: cmake --build build
+      - run: python tools/mutation_gate.py --all

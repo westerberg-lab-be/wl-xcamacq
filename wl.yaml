@@ -16,8 +16,9 @@ summary: >-
 
 status:
   phase: >-
-    Design approved 2026-12-19; nothing is built. Where the build is lives in
-    docs/CHECKPOINT.md.
+    Design approved 2026-12-19. The signals message is fixed byte by byte, with
+    golden files and a reference reader; nothing runs a camera yet. Where the
+    build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
   describes: HEAD
@@ -26,7 +27,39 @@ status:
 runs_on: [rig/cam]
 builds_on: [dws, mws]
 
-third_party: []
+third_party:
+  - name: cpp-compiler
+    constraint: "C++20"
+    why: >-
+      The live path's language (design §11). CI builds with Ubuntu 24.04's g++
+      on every push and with its clang++ as well in the full check.
+  - name: cmake
+    constraint: ">=3.28"
+    why: Builds the C++ side. 3.28 is Ubuntu 24.04's, as in wl-xeyes.
+  - name: googletest
+    constraint: ">=1.18"
+    why: The C++ tests. Fetched by hash when not installed; never shipped.
+  - name: nlohmann-json
+    constraint: "==3.12.0"
+    why: >-
+      Reads and writes the signals message's table in C++. Fetched by hash
+      under wl-xeyes' declaration; its headers only.
+  - name: python
+    constraint: ">=3.11"
+    why: >-
+      The reference readers, tests and tools. The floor wl-xeyes has. Nothing
+      in Python runs in a session's live path.
+  - name: numpy
+    constraint: ">=2"
+    why: >-
+      The tests' random buffers; the simulated rig and the reference judges
+      from the plan's Task 3 on. Never in a session.
+  - name: pytest
+    constraint: ">=8"
+    why: The Python tests. Tests only.
+  - name: coverage
+    constraint: ">=7.10"
+    why: Tells the mutation tool which tests reach each function. Tests only.
 
 requires: []
 
@@ -42,4 +75,18 @@ consumes:
       opened partway through a session places itself by it (design §3.3).
       This package records the line and decodes it only to check it.
 
-publishes: []
+publishes:
+  - name: behavior-signals
+    kind: document
+    at: docs/contracts/signals-message.md
+    stability: provisional
+    what: >-
+      What the behavior system sends wl-xcon for every set of its cameras,
+      byte by byte: a table naming each camera's keypoints, the pairs' 3D
+      points, the named signals and the sound features, and then one or two
+      records a message laid out by it, with each keypoint, each signal's state
+      and its reason when not measured, and the exposure's time on the rig's
+      clock and on lab time. Format version 1, at most 8192 bytes a message.
+      Golden files in tests/golden/message-v1/; the reference reader is
+      wl_xcamacq.message.Reader. wl-xcon owns the format once it adopts it
+      (docs/asks/wl-xcon.md); provisional until then.

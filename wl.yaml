@@ -35,5 +35,11 @@ consumes:
     why: >-
       Recordings go in the session's folder, under the identity the sync box
       minted for it.
+  - name: barcode-codec
+    why: >-
+      Every frame carries the state of the sync box's barcode line, which is
+      how wl-xpreproc places the video on the session's clock, and a camera
+      opened partway through a session places itself by it (design §3.3).
+      This package records the line and decodes it only to check it.
 
 publishes: []

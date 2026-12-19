@@ -1,0 +1,151 @@
+# A TEST FIXTURE, NOT A LIST: the design's §4.4 examples as named signals, for the simulated rig of
+# tests/fixtures/rig/small.toml (192 x 120 cameras, the puppet of wl_xcamacq/simrig.py). No list of signals ships (the
+# plan's Call 14): the PI settles it with the first task that needs one. Every name, place and threshold here is test
+# data, and so are the bands: the plan picks no science-facing number (its Call 13).
+#
+# The rules and their keys: docs/contracts/signals.md. Every key is required; nothing has a default.
+
+[sound]
+window_ms = 10.0
+shaking_high_pass_hz = 5.0
+sentinel_tolerance_v = 0.05  # ASSUMED (the plan's Task 7)
+sentinel_hold_ms = 20.0      # ASSUMED (the plan's Task 7)
+band1_low_hz = 300.0         # test data: a "licking" band for the simulation's tones
+band1_high_hz = 1500.0
+# band2 has no edges: its features are not measured, "not set".
+
+# From video -------------------------------------------------------------------------------------------------------
+
+[signal.hand_up_left]
+kind = "inside"
+camera = "body_left"
+keypoint = "hand_l"
+polygon = [[0.0, 0.0], [96.0, 0.0], [96.0, 30.0], [0.0, 30.0]]
+floor = 0.5
+on_after_ms = 30.0
+off_after_ms = 50.0
+
+[signal.hand_up_right]
+kind = "inside"
+camera = "body_right"
+keypoint = "hand_r"
+polygon = [[96.0, 0.0], [192.0, 0.0], [192.0, 30.0], [96.0, 30.0]]
+floor = 0.5
+on_after_ms = 30.0
+off_after_ms = 50.0
+
+[signal.hand_at_lever]
+kind = "inside"
+camera = "body_right"
+keypoint = "hand_r"
+polygon = [[116.0, 62.0], [140.0, 62.0], [140.0, 86.0], [116.0, 86.0]]
+floor = 0.5
+on_after_ms = 20.0
+off_after_ms = 20.0
+
+[signal.mouth_open]
+kind = "apart"
+camera = "face_left"
+keypoints = ["mouth_top", "mouth_low"]
+reference = ["eye_l", "eye_r"]
+ratio = 0.3
+floor = 0.5
+on_after_ms = 20.0
+off_after_ms = 40.0
+
+[signal.tongue_seen]
+kind = "seen"
+camera = "face_left"
+keypoint = "tongue"
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 30.0
+
+[signal.face_to_screen]
+kind = "apart"
+camera = "face"  # a pair: 3D, so "not measured: not calibrated" until stereo (the plan's Call 15)
+keypoints = ["eye_l", "eye_r"]
+reference = ["nose", "chin"]
+ratio = 1.0
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.present]
+kind = "present"
+camera = "body_left"
+keypoints = ["hand_l", "hand_r", "wrist_l", "wrist_r", "elbow_l", "elbow_r", "shoulder_l", "shoulder_r", "hip_l",
+             "hip_r", "foot_l", "foot_r"]
+share = 0.5
+floor = 0.5
+on_after_ms = 100.0
+off_after_ms = 500.0
+
+[signal.moving]
+kind = "moving"
+camera = "body_left"
+keypoints = ["shoulder_l", "shoulder_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 200.0
+speed = 0.3
+floor = 0.5
+on_after_ms = 50.0
+off_after_ms = 300.0
+
+# From sound and the accelerometer ---------------------------------------------------------------------------------
+
+[signal.voice]
+kind = "sound"
+feature = "loudness"
+above = -30.0
+on_after_ms = 20.0
+off_after_ms = 50.0
+
+[signal.voice_left]
+kind = "sound"
+feature = "side"
+above = 3.0
+on_after_ms = 20.0
+off_after_ms = 50.0
+
+[signal.lick_heard]
+kind = "sound"
+feature = "band1_left"
+above = -40.0
+on_after_ms = 0.0
+off_after_ms = 30.0
+
+[signal.chewing_heard]
+kind = "sound"
+feature = "band2_left"
+above = -40.0
+on_after_ms = 0.0
+off_after_ms = 30.0
+
+[signal.loud_noise]
+kind = "sound"
+feature = "loudness"
+above = -10.0
+on_after_ms = 0.0
+off_after_ms = 100.0
+
+[signal.shaking]
+kind = "sound"
+feature = "shaking"
+above = -20.0
+on_after_ms = 50.0
+off_after_ms = 200.0
+
+# Combined ---------------------------------------------------------------------------------------------------------
+
+[signal.licking]
+kind = "any"
+of = ["tongue_seen", "lick_heard"]
+on_after_ms = 0.0
+off_after_ms = 30.0
+
+[signal.both_hands_up]
+kind = "all"
+of = ["hand_up_left", "hand_up_right"]
+on_after_ms = 0.0
+off_after_ms = 0.0

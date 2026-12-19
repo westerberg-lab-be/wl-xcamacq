@@ -116,7 +116,9 @@ RETURNS: dict[str, str] = {
     "message": "None",
     "poseref": "None",
     "rig": "None",
+    "signalsref": "None",
     "simrig": "None",
+    "simsound": "None",
     "truth": "None",
 }
 

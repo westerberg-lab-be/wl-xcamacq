@@ -1,0 +1,13 @@
+# AN EXAMPLE, NOT A CHOICE: an acquisition card in the camera PC, for simulation and tests. No card is chosen (the
+# design's §3.4 names an NI PCIe card if a slot is free, else a USB one); nothing here is read from a card's data sheet.
+#
+# It takes the sync box's buffered copies of MIC (the left microphone), MIC2 (the right), ACC and BARCODE_RAW. Every key
+# is required but `delay_ms`, and a key not listed here is refused by name (docs/contracts/signals.md, "The acquisition
+# card"). Read by `wl_xcamacq/simsound.py` and by `load_daq` in C++.
+
+name = "example"
+rate_hz = 50000.0
+volts = [-10.0, 10.0]
+channels = ["MIC", "MIC2", "ACC", "BARCODE_RAW"]
+# delay_ms: from a block's last sample to its arrival here. Left out until it is measured: until then, sound is placed
+# by its arrival alone, and each record says so.

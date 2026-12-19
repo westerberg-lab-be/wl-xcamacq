@@ -27,6 +27,15 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
   `wl_xcamacq/frames.py`, golden files in `tests/golden/frame-v1/` by `tools/make_golden_frames.py`);
   `wl_xcamacq/simrig.py` (`draw`, `Script`, `Event`, `SimRun`: a puppet's four views, its truth file, its frames, the
   barcode; `SimRun.channels` is left for Task 7's `simsound.draw`); `tools/make_footage.py` (PGMs to `XCFR`).
+- **Done on `build-1`: Task 7, signals and sound features, in simulation** (`docs/contracts/signals.md`). A signal
+  file (`[sound]` and `[signal.<name>]`, every number a setting, none defaulted; `tests/fixtures/signals/example.toml`
+  is a fixture, not the lab's list) read by `load_signals` (C++, toml++) and `signalsref.load`; eight rule kinds with
+  holds, change counts and "not measured" with the lowest reason (`include/xcamacq/signals.hpp`). The acquisition
+  card: `Daq`, `SimDaq`, `FileDaq` (`include/xcamacq/daq.hpp`, `daq/example.toml` an example, its data file `XCDQ`);
+  `Sound` (`include/xcamacq/sound.hpp`) gives the nine features per set, the -5.0 V sentinel not measured. The judge is
+  `wl_xcamacq/signalsref.py`; `wl_xcamacq/simsound.py` draws a run's channels. C++ and Python agree set by set through
+  `xcamacq_replay` (`tests/cpp/replay.cpp`, `tests/signals_replay.py`). Asks: wl-xtasks' event codes
+  (`docs/asks/wl-xtasks.md`, XA-001) and wl-xcon's "not drinking" warning (`docs/asks/wl-xcon.md` §2).
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -36,12 +45,14 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
     ctest --test-dir build -LE gpu --output-on-failure --no-tests=error && .venv/bin/pytest -q
 
 ## What is next
-1. The plan's order from here: Tasks 7 and 5 (they need nothing from wl-xeyes). Task 1 (`xcore`) waits for
+1. The plan's order from here: Task 5 (it needs nothing from wl-xeyes). Task 1 (`xcore`) waits for
    wl-xeyes' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
    the `FetchContent` and Python pins of wl-xeyes, `requires: wl-xeyes`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.
 2. The full check (`ci.yml`, started by hand) has not run: nothing is pushed. It runs once, before the merge ask.
+3. `sentinel_tolerance_v` (0.05 V) and `sentinel_hold_ms` (20 ms) in the signal fixture are ASSUMED; the sync box's
+   numbers set them when it is built (the design's §3.4).
 
 ## Open with the PI
 - ONNX Runtime bundles Eigen under MPL-2.0, a file-level copyleft (`docs/dependencies.md`): whether the dependency

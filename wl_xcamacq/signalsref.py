@@ -1,0 +1,601 @@
+"""Named signals and sound features, as `docs/contracts/signals.md` states them: the reference reading, and the judge
+that `include/xcamacq/signals.hpp` and `sound.hpp` are held to.
+
+- `load(path, table)` reads a signal file against the message's table; `SignalsError` names the setting that is wrong.
+- `Signals(signal_set, rate_hz).step(set, keypoints, status, features)` gives each signal's state, reason and count of
+  changes for one set, as C++ `Signals::step` does.
+- `SoundRef` computes a set's sound features from a card's samples, as C++ `Sound` does, with numpy's FFT where C++
+  runs one Goertzel filter a bin; `sentinel_dead` and `placed_ns` are the contract's rules for the −5.0 V sentinel and
+  for placing samples in time.
+
+Plain and slow on purpose: a judge, never in a session. No list of signals ships; the fixture is a test's.
+"""
+
+from __future__ import annotations
+
+import math
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from wl_xcamacq.message import CameraEntry, PairEntry, SignalState, Table
+
+KINDS = ("inside", "apart", "seen", "present", "moving", "sound", "any", "all")
+#: The keys each kind requires, in the order they are checked; nothing else is taken (the contract's table).
+KEYS = {
+    "inside": ("camera", "keypoint", "polygon", "floor", "on_after_ms", "off_after_ms"),
+    "apart": ("camera", "keypoints", "reference", "ratio", "floor", "on_after_ms", "off_after_ms"),
+    "seen": ("camera", "keypoint", "floor", "on_after_ms", "off_after_ms"),
+    "present": ("camera", "keypoints", "share", "floor", "on_after_ms", "off_after_ms"),
+    "moving": ("camera", "keypoints", "reference", "window_ms", "speed", "floor", "on_after_ms", "off_after_ms"),
+    "sound": ("feature", "above", "on_after_ms", "off_after_ms"),
+    "any": ("of", "on_after_ms", "off_after_ms"),
+    "all": ("of", "on_after_ms", "off_after_ms"),
+}
+SOUND_KEYS = ("window_ms", "shaking_high_pass_hz", "sentinel_tolerance_v", "sentinel_hold_ms")
+BAND_KEYS = ("band1_low_hz", "band1_high_hz", "band2_low_hz", "band2_high_hz")
+#: The sound features, in the order they are computed and named in the message's table.
+FEATURES = ("level_left", "level_right", "side", "band1_left", "band1_right", "band2_left", "band2_right", "loudness",
+            "shaking")
+SENTINEL_V = -5.0
+POWER_FLOOR = 1e-20
+KEEP_MS = 1000.0
+
+OFF, ON, NOT_MEASURED = 0, 1, 2
+#: A slot's status to the reason a signal reading it is not measured: no frame and lost are the camera (1), a wrong
+#: lamp is the lamp (2), no model the model (3).
+_STATUS_WHY = {0: 0, 1: 1, 2: 1, 3: 2, 4: 3}
+_POSITIONS = ("inside", "apart", "moving")  # the kinds that read a keypoint's place, and so its likelihood's floor
+
+
+class SignalsError(ValueError):
+    """A signal file that cannot be used. `key` names the setting: `signal.<name>.<key>` or `sound.<key>`."""
+
+    def __init__(self, message: str, key: str):
+        super().__init__(message)
+        self.key = key
+
+
+@dataclass(frozen=True)
+class SoundSettings:
+    window_ms: float
+    shaking_high_pass_hz: float
+    sentinel_tolerance_v: float
+    sentinel_hold_ms: float
+    band1: tuple[float, float] | None = None
+    band2: tuple[float, float] | None = None
+
+
+@dataclass
+class Rule:
+    name: str
+    kind: str
+    slot: int = -1
+    pair: bool = False
+    keypoints: tuple[int, ...] = ()  # indices into every keypoint, table order
+    reference: tuple[int, int] = (0, 0)
+    polygon: tuple[tuple[float, float], ...] = ()
+    feature: int = 0
+    band: int = 0
+    of: tuple[int, ...] = ()
+    floor: float = 0.0
+    on_after_ms: float = 0.0
+    off_after_ms: float = 0.0
+    ratio: float = 0.0
+    share: float = 0.0
+    window_ms: float = 0.0
+    speed: float = 0.0
+    above: float = 0.0
+
+
+@dataclass
+class SignalSet:
+    rules: list[Rule]  # in the table's order of signals
+    order: list[int]  # every any and all after what it reads
+    sound: SoundSettings
+    keypoints: int  # the table's, all cameras'
+    features: int  # the table's sound features
+
+
+def feature_band(name: str) -> int:
+    return 1 if name.startswith("band1_") else 2 if name.startswith("band2_") else 0
+
+
+# ---- Reading a signal file ------------------------------------------------------------------------------------------
+
+
+def _number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+class _Reader:
+    def __init__(self, path: Path, table: Table):
+        self.path = path
+        self.table = table
+        self.roles = {c.role: c for c in table.cameras}
+        self.pairs = {p.name: p for p in table.pairs}
+        self.offsets = [sum(len(c.keypoints) for c in table.cameras[:k]) for k in range(len(table.cameras))]
+
+    def fail(self, key: str, why: str):
+        raise SignalsError(f"{self.path}: {key}: {why}", key)
+
+    def number(self, values: dict, where: str, key: str, low=None, high=None, above=None, below=None) -> float:
+        v = values[key]
+        name = f"{where}.{key}"
+        if not _number(v):
+            self.fail(name, "is not a number")
+        if low is not None and v < low:
+            self.fail(name, f"is below {low:g}")
+        if high is not None and v > high:
+            self.fail(name, f"is above {high:g}")
+        if above is not None and v <= above:
+            self.fail(name, f"is not above {above:g}")
+        if below is not None and v >= below:
+            self.fail(name, f"is not below {below:g}")
+        return float(v)
+
+    def sound(self, document: dict) -> SoundSettings:
+        if "sound" not in document:
+            self.fail("sound", "is missing")
+        values = document["sound"]
+        if not isinstance(values, dict):
+            self.fail("sound", "is not a table")
+        for key in SOUND_KEYS:
+            if key not in values:
+                self.fail(f"sound.{key}", "is missing")
+        unknown = sorted(set(values) - set(SOUND_KEYS) - set(BAND_KEYS))
+        if unknown:
+            self.fail(f"sound.{unknown[0]}", "is unknown")
+        window = self.number(values, "sound", "window_ms", above=0)
+        high_pass = self.number(values, "sound", "shaking_high_pass_hz", low=0)
+        tolerance = self.number(values, "sound", "sentinel_tolerance_v", above=0)
+        hold = self.number(values, "sound", "sentinel_hold_ms", above=0)
+        bands = []
+        for b in (1, 2):
+            low_key, high_key = f"band{b}_low_hz", f"band{b}_high_hz"
+            if (low_key in values) != (high_key in values):
+                self.fail(f"sound.{high_key if low_key in values else low_key}", "is missing: a band has both edges or none")
+            if low_key not in values:
+                bands.append(None)
+                continue
+            low = self.number(values, "sound", low_key, low=0)
+            high = self.number(values, "sound", high_key, above=low)
+            bands.append((low, high))
+        return SoundSettings(window, high_pass, tolerance, hold, bands[0], bands[1])
+
+    def names_of(self, where: str, camera: str) -> tuple[tuple[str, ...], int]:
+        """The keypoint names `camera` offers and where its keypoints begin among all of them (-1 for a pair)."""
+        if camera in self.roles:
+            entry = self.roles[camera]
+            return entry.keypoints, self.offsets[entry.slot]
+        return self.pairs[camera].points, -1
+
+    def keypoint(self, where: str, key: str, name, camera: str) -> int:
+        names, offset = self.names_of(where, camera)
+        if not isinstance(name, str) or name not in names:
+            self.fail(f"{where}.{key}", f"names no keypoint of {camera}: {name!r}")
+        return names.index(name) + max(offset, 0)
+
+    def keypoint_list(self, where: str, key: str, values: dict, camera: str, count=None) -> tuple[int, ...]:
+        v = values[key]
+        if not isinstance(v, list) or not v or (count is not None and len(v) != count):
+            self.fail(f"{where}.{key}", f"is not a list of {count if count else 'one or more'} keypoint names")
+        if len(set(map(str, v))) != len(v):
+            self.fail(f"{where}.{key}", "names a keypoint twice")
+        return tuple(self.keypoint(where, key, name, camera) for name in v)
+
+    def rule(self, name: str, values, all_names: list[str]) -> Rule:
+        where = f"signal.{name}"
+        if not isinstance(values, dict):
+            self.fail(where, "is not a table")
+        if "kind" not in values:
+            self.fail(f"{where}.kind", "is missing")
+        kind = values["kind"]
+        if kind not in KINDS:
+            self.fail(f"{where}.kind", f"is not one of {', '.join(KINDS)}: {kind!r}")
+        keys = KEYS[kind]
+        for key in keys:
+            if key not in values:
+                self.fail(f"{where}.{key}", "is missing")
+        unknown = sorted(set(values) - set(keys) - {"kind"})
+        if unknown:
+            self.fail(f"{where}.{unknown[0]}", "is unknown")
+        rule = Rule(name, kind)
+        for key in keys:
+            v = values[key]
+            if key == "camera":
+                if not isinstance(v, str) or (v not in self.roles and v not in self.pairs):
+                    self.fail(f"{where}.camera", f"is not a camera's role or a pair's name in the table: {v!r}")
+                rule.pair = v not in self.roles
+                rule.slot = -1 if rule.pair else self.roles[v].slot
+            elif key == "keypoint":
+                rule.keypoints = (self.keypoint(where, key, v, values["camera"]),)
+            elif key == "keypoints":
+                rule.keypoints = self.keypoint_list(where, key, values, values["camera"], 2 if kind == "apart" else None)
+            elif key == "reference":
+                rule.reference = self.keypoint_list(where, key, values, values["camera"], 2)
+            elif key == "polygon":
+                if not isinstance(v, list) or len(v) < 3 or not all(
+                    isinstance(p, list) and len(p) == 2 and all(_number(c) for c in p) for p in v
+                ):
+                    self.fail(f"{where}.polygon", "is not a list of three or more [x, y] corners")
+                rule.polygon = tuple((float(p[0]), float(p[1])) for p in v)
+            elif key == "feature":
+                if not isinstance(v, str) or v not in self.table.sound:
+                    self.fail(f"{where}.feature", f"is not a sound feature of the table: {v!r}")
+                rule.feature = self.table.sound.index(v)
+                rule.band = feature_band(v)
+            elif key == "of":
+                if not isinstance(v, list) or not v or not all(isinstance(n, str) for n in v):
+                    self.fail(f"{where}.of", "is not a list of one or more signal names")
+                if len(set(v)) != len(v):
+                    self.fail(f"{where}.of", "names a signal twice")
+                for other in v:
+                    if other == name or other not in all_names:
+                        self.fail(f"{where}.of", f"names no other signal of the file: {other!r}")
+                rule.of = tuple(all_names.index(other) for other in v)
+            elif key == "floor":
+                rule.floor = self.number(values, where, key, low=0, high=1)
+            elif key in ("on_after_ms", "off_after_ms", "ratio", "speed"):
+                setattr(rule, key, self.number(values, where, key, low=0))
+            elif key == "share":
+                rule.share = self.number(values, where, key, above=0, high=1)
+            elif key == "window_ms":
+                rule.window_ms = self.number(values, where, key, above=0)
+            elif key == "above":
+                rule.above = self.number(values, where, key)
+        return rule
+
+
+def load(path: str | Path, table: Table) -> SignalSet:
+    """A signal file, read against the table its records go out under. Raises SignalsError naming the setting."""
+    path = Path(path)
+    reader = _Reader(path, table)
+    try:
+        document = tomllib.loads(path.read_bytes().decode())
+    except (OSError, UnicodeDecodeError):
+        raise SignalsError(f"{path}: cannot be read", "") from None
+    except tomllib.TOMLDecodeError as e:
+        raise SignalsError(f"{path}: is not TOML: {e}", "") from None
+    unknown = sorted(set(document) - {"sound", "signal"})
+    if unknown:
+        reader.fail(unknown[0], "is unknown: a signal file holds [sound] and [signal.<name>]")
+    sound = reader.sound(document)
+    defined = document.get("signal", {})
+    if not isinstance(defined, dict):
+        reader.fail("signal", "is not a table of signals")
+    names = list(table.signals)
+    for name in names:
+        if name not in defined:
+            reader.fail(f"signal.{name}", "is in the table but not in the file")
+    extra = sorted(set(defined) - set(names))
+    if extra:
+        reader.fail(f"signal.{extra[0]}", "is not in the table")
+    rules = [reader.rule(name, defined[name], names) for name in names]
+    order = _order(reader, rules)
+    keypoints = sum(len(c.keypoints) for c in table.cameras)
+    return SignalSet(rules, order, sound, keypoints, len(table.sound))
+
+
+def _order(reader: _Reader, rules: list[Rule]) -> list[int]:
+    """Every rule after the rules it reads; a rule on a circle is refused, the first in table order."""
+    for start in range(len(rules)):
+        seen, stack = set(), list(rules[start].of)
+        while stack:
+            r = stack.pop()
+            if r == start:
+                reader.fail(f"signal.{rules[start].name}.of", "goes round in a circle")
+            if r not in seen:
+                seen.add(r)
+                stack.extend(rules[r].of)
+    order: list[int] = []
+    placed: set[int] = set()
+
+    def place(r: int) -> None:
+        if r in placed:
+            return
+        for other in rules[r].of:
+            place(other)
+        placed.add(r)
+        order.append(r)
+
+    for r in range(len(rules)):
+        place(r)
+    return order
+
+
+def signal_names(path: str | Path) -> tuple[str, ...]:
+    """The signals a file defines, in its own order: the order a table built from it lists them."""
+    return tuple(tomllib.loads(Path(path).read_text()).get("signal", {}))
+
+
+def table_of(run, signals, model: str = "truth@1") -> Table:
+    """The table a simulated run's records go out under: its cameras' keypoints, its rig's pairs (each pair's points
+    the names its two cameras share), `signals`, and the sound features."""
+    cameras = tuple(CameraEntry(k, run.roles[k], model, tuple(run.names[k])) for k in range(len(run.roles)))
+    pairs = tuple(
+        PairEntry(p.name, tuple(p.slots), tuple(n for n in run.names[p.slots[0]] if n in run.names[p.slots[1]]))
+        for p in run.rig.pairs
+    )
+    return Table(cameras, pairs, tuple(signals), FEATURES)
+
+
+# ---- Judging, set by set --------------------------------------------------------------------------------------------
+
+
+def holds(ms: float, rate_hz: float) -> int:
+    """A hold or a window in sets: ceil(ms * rate_hz / 1000)."""
+    return math.ceil(ms * rate_hz / 1000.0)
+
+
+def _distance(ax: float, ay: float, bx: float, by: float) -> float:
+    dx, dy = ax - bx, ay - by
+    return math.sqrt(dx * dx + dy * dy)
+
+
+def _inside(x: float, y: float, polygon) -> bool:
+    """The even-odd rule, as C++ writes it."""
+    inside = False
+    j = len(polygon) - 1
+    for i in range(len(polygon)):
+        xi, yi = polygon[i]
+        xj, yj = polygon[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+def _median(values: list[float]) -> float:
+    s = sorted(values)
+    n = len(s)
+    return s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
+
+
+@dataclass
+class _Held:
+    on: bool = False
+    pending: bool = False
+    since: int = 0
+    changes: int = 0
+
+
+@dataclass
+class _History:
+    sets: int  # W
+    entries: dict = field(default_factory=dict)  # set -> tuple of (x, y) of the listed keypoints
+
+
+class Signals:
+    """The reference of C++ `Signals`: one `step` a set, the states in table order."""
+
+    def __init__(self, signal_set: SignalSet, rate_hz: float):
+        if not (_number(rate_hz) and rate_hz > 0):
+            raise ValueError("rate_hz is not above 0")
+        self.set = signal_set
+        self.rate_hz = float(rate_hz)
+        self.reset()
+
+    def reset(self) -> None:
+        self.held = [_Held() for _ in self.set.rules]
+        self.history = {i: _History(holds(r.window_ms, self.rate_hz)) for i, r in enumerate(self.set.rules)
+                        if r.kind == "moving"}
+
+    def step(self, set_: int, keypoints, status, features) -> list[SignalState]:
+        keypoints = np.asarray(keypoints, np.float32).reshape(-1, 3) if len(keypoints) else np.zeros((0, 3), np.float32)
+        features = np.asarray(features, np.float32).reshape(-1)
+        out: list[SignalState | None] = [None] * len(self.set.rules)
+        for r in self.set.order:
+            on, why = self._raw(r, set_, keypoints, status, features, out)
+            out[r] = self._hold(r, set_, on, why)
+        return out  # type: ignore[return-value]
+
+    def _hold(self, r: int, set_: int, on: bool, why: int) -> SignalState:
+        rule, h = self.set.rules[r], self.held[r]
+        if why:
+            if h.on:
+                h.changes = (h.changes + 1) % 65536
+            h.on = h.pending = False
+            return SignalState(NOT_MEASURED, why, h.changes)
+        if on == h.on:
+            h.pending = False
+        else:
+            if not h.pending or set_ < h.since:
+                h.pending, h.since = True, set_
+            if set_ - h.since >= holds(rule.on_after_ms if on else rule.off_after_ms, self.rate_hz):
+                h.on, h.pending = on, False
+                h.changes = (h.changes + 1) % 65536
+        return SignalState(ON if h.on else OFF, 0, h.changes)
+
+    def _raw(self, r: int, set_: int, keypoints, status, features, out) -> tuple[bool, int]:
+        rule = self.set.rules[r]
+        if rule.kind in ("any", "all"):
+            states = [out[i] for i in rule.of]
+            whys = [s.why for s in states if s.state == NOT_MEASURED]
+            if rule.kind == "any":
+                if any(s.state == ON for s in states):
+                    return True, 0
+            elif any(s.state == OFF for s in states):
+                return False, 0
+            if whys:
+                return False, min(whys)
+            return rule.kind == "all", 0
+        if rule.kind == "sound":
+            if len(features) != self.set.features:
+                return False, 4
+            value = float(features[rule.feature])
+            if math.isnan(value):
+                band = self.set.sound.band1 if rule.band == 1 else self.set.sound.band2 if rule.band == 2 else ()
+                return False, 6 if band is None else 4
+            return value > rule.above, 0
+        if rule.pair:
+            return False, 5
+        if len(keypoints) != self.set.keypoints:
+            return False, 3
+        whys = [_STATUS_WHY.get(int(status[rule.slot]), 1)]
+        read = list(rule.keypoints) + (list(rule.reference) if rule.kind in ("apart", "moving") else [])
+        if rule.kind in _POSITIONS:
+            for k in read:
+                x, y, likelihood = (float(v) for v in keypoints[k])
+                if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(likelihood)) or likelihood < rule.floor:
+                    whys.append(7)
+                    break
+        why = min((w for w in whys if w), default=0)
+        if rule.kind == "moving":
+            return self._moving(r, set_, keypoints, why)
+        if why:
+            return False, why
+        if rule.kind == "inside":
+            x, y, _ = (float(v) for v in keypoints[rule.keypoints[0]])
+            return _inside(x, y, rule.polygon), 0
+        if rule.kind == "apart":
+            (a, b), (c, d) = rule.keypoints, rule.reference
+            return _distance(*map(float, keypoints[a][:2]), *map(float, keypoints[b][:2])) > rule.ratio * _distance(
+                *map(float, keypoints[c][:2]), *map(float, keypoints[d][:2])), 0
+        seen = [float(keypoints[k][2]) >= rule.floor for k in rule.keypoints]
+        if rule.kind == "seen":
+            return seen[0], 0
+        return sum(seen) >= rule.share * len(seen), 0  # present
+
+    def _moving(self, r: int, set_: int, keypoints, why: int) -> tuple[bool, int]:
+        """The median speed from the oldest set of the window whose inputs were measured; none: false."""
+        rule, history = self.set.rules[r], self.history[r]
+        if why:
+            return False, why
+        places = tuple((float(keypoints[k][0]), float(keypoints[k][1])) for k in rule.keypoints)
+        window = [s for s in history.entries if s < set_ and set_ - s <= history.sets]
+        result = False, 0
+        if window:
+            then = min(window)
+            seconds = (set_ - then) / self.rate_hz
+            speeds = [_distance(x, y, ox, oy) / seconds for (x, y), (ox, oy) in zip(places, history.entries[then])]
+            c, d = rule.reference
+            reference = _distance(*map(float, keypoints[c][:2]), *map(float, keypoints[d][:2]))
+            result = _median(speeds) > rule.speed * reference, 0
+        history.entries = {s: p for s, p in history.entries.items() if s < set_ and set_ - s < history.sets}
+        history.entries[set_] = places
+        return result
+
+
+# ---- Sound features -------------------------------------------------------------------------------------------------
+
+
+def ns_of_ms(ms: float) -> int:
+    """ms to whole ns: floor(ms * 1e6 + 0.5), as C++ `daq::ns_of_ms`."""
+    return math.floor(ms * 1e6 + 0.5)
+
+
+def placed_ns(arrived_ns, frames, rate_hz: float, delay_ns: int) -> np.ndarray:
+    """Each sample's placed time, from its block's arrival (one per block) and the block's frames: the contract's
+    `arrived_ns - delay_ns - floor((F - 1 - i) * 1e9 / rate_hz)`, never at or before the sample before it."""
+    parts = []
+    for arrived, f in zip(arrived_ns, frames):
+        back = np.floor((f - 1 - np.arange(f, dtype=np.int64)) * 1e9 / rate_hz).astype(np.int64)
+        parts.append(int(arrived) - int(delay_ns) - back)
+    c = np.concatenate(parts) if parts else np.zeros(0, np.int64)
+    i = np.arange(len(c), dtype=np.int64)
+    return np.maximum.accumulate(c - i) + i if len(c) else c
+
+
+def sentinel_dead(x, rate_hz: float, tolerance_v: float, hold_ms: float) -> np.ndarray:
+    """Which samples of one channel the −5.0 V sentinel makes not measured (the contract's rule), for a stream with
+    no sample missing."""
+    hold = holds(hold_ms, rate_hz)
+    band = np.abs(np.asarray(x, np.float32).astype(np.float64) - SENTINEL_V) <= tolerance_v
+    dead = np.zeros(len(band), bool)
+    if not len(band):
+        return dead
+    edges = np.flatnonzero(np.diff(band.astype(np.int8))) + 1
+    is_dead = False
+    for start, end in zip(np.r_[0, edges], np.r_[edges, len(band)]):
+        if band[start]:
+            if is_dead or end - start >= hold:
+                dead[start:end] = is_dead = True
+        elif is_dead:
+            if end - start >= hold:
+                dead[start : start + hold] = True
+                is_dead = False
+            else:
+                dead[start:end] = True
+    return dead
+
+
+class SoundRef:
+    """C++ `Sound`'s reference, over a whole stream at once. `samples` is (N, 4) volts laid out by the card's
+    `channels`; `placed` each sample's placed time (`placed_ns`); `index` each sample's number (no number missing in a
+    stream given here, but a test may cut one out)."""
+
+    LEFT, RIGHT, ACC = "MIC", "MIC2", "ACC"
+
+    def __init__(self, facts, settings: SoundSettings, samples, placed, index=None):
+        self.facts, self.settings = facts, settings
+        self.rate = float(facts.rate_hz)
+        nyquist = self.rate / 2
+        for b, band in ((1, settings.band1), (2, settings.band2)):
+            if band is not None and band[1] > nyquist:
+                raise ValueError(f"sound.band{b}_high_hz: is above the card's Nyquist frequency, {nyquist:g} Hz")
+        if settings.shaking_high_pass_hz >= nyquist:
+            raise ValueError(f"sound.shaking_high_pass_hz: is not below the card's Nyquist frequency, {nyquist:g} Hz")
+        self.samples = np.asarray(samples, np.float32)
+        self.placed = np.asarray(placed, np.int64)
+        self.index = np.arange(len(self.placed), dtype=np.int64) if index is None else np.asarray(index, np.int64)
+        self.window_ns = ns_of_ms(settings.window_ms)
+        self.column = {name: facts.channels.index(name) for name in (self.LEFT, self.RIGHT, self.ACC)}
+        self.dead = {name: sentinel_dead(self.samples[:, c], self.rate, settings.sentinel_tolerance_v,
+                                         settings.sentinel_hold_ms) for name, c in self.column.items()}
+
+    def _window(self, start_ns: int, end_ns: int) -> tuple[int, int] | None:
+        """The window's first and last sample, if it is covered: a sample before it and after it, none missing."""
+        a, b = start_ns - self.window_ns, end_ns + self.window_ns
+        first = int(np.searchsorted(self.placed, a, "left"))
+        last = int(np.searchsorted(self.placed, b, "right")) - 1
+        if first < 1 or last > len(self.placed) - 2 or last < first:
+            return None
+        if self.index[last + 1] - self.index[first - 1] != last - first + 2:
+            return None
+        return first, last
+
+    def _powers(self, name: str, w: tuple[int, int]):
+        """The channel's DFT power per bin (w_k |X_k|^2 / N^2) and the bins' frequencies; None if not measured."""
+        first, last = w
+        if self.dead[name][first : last + 1].any():
+            return None
+        x = self.samples[first : last + 1, self.column[name]].astype(np.float64)
+        n = len(x)
+        spectrum = np.fft.rfft(x)
+        k = np.arange(len(spectrum))
+        weight = np.full(len(spectrum), 2.0)
+        weight[0] = 1.0
+        if n % 2 == 0:
+            weight[-1] = 1.0
+        return weight * np.abs(spectrum) ** 2 / n**2, k * self.rate / n, x
+
+    @staticmethod
+    def _db(power: float) -> float:
+        return 10 * math.log10(max(power, POWER_FLOOR))
+
+    def features(self, start_ns: int, end_ns: int) -> tuple[np.ndarray, bool]:
+        """One set's features, in `FEATURES` order, as float32; and whether placed by arrival alone."""
+        out = dict.fromkeys(FEATURES, math.nan)
+        w = self._window(start_ns, end_ns)
+        bands = {1: self.settings.band1, 2: self.settings.band2}
+        if w is not None:
+            for side, name in (("left", self.LEFT), ("right", self.RIGHT)):
+                got = self._powers(name, w)
+                if got is None:
+                    continue
+                power, freq, x = got
+                out[f"level_{side}"] = self._db(float(np.mean(x * x)))
+                for b, band in bands.items():
+                    if band is not None:
+                        out[f"band{b}_{side}"] = self._db(float(power[(freq >= band[0]) & (freq <= band[1])].sum()))
+            got = self._powers(self.ACC, w)
+            if got is not None:
+                power, freq, _ = got
+                out["shaking"] = self._db(float(power[freq > self.settings.shaking_high_pass_hz].sum()))
+            left, right = out["level_left"], out["level_right"]
+            if not (math.isnan(left) or math.isnan(right)):
+                out["side"], out["loudness"] = left - right, max(left, right)
+        return np.array([out[f] for f in FEATURES], np.float32), self.facts.delay_ms is None

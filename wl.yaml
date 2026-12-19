@@ -44,6 +44,11 @@ third_party:
     why: >-
       Reads and writes the signals message's table in C++. Fetched by hash
       under wl-xeyes' declaration; its headers only.
+  - name: tomlplusplus
+    constraint: "==3.5.1"
+    why: >-
+      Reads the signal file and the acquisition card's file in C++. Fetched
+      by hash under wl-xeyes' declaration; its headers only.
   - name: onnxruntime
     constraint: "==1.32.0"
     why: >-

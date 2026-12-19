@@ -1,0 +1,146 @@
+// xcamacq_replay: the C++ half of the Python tests of signals and sound (docs/contracts/signals.md, "The replay files").
+// tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
+//
+//   xcamacq_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
+//
+// --table is a table message (wl_xcamacq.message.pack_table). With --daq, the card's data file is played by FileDaq
+// into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
+// features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
+// on its own line. A test tool, never in a session.
+
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "xcamacq/daq.hpp"
+#include "xcamacq/message.hpp"
+#include "xcamacq/signals.hpp"
+#include "xcamacq/sound.hpp"
+
+using namespace xcamacq;
+
+namespace {
+
+std::vector<std::byte> bytes_of(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in) throw std::runtime_error(path + ": cannot be read");
+  std::vector<char> chars((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  std::vector<std::byte> out(chars.size());
+  std::memcpy(out.data(), chars.data(), chars.size());
+  return out;
+}
+
+template <typename T>
+T take(const std::byte*& p) {
+  T v;
+  std::memcpy(&v, p, sizeof v);
+  p += sizeof v;
+  return v;
+}
+
+template <typename T>
+void put(std::ofstream& out, T v) {
+  out.write(reinterpret_cast<const char*>(&v), sizeof v);
+}
+
+int run(std::map<std::string, std::string>& args) {
+  for (const char* need : {"--signals", "--table", "--rate", "--sets", "--out"})
+    if (!args.count(need)) throw std::runtime_error(std::string("missing ") + need);
+  const auto table = message::unpack_table(bytes_of(args["--table"]));
+  if (!table) throw std::runtime_error(args["--table"] + ": not a table message");
+  SignalSet set;
+  try {
+    set = load_signals(args["--signals"], *table);
+  } catch (const SignalsError& e) {
+    std::cerr << e.key() << "\n" << e.what() << "\n";
+    return 2;
+  }
+  Signals signals(set, std::stod(args["--rate"]));
+
+  std::optional<daq::FileDaq> card;
+  std::optional<Sound> sound;
+  std::int64_t lag_ns = 0;
+  if (args.count("--daq")) {
+    card.emplace(args["--daq"]);
+    card->open();
+    card->arm();
+    try {
+      sound.emplace(card->facts(), set.sound);
+    } catch (const std::invalid_argument& e) {
+      std::cerr << e.what() << "\n";
+      return 2;
+    }
+    lag_ns = daq::ns_of_ms(std::stod(args.count("--lag-ms") ? args["--lag-ms"] : "0"));
+  }
+
+  const std::size_t keypoints = set.keypoints, features = set.features, count = set.rules.size();
+  const std::size_t record = 8 + 8 + 8 + 4 + 12 * keypoints + 4 * features;
+  const auto sets = bytes_of(args["--sets"]);
+  if (sets.size() % record != 0) throw std::runtime_error("the sets file is not whole records");
+  std::ofstream out(args["--out"], std::ios::binary);
+  std::vector<message::Keypoint> k(keypoints);
+  std::vector<float> f(features);
+  std::vector<message::SignalState> states(count);
+  std::optional<daq::Block> pending;
+  bool card_over = false;
+  const std::int64_t window_ns = daq::ns_of_ms(set.sound.window_ms);
+  for (std::size_t at = 0; at < sets.size(); at += record) {
+    const std::byte* p = sets.data() + at;
+    const auto number = take<std::uint64_t>(p);
+    const auto start = take<std::int64_t>(p), end = take<std::int64_t>(p);
+    std::array<std::uint8_t, 4> status{};
+    for (auto& s : status) s = take<std::uint8_t>(p);
+    for (auto& kp : k) kp = {take<float>(p), take<float>(p), take<float>(p)};
+    for (auto& v : f) v = take<float>(p);
+    bool by_arrival = false;
+    if (sound) {
+      const std::int64_t horizon = end + window_ns + lag_ns;
+      while (!card_over) {
+        if (!pending) {
+          const daq::Next next = card->next(std::chrono::nanoseconds(0));
+          if (const auto* b = std::get_if<daq::Block>(&next)) pending = *b;
+          else card_over = true;
+        }
+        if (!pending || pending->arrived_ns > horizon) break;
+        sound->block(*pending);
+        pending.reset();
+      }
+      std::vector<float> computed(kFeatures);
+      by_arrival = sound->features(number, start, end, computed);
+      for (std::size_t i = 0; i < features; ++i) {
+        f[i] = std::numeric_limits<float>::quiet_NaN();
+        for (std::size_t j = 0; j < kFeatures; ++j)
+          if (table->sound[i] == kFeatureNames[j]) f[i] = computed[j];
+      }
+    }
+    signals.step(number, k, std::span<const std::uint8_t, 4>(status), f, states);
+    for (float v : f) put(out, v);
+    put<std::uint8_t>(out, by_arrival ? 1 : 0);
+    for (const auto& s : states) {
+      put(out, s.state);
+      put(out, s.why);
+      put(out, s.changes);
+    }
+  }
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::map<std::string, std::string> args;
+  for (int i = 1; i + 1 < argc; i += 2) args[argv[i]] = argv[i + 1];
+  try {
+    return run(args);
+  } catch (const std::exception& e) {
+    std::cerr << "xcamacq_replay: " << e.what() << "\n";
+    return 1;
+  }
+}

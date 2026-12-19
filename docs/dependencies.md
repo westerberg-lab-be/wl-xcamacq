@@ -15,6 +15,13 @@ yes.
   `detail/conversions/to_chars.hpp` and `detail/output/serializer.hpp`. Their notices go with any copy of our programs
   we give away, as its own does.
 
+- **toml++** (`3.5.1`, pinned by SHA-256) — reads the signal file and the acquisition card's file
+  (`docs/contracts/signals.md`) in C++. Declared under the name and hash wl-xeyes declares it with (its
+  `CMakeLists.txt`, read 2026-12-19; the archive's SHA-256 matched the download that day), so that `xcore`'s
+  declaration, when it comes, is the same one. Headers only, used by `src/signals_file.cpp` and `src/daq_file.cpp`;
+  its own build is not run. License: MIT, the text in its `LICENSE` ("Copyright (c) Mark Gillard"), read from the
+  release archive 2026-12-19.
+
 - **ONNX Runtime** (`1.32.0`, its own C and C++ release, pinned by SHA-256 for Linux x86_64, Linux aarch64 and macOS
   arm64) — runs pose on the CPU (`src/pose_cpu.cpp`), the stand-in for tests, tools and a session without a GPU; never
   the rig's live path. The archives are fetched from its GitHub release, whose stated SHA-256 for each matched the
@@ -69,7 +76,7 @@ yes.
 
 ## Expected by the plan, not used yet
 
-Each is added by the task that first needs it (the plan's Tech Stack): toml++ and libzmq with cppzmq through `xcore`;
+Each is added by the task that first needs it (the plan's Tech Stack): libzmq with cppzmq through `xcore`;
 CUDA, TensorRT and NVENC's headers (Task 5, the GPU build only; NVIDIA's closed licenses, the PI's yes of 2026-12-19).
 
 ## Could not be verified

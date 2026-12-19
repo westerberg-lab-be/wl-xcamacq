@@ -34,3 +34,17 @@ is the reference for which records are given and what is counted:
 says the rig sends each question back to where it came from, so it answers whoever asks; this program asks over the
 same direct link, with the same 32-byte question, through the shared layer (`xcore`). Nothing new is asked here
 beyond answering a second asker.
+
+## 2. Not drinking: a warning wl-xcon judges (the design's §4.5; the plan's Task 7)
+
+**What we ask:** wl-xcon warns, in the console, when a reward is followed by no "licking" within a setting.
+- **Licking** is the signal the rig's signal file names `licking`: an `any` of the tongue seen and licking heard (the
+  rules in [the signals contract](../contracts/signals.md); the fixture `tests/fixtures/signals/example.toml` shows
+  one way to write it, not the lab's).
+- **Judged in wl-xcon, not here** (the design's §4.5): wl-xcon knows when each reward was given; this program sends
+  only the signal, through the signals message.
+- **The setting** is a console setting of wl-xcon's (how long after a reward licking must start), with no default in
+  code, as every number of a task is.
+- **"Not measured" is neither:** a reward followed by "licking" not measured (a camera lost, the mic out) says so, with
+  the reason, and is not counted as not drinking.
+- **Ordinary code, not on the welfare list** (the PI, 2026-12-19: it only warns).

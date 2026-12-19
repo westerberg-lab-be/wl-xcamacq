@@ -1,0 +1,7 @@
+# A TEST FIXTURE, NOT A CARD: daq/example.toml at 4000 samples a second, so that ten simulated minutes of sound stay
+# small in a test. Every key but `delay_ms` is stated, as in the example; only the rate differs.
+
+name = "small"
+rate_hz = 4000.0
+volts = [-10.0, 10.0]
+channels = ["MIC", "MIC2", "ACC", "BARCODE_RAW"]

@@ -40,6 +40,15 @@ FetchContent_Declare(
   URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(nlohmann_json)
+# Reads the signal files and the acquisition card's file (docs/contracts/signals.md). Pinned by hash, under the name and
+# hash wl-xeyes declares it with (preflight F15), so that xcore's own declaration of it is the same one. Headers only;
+# its own CMake project is not entered.
+FetchContent_Declare(
+  tomlplusplus
+  URL https://github.com/marzer/tomlplusplus/archive/refs/tags/v3.5.1.tar.gz
+  URL_HASH SHA256=4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b
+  SOURCE_SUBDIR include)
+FetchContent_MakeAvailable(tomlplusplus)
 
 # ONNX Runtime's own C and C++ release: the CPU stand-in for pose (src/pose_cpu.cpp), for tests, tools and a session
 # without a GPU; never the rig's live path. Pinned by the SHA-256 its GitHub release states for each archive, checked
@@ -71,12 +80,15 @@ set_target_properties(onnxruntime PROPERTIES
 
 set(XCAMACQ_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
-add_library(xcamacq src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp)
+add_library(xcamacq src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp
+  src/signals.cpp src/signals_file.cpp src/sound.cpp src/daq_sim.cpp src/daq_file.cpp)
 target_include_directories(xcamacq PUBLIC include)
-target_include_directories(xcamacq SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
+target_include_directories(xcamacq SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include ${tomlplusplus_SOURCE_DIR}/include)
 target_link_libraries(xcamacq PRIVATE onnxruntime)
-# preprocess and to_keypoints are held to numpy's answer to 1e-6: no multiply and add fused here that numpy does not.
-set_source_files_properties(src/postprocess.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+# preprocess and to_keypoints are held to numpy's answer to 1e-6, and the signals and the sound's sample times to the
+# Python judge's exactly: no multiply and add fused here that Python does not.
+set_source_files_properties(src/postprocess.cpp src/signals.cpp src/sound.cpp src/daq_sim.cpp src/daq_file.cpp
+  PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 target_compile_options(xcamacq PRIVATE ${XCAMACQ_WARNINGS})
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xcamacq PRIVATE XCAMACQ_VERSION="${PROJECT_VERSION}")
@@ -95,10 +107,17 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   # tests/cpp/allocations.cpp is the counting `operator new`, linked into every test program.
-  add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp)
+  add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
+    tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp)
   target_compile_definitions(xcamacq_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xcamacq_tests SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
   target_link_libraries(xcamacq_tests PRIVATE xcamacq GTest::gtest_main)
   target_compile_options(xcamacq_tests PRIVATE ${XCAMACQ_WARNINGS})
   gtest_discover_tests(xcamacq_tests)
+
+  # The C++ half of the Python tests of signals and sound (tests/signals_replay.py runs it): replays sets and a card's
+  # file through Sound and Signals and writes what they said. A test tool; never in a session.
+  add_executable(xcamacq_replay tests/cpp/replay.cpp)
+  target_link_libraries(xcamacq_replay PRIVATE xcamacq)
+  target_compile_options(xcamacq_replay PRIVATE ${XCAMACQ_WARNINGS})
 endif()

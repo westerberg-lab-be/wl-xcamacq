@@ -8,7 +8,9 @@ name: ci
 #     its merge is asked for. It is never cancelled by a push.
 # Mutation runs in the full check only: `tools/mutation_gate.py` breaks each Python function in turn and the tests
 # must notice. C++ checks are shown able to fail by hand.
-# GPU tests carry the ctest label `gpu` and never run here: no runner of this workflow has an NVIDIA GPU.
+# GPU tests carry the ctest label `gpu` and never run here: no runner of this workflow has an NVIDIA GPU. The full
+# check's `gpu-build` job compiles the GPU build (CUDA and TensorRT, NVIDIA's closed libraries: the PI's yes of
+# 2026-12-19) and runs every test but those.
 #
 # A pull request from a branch of this repository has already run as a push, so only a fork's runs.
 
@@ -81,3 +83,43 @@ jobs:
       - run: cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF
       - run: cmake --build build
       - run: python tools/mutation_gate.py --all
+
+  gpu-build:
+    # Part of the full check, never of a push: the build with XCAMACQ_GPU=ON compiles, warnings as errors, and every
+    # test but label `gpu` passes in it, on a runner with no GPU and no driver. NVIDIA's own packages for Ubuntu 24.04
+    # from its repository (developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/, its package index read
+    # 2026-12-19), pinned: CUDA 13.5.1 (nvcc 13.5.79, runtime 13.5.76) and TensorRT 11.5.0.63 for CUDA 13.5, the newest
+    # of each there that day. The keyring is pinned by the SHA-256 that index gives. TensorRT's runtime is a 1.9 GB
+    # package: this job is the full check's longest download.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    # Not measured on GitHub's runner yet: nothing here has been pushed. A guess, with room.
+    timeout-minutes: 60
+    env:
+      CUDA_VERSION: "13-5"
+      NVCC: "13.5.79-1"
+      CUDART: "13.5.76-1"
+      TENSORRT: "11.5.0.63-1+cuda13.5"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[dev]"
+      - name: NVIDIA's package repository
+        run: |
+          wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+          echo "d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba  cuda-keyring_1.1-1_all.deb" | sha256sum -c
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update
+      - name: CUDA's compiler and runtime, and TensorRT's development packages
+        run: >-
+          sudo apt-get install -y --no-install-recommends
+          cuda-nvcc-${CUDA_VERSION}=${NVCC} cuda-cudart-dev-${CUDA_VERSION}=${CUDART}
+          libnvinfer11=${TENSORRT} libnvinfer-dev=${TENSORRT} libnvinfer-headers-dev=${TENSORRT}
+          libnvinfer-safe-headers-dev=${TENSORRT} libnvonnxparsers11=${TENSORRT} libnvonnxparsers-dev=${TENSORRT}
+      - run: >-
+          cmake -S . -B build -G Ninja -DXCAMACQ_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.5/bin/nvcc
+          -DCUDAToolkit_ROOT=/usr/local/cuda-13.5
+      - run: cmake --build build
+      - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error

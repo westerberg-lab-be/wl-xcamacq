@@ -10,8 +10,9 @@ convolutions, group norm, ReLU, max pooling, and the head's transposed convoluti
 from `models/heads/simple_head.py`), with a batch of 4 and an input of 3 x 64 x 96. Seed 0.
 
 Two parts:
-- **the network's**: `model.onnx`, `heatmaps.bin`, `locrefs.bin`, PyTorch's own outputs for `preprocessed_192x120.bin`.
-  Without PyTorch this part is skipped and says so.
+- **the network's**: `model.onnx`, `model_fp16.onnx` (the same network in float16, its input and outputs float32:
+  what TensorRT builds an FP16 engine from, `docs/contracts/model-folder.md`), `heatmaps.bin`, `locrefs.bin`, PyTorch's
+  own outputs for `preprocessed_192x120.bin`. Without PyTorch this part is skipped and says so.
 - **the judge's**, made by numpy alone (`wl_xcamacq.poseref`, `wl_xcamacq.truth`): `model.json`, `inputs.bin`, the
   `preprocessed_*.bin` (192 x 120 halved, 96 x 64 as it is, 48 x 32 doubled, 1920 x 1200 by a formula), `keypoints.json` (from the golden heatmaps), and `truth.bin`. `tests/test_pose.py` checks this
   part is the code's own on every run.
@@ -23,6 +24,7 @@ designed (design §4.3).
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 import tempfile
@@ -182,27 +184,59 @@ def network(batch: np.ndarray) -> dict[str, bytes]:
             features = self.backbone(x)
             return self.heatmap_head(features), self.locref_head(features)
 
+    Float16 = float16_module()
     model = Fixture(len(BODYPARTS)).eval()
     x = torch.from_numpy(batch)
     with torch.no_grad():
         heat, loc = model(x)
     assert tuple(heat.shape) == (4, len(BODYPARTS), HEATMAP_H, HEATMAP_W), heat.shape
+    graph = exported(model, x)
+    half = exported(Float16(copy.deepcopy(model)).eval(), x)
+    return {
+        "model.onnx": graph.SerializeToString(),
+        "model_fp16.onnx": half.SerializeToString(),
+        "heatmaps.bin": heat.numpy().astype("<f4").tobytes(),
+        "locrefs.bin": loc.numpy().astype("<f4").tobytes(),
+    }
+
+
+def exported(model, x, open_batch: bool = False):
+    """`model` to ONNX at opset 17, with the contract's tensor names and nothing of the machine that made it: no doc
+    strings, no producer version. With `open_batch` the batch is left open (-1), which the contract allows, so a large
+    network is traced on a batch of `x`'s size and run at 4."""
+    import onnx
+    import torch
+
+    axes = {name: {0: "batch"} for name in ("image", "heatmap", "locref")} if open_batch else None
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "model.onnx"
         torch.onnx.export(model, (x,), str(path), input_names=["image"], output_names=["heatmap", "locref"],
-                          opset_version=17, dynamo=False)
+                          opset_version=17, dynamo=False, dynamic_axes=axes)
         graph = onnx.load(str(path))
-    # Nothing of the machine that made it: no doc strings, no producer version.
     for node in graph.graph.node:
         node.doc_string = ""
     graph.doc_string = ""
     graph.producer_version = ""
     onnx.checker.check_model(graph)
-    return {
-        "model.onnx": graph.SerializeToString(),
-        "heatmaps.bin": heat.numpy().astype("<f4").tobytes(),
-        "locrefs.bin": loc.numpy().astype("<f4").tobytes(),
-    }
+    return graph
+
+
+def float16_module():
+    """The wrapper that makes a network's FP16 file: its weights and arithmetic in float16, its input and outputs
+    float32, so the live path feeds and reads it as it does the FP32 one. TensorRT 11 takes the precision from the
+    network's own types (NVIDIA's TensorRT 11.0.0 release notes, read 2026-12-19)."""
+    import torch
+
+    class Float16(torch.nn.Module):
+        def __init__(self, network):
+            super().__init__()
+            self.network = network.half()
+
+        def forward(self, image):
+            heatmap, locref = self.network(image.half())
+            return heatmap.float(), locref.float()
+
+    return Float16
 
 
 def margins(heatmaps: np.ndarray) -> float:
@@ -233,15 +267,17 @@ def check(folder: Path = FOLDER, network_part: bool = True) -> list[str]:
         for name in ("heatmaps.bin", "locrefs.bin"):
             if (folder / name).read_bytes() != net[name]:
                 problems.append(f"{name} is not PyTorch's output now")
-        ours, theirs = onnx_weights((folder / "model.onnx").read_bytes()), onnx_weights(net["model.onnx"])
-        if ours is None or ours.keys() != theirs.keys() or any(not np.array_equal(ours[k], theirs[k]) for k in ours):
-            problems.append("model.onnx does not hold the fixture's operations and weights")
+        for name in ("model.onnx", "model_fp16.onnx"):
+            ours, theirs = onnx_weights((folder / name).read_bytes()), onnx_weights(net[name])
+            if ours is None or ours.keys() != theirs.keys() or any(not np.array_equal(ours[k], theirs[k])
+                                                                   for k in ours):
+                problems.append(f"{name} does not hold the fixture's operations and weights")
     for name, data in made.items():
         if not (folder / name).exists():
             problems.append(f"{name} is missing")
         elif (folder / name).read_bytes() != data:
             problems.append(f"{name} is not the code's")
-    known = set(made) | {"model.onnx", "heatmaps.bin", "locrefs.bin"}
+    known = set(made) | {"model.onnx", "model_fp16.onnx", "heatmaps.bin", "locrefs.bin"}
     problems += [f"{p.name} is not made by this tool" for p in folder.iterdir() if p.name not in known]
     return problems
 

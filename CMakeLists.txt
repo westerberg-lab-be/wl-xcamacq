@@ -23,11 +23,50 @@ if(XCAMACQ_SANITIZE_THREADS)
   add_link_options(-fsanitize=thread)
 endif()
 
-# CUDA, TensorRT and NVENC: optional to build, never assumed, OFF in CI and every CPU test. GPU tests carry the ctest
-# label `gpu`. Nothing uses a GPU yet, so asking for it refuses rather than building a CPU program that says it has one.
+# CUDA, TensorRT and NVENC: optional to build, never assumed, OFF in CI's push job and every CPU test. GPU tests carry
+# the ctest label `gpu` and run only on a machine with an NVIDIA GPU. A GPU back end asked for in a build without it
+# refuses by name (include/xcamacq/engine.hpp, kNoGpu).
 option(XCAMACQ_GPU "CUDA, TensorRT and NVENC" OFF)
 if(XCAMACQ_GPU)
-  message(FATAL_ERROR "XCAMACQ_GPU: there is no GPU code yet; the plan's Task 5 adds it. Build with it OFF.")
+  # The GPUs it is built for: the lab workstation's RTX 40-series card that times pose first (sm_89; the PI,
+  # 2026-12-19) and rig 1's RTX 5070 Ti (sm_120; design §3.5). Set CMAKE_CUDA_ARCHITECTURES for another.
+  if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES 89 120)
+  endif()
+  include(CheckLanguage)
+  check_language(CUDA)
+  if(NOT CMAKE_CUDA_COMPILER)
+    message(FATAL_ERROR "XCAMACQ_GPU: no CUDA compiler (nvcc) found. Install NVIDIA's CUDA toolkit, or set "
+                        "CMAKE_CUDA_COMPILER, or build with XCAMACQ_GPU=OFF.")
+  endif()
+  enable_language(CUDA)
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+  set(CMAKE_CUDA_EXTENSIONS OFF)
+  # The CUDA runtime, and NVIDIA's own headers. NVML is opened when asked (src/engine.cpp), not linked.
+  find_package(CUDAToolkit REQUIRED)
+  # TensorRT: its headers and its two libraries, where NVIDIA's packages put them or under TensorRT_ROOT (its tar).
+  set(TensorRT_ROOT "" CACHE PATH "Where TensorRT is installed, when not where its Ubuntu packages put it")
+  find_path(TensorRT_INCLUDE_DIR NvInfer.h HINTS ${TensorRT_ROOT} PATH_SUFFIXES include)
+  find_path(TensorRT_ONNX_INCLUDE_DIR NvOnnxParser.h HINTS ${TensorRT_ROOT} PATH_SUFFIXES include)
+  find_library(TensorRT_LIBRARY nvinfer HINTS ${TensorRT_ROOT} PATH_SUFFIXES lib lib64)
+  find_library(TensorRT_ONNX_LIBRARY nvonnxparser HINTS ${TensorRT_ROOT} PATH_SUFFIXES lib lib64)
+  set(_trt_missing "")
+  foreach(_part TensorRT_INCLUDE_DIR:NvInfer.h TensorRT_ONNX_INCLUDE_DIR:NvOnnxParser.h TensorRT_LIBRARY:libnvinfer
+                TensorRT_ONNX_LIBRARY:libnvonnxparser)
+    string(REPLACE ":" ";" _pair ${_part})
+    list(GET _pair 0 _var)
+    list(GET _pair 1 _file)
+    if(NOT ${_var})
+      list(APPEND _trt_missing ${_file})
+    endif()
+  endforeach()
+  if(_trt_missing)
+    list(JOIN _trt_missing ", " _trt_missing)
+    message(FATAL_ERROR "XCAMACQ_GPU: TensorRT is missing ${_trt_missing}. Install NVIDIA's libnvinfer-dev and "
+                        "libnvonnxparsers-dev, or set TensorRT_ROOT to where TensorRT is (TensorRT_ROOT is "
+                        "'${TensorRT_ROOT}').")
+  endif()
 endif()
 
 include(FetchContent)
@@ -81,17 +120,43 @@ set_target_properties(onnxruntime PROPERTIES
 set(XCAMACQ_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
 add_library(xcamacq src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp
-  src/signals.cpp src/signals_file.cpp src/sound.cpp src/daq_sim.cpp src/daq_file.cpp)
+  src/pose_make.cpp src/engine_record.cpp src/signals.cpp src/signals_file.cpp src/sound.cpp src/daq_sim.cpp
+  src/daq_file.cpp)
 target_include_directories(xcamacq PUBLIC include)
-target_include_directories(xcamacq SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include ${tomlplusplus_SOURCE_DIR}/include)
+# nlohmann/json is public: an engine's record (include/xcamacq/engine.hpp) is one.
+target_include_directories(xcamacq SYSTEM PUBLIC ${nlohmann_json_SOURCE_DIR}/include)
+target_include_directories(xcamacq SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
 target_link_libraries(xcamacq PRIVATE onnxruntime)
+if(XCAMACQ_GPU)
+  # Pose on the GPU (TensorRtPose), the engine builder, and preprocessing on the GPU.
+  target_sources(xcamacq PRIVATE src/engine.cpp src/pose_trt.cpp src/preprocess.cu)
+  target_compile_definitions(xcamacq PUBLIC XCAMACQ_GPU=1)
+  target_include_directories(xcamacq SYSTEM PRIVATE ${TensorRT_INCLUDE_DIR} ${TensorRT_ONNX_INCLUDE_DIR})
+  target_link_libraries(xcamacq PRIVATE CUDA::cudart_static ${TensorRT_LIBRARY} ${TensorRT_ONNX_LIBRARY}
+    ${CMAKE_DL_LIBS})
+  # preprocess.cu is held to preprocess() to the bit: no multiply and add fused there that postprocess.cpp does not.
+  set_source_files_properties(src/preprocess.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
+endif()
 # preprocess and to_keypoints are held to numpy's answer to 1e-6, and the signals and the sound's sample times to the
 # Python judge's exactly: no multiply and add fused here that Python does not.
 set_source_files_properties(src/postprocess.cpp src/signals.cpp src/sound.cpp src/daq_sim.cpp src/daq_file.cpp
   PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
-target_compile_options(xcamacq PRIVATE ${XCAMACQ_WARNINGS})
+target_compile_options(xcamacq PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XCAMACQ_WARNINGS}>
+  $<$<COMPILE_LANGUAGE:CUDA>:-Werror=all-warnings>)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xcamacq PRIVATE XCAMACQ_VERSION="${PROJECT_VERSION}")
+
+# The tools of pose (the plan's Task 5). xcamacq-engine builds a model's TensorRT engine beforehand, never in a
+# session; xcamacq-measure times and matches the back ends. Both are in the CPU build too, where a GPU back end refuses
+# by name. xcamacq-measure counts the heap allocations of the thread that runs pose with the tests' counting
+# `operator new` (tests/cpp/allocations.cpp), so it is linked into this tool as well.
+add_executable(xcamacq-engine src/xcamacq_engine.cpp)
+target_link_libraries(xcamacq-engine PRIVATE xcamacq)
+target_compile_options(xcamacq-engine PRIVATE ${XCAMACQ_WARNINGS})
+add_executable(xcamacq-measure src/xcamacq_measure.cpp src/measure.cpp tests/cpp/allocations.cpp)
+target_include_directories(xcamacq-measure PRIVATE tests/cpp)
+target_link_libraries(xcamacq-measure PRIVATE xcamacq)
+target_compile_options(xcamacq-measure PRIVATE ${XCAMACQ_WARNINGS})
 
 include(CTest)
 if(BUILD_TESTING)
@@ -108,12 +173,23 @@ if(BUILD_TESTING)
 
   # tests/cpp/allocations.cpp is the counting `operator new`, linked into every test program.
   add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
-    tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp)
+    tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp tests/cpp/engine_record_test.cpp src/measure.cpp)
   target_compile_definitions(xcamacq_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
-  target_include_directories(xcamacq_tests SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
+  target_include_directories(xcamacq_tests PRIVATE tests/cpp)
   target_link_libraries(xcamacq_tests PRIVATE xcamacq GTest::gtest_main)
   target_compile_options(xcamacq_tests PRIVATE ${XCAMACQ_WARNINGS})
   gtest_discover_tests(xcamacq_tests)
+
+  if(XCAMACQ_GPU)
+    # TensorRT on the GPU, label `gpu`: only on a machine with an NVIDIA GPU (`ctest -L gpu`). CI's GPU build compiles
+    # them and runs everything else (`ctest -LE gpu`).
+    add_executable(xcamacq_gpu_tests tests/cpp/allocations.cpp tests/cpp/pose_trt_test.cpp src/measure.cpp)
+    target_compile_definitions(xcamacq_gpu_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
+    target_include_directories(xcamacq_gpu_tests PRIVATE tests/cpp)
+    target_link_libraries(xcamacq_gpu_tests PRIVATE xcamacq GTest::gtest_main)
+    target_compile_options(xcamacq_gpu_tests PRIVATE ${XCAMACQ_WARNINGS})
+    gtest_discover_tests(xcamacq_gpu_tests PROPERTIES LABELS gpu)
+  endif()
 
   # The C++ half of the Python tests of signals and sound (tests/signals_replay.py runs it): replays sets and a card's
   # file through Sound and Signals and writes what they said. A test tool; never in a session.

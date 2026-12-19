@@ -12,7 +12,9 @@ is LGPL-3.0-or-later; the PI allowed it here on 2026-12-19 (`docs/decisions.md`,
   that is what the live path runs (`include/xcamacq/pose.hpp`).
 - `--input` is the network's input size. DeepLabCut 3.0.3 gives no ONNX (its `export_model` writes a PyTorch `.pt`,
   `apis/export.py`), so the network is exported here with `torch.onnx`, at a batch of 4, and `model.json` says
-  `"onnx_from": "torch.onnx"`.
+  `"onnx_from": "torch.onnx"`. It is written twice: `model.onnx`, and `model_fp16.onnx`, the same network in float16
+  with its input and outputs float32, which a TensorRT FP16 engine is built from (TensorRT 11 takes the precision from
+  the network's own types; `docs/contracts/model-folder.md`).
 - `--slots` is a JSON list of four `{"role": ..., "keypoints": [...]}`, slot k at index k, each keypoint one of the
   model's bodyparts.
 - `--frames` is a folder of 8-bit gray images (PNG, PGM or JPEG). DeepLabCut's own inference runs on each, with the
@@ -25,6 +27,7 @@ The folder must not exist yet: nothing is overwritten. Exit 2 when DeepLabCut, P
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import sys
@@ -33,6 +36,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
 
 #: DeepLabCut's Normalize constants (data/transforms.py, `A.Normalize(mean=..., std=...)`), read 2026-12-19, 3.0.3.
 DLC_MEAN = [0.485, 0.456, 0.406]
@@ -166,6 +170,9 @@ def export(args) -> None:
         node.doc_string = ""
     graph.doc_string, graph.producer_version = "", ""
     onnx.checker.check_model(graph)
+    from make_fixture_net import exported, float16_module  # the FP16 file, made as the fixture's is
+
+    half = exported(float16_module()(copy.deepcopy(net)).eval(), example)
 
     facts = {
         "name": args.name,
@@ -214,6 +221,7 @@ def export(args) -> None:
         to.rmdir()
         raise
     (to / "model.onnx").write_bytes(graph.SerializeToString())
+    (to / "model_fp16.onnx").write_bytes(half.SerializeToString())
     (to / "dlc_keypoints.json").write_text(json.dumps(
         {"dlc_version": deeplabcut.__version__, "input": [width, height], "bodyparts": bodyparts,
          "frames": found}, indent=1) + "\n")

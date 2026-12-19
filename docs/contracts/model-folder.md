@@ -13,8 +13,10 @@ it. Design §4.3; the plan's Task 4. A model is trained in wl-xeval, never here 
 ## What is in the folder
 
 - `model.onnx`: the network, described under "The network".
+- `model_fp16.onnx`: the same network with its weights and arithmetic in float16 and its input and outputs float32,
+  for an FP16 TensorRT engine (below, "Engines"). Optional: without it, only FP32 engines are built.
 - `model.json`: the facts below.
-- `engines/`: TensorRT engines built on the camera PC from `model.onnx` (the plan's Task 5). Never built during a
+- `engines/`: TensorRT engines built on the camera PC, each with its record (below, "Engines"). Never built during a
   session.
 - `dlc_keypoints.json`: DeepLabCut's own keypoints on held-out frames, written by `tools/export_onnx.py`. The live path
   does not read it; the match test does (the plan's Task 5).
@@ -60,6 +62,30 @@ peak's place cannot be found without the last two.
   `single_predictor.py` line 80).
 - `tools/export_onnx.py` exports with `torch.onnx` at opset 17, through PyTorch's TorchScript-based exporter, which
   PyTorch has marked as deprecated since 2.9 (its warning, read 2026-12-19 with 2.16.0).
+
+## Engines (`engines/`)
+
+The plan's Task 5 (`include/xcamacq/engine.hpp`). `xcamacq-engine --model DIR --precision fp16|fp32` builds one on the
+camera PC's own GPU, beforehand, when the model, TensorRT or the driver changes; **never during a session** (the plan's
+Call 11).
+
+- **What it holds for:** its key, `model_version` (`"<name>@<version>"`), `gpu` (the GPU's name and compute capability),
+  `tensorrt` (the library loaded, major.minor.patch.build), `driver` (the NVIDIA driver's, by NVML), `cuda` (the CUDA
+  runtime's), `precision`, `input_width`, `input_height` (always `model.json`'s: the input comes from there only,
+  preflight F14) and `batch` (4).
+- **Its file:** `engines/<name>.plan`, where `<name>` is the model, precision, input and batch to read, then the CRC-32
+  of the whole key (`file_name`), so an engine made under any other key has another name and is never found. Only
+  letters, digits and `@._-`.
+- **Its record:** `engines/<name>.json`, one field per member of the key, by that name, and `onnx`, the file it was built
+  from. `TensorRtPose` loads only the engine whose name is the key of this machine now, and refuses one whose record
+  differs from that key, naming the first field that differs. With none, it refuses: "no engine for this model,
+  TensorRT and driver: run xcamacq-engine".
+- **The precision is the network's.** TensorRT 11 builds every network strongly typed and has no FP16 builder flag
+  (NVIDIA's TensorRT 11.0.0 release notes and its "Migrating from TensorRT 10.x to 11.x" guide, read 2026-12-19). So
+  FP16 builds from `model_fp16.onnx` and FP32 from `model.onnx`, with TF32 turned off. Both files have one float32 input
+  and float32 outputs, so the live path feeds and reads them alike. `tools/export_onnx.py` and
+  `tools/make_timing_net.py` write both; PyTorch makes the FP16 file from the same network in half precision, casting
+  the input in and the outputs out (`float16_module` in `tools/make_fixture_net.py`).
 
 ## Preprocessing (`preprocess`)
 
@@ -145,6 +171,8 @@ Written by `tools/make_fixture_net.py` (PyTorch, seed 0, a development machine's
 judge against them; `tests/test_pose.py` checks every file numpy makes is the code's own.
 - `model.json` and `model.onnx`: an untrained fixture network of DeepLabCut's operations, with 8 bodyparts, an input of
   96 x 64, a stride of 8 and 13 x 9 heatmaps. Its names are fixtures, not the lab's keypoints.
+- `model_fp16.onnx`: the same network in float16, input and outputs float32, for the FP16 engine's test
+  (`tests/cpp/pose_trt_test.cpp`, label `gpu`).
 - `inputs.bin`: four 8-bit frames of 192 x 120, slot k at index k, row after row.
 - `preprocessed_192x120.bin`: the judge's input for them, float32 (4, 3, 64, 96), little-endian. This is what PyTorch
   ran.
@@ -157,7 +185,11 @@ judge against them; `tests/test_pose.py` checks every file numpy makes is the co
 - `truth.bin`: a truth file of three sets (`docs/contracts/truth.md`).
 
 **Tolerances.**
-- The network's outputs, ONNX Runtime against PyTorch: `1e-4 + 1e-3 x |PyTorch's|`.
+- The network's outputs, ONNX Runtime against PyTorch: `1e-4 + 1e-3 x |PyTorch's|`. TensorRT's FP32 engine is held to
+  the same; its FP16 engine's largest difference is written, not judged, until stage 0 sets its tolerance (design
+  §4.3).
+- The GPU's preprocessing against the judge's: 1e-6, as the CPU's (`src/preprocess.cu` is `preprocess` line by line, in
+  the same precision, with no fused multiply-add).
 - Keypoints, C++ against numpy: 1e-4 px and 1e-6 in likelihood.
 - Preprocessing: 1e-6.
 - A peak placed by hand against the formula above: 1e-3 px.

@@ -32,10 +32,31 @@ yes.
   copy of our programs we give away, as its own do. Whether a file-level copyleft inside a dependency needs the PI's
   yes under the policy above has not been put to him yet (2026-12-19).
 
+## The GPU build only (`-DXCAMACQ_GPU=ON`; never in the CPU build)
+
+NVIDIA's libraries, allowed by the PI on 2026-12-19 ("Allow both", `docs/decisions.md`). Each from NVIDIA's package
+repository for Ubuntu 24.04 (`developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/`), at the versions
+CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's package index read that day.
+
+- **CUDA** (`13.5.1`: the compiler `cuda-nvcc-13-5` 13.5.79, the runtime `cuda-cudart-dev-13-5` 13.5.76) — compiles
+  `src/preprocess.cu`, the frames' preprocessing on the GPU, and its runtime moves the frames and runs the kernel. The
+  runtime is linked statically (`CUDA::cudart_static`); the driver's NVML library is opened at run time for the
+  driver's version (`src/engine.cpp`), never linked. License: **NVIDIA's CUDA Toolkit End User License Agreement**, a
+  closed license, "Last updated: January 26, 2026", read from the `copyright` file of `cuda-cudart-13-5` and
+  `cuda-nvcc-13-5` in NVIDIA's `nvidia/cuda:13.5.1-devel-ubuntu24.04` image, 2026-12-19. Whether a program with the
+  runtime linked in may be given away is the agreement's list of redistributable files: not read yet (UNVERIFIED);
+  nothing of the GPU build is given away until it is.
+- **TensorRT** (`11.5.0.63` for CUDA 13.5: `libnvinfer11`, `libnvonnxparsers11` and their `-dev` and headers
+  packages) — builds an engine from the model's ONNX file (`xcamacq-engine`) and runs pose on the GPU
+  (`TensorRtPose`). Linked dynamically, as installed. License: the `copyright` file of each of those packages says
+  `SPDX-License-Identifier: Apache-2.0` ("Copyright (c) 1993-2025 NVIDIA CORPORATION & AFFILIATES"), read from the
+  installed 11.5.0.63 packages 2026-12-19. The PI's yes covers it as a closed library either way.
+
 ## Offline tools (a lab machine's; never in CI, never in a session)
 
-- **PyTorch** (`>=2.9`; 2.16.0 here) — runs the fixture network for the golden outputs (`tools/make_fixture_net.py`)
-  and exports a trained model's network to ONNX (`tools/export_onnx.py`). License: the wheel's `License-Expression`,
+- **PyTorch** (`>=2.9`; 2.16.0 here) — runs the fixture network for the golden outputs (`tools/make_fixture_net.py`),
+  exports a trained model's network to ONNX (`tools/export_onnx.py`), and builds the untrained networks pose is timed
+  on (`tools/make_timing_net.py`), each also in float16 for an FP16 engine. License: the wheel's `License-Expression`,
   `Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND
   Zlib`, and its own `LICENSE` (BSD-style, "From PyTorch: ..."), read from the 2.16.0 wheel 2026-12-19.
 - **onnx** (`>=1.17`; 1.24.0 here) — checks and writes the ONNX files of both tools. License: Apache-2.0, the
@@ -47,6 +68,14 @@ yes.
   read from `deeplabcut-3.0.3-py3-none-any.whl` 2026-12-19. A copyleft license: the PI allowed DeepLabCut in the
   offline export tool on 2026-12-19 ("Allow both", `docs/decisions.md`), once its license was read and recorded, which
   this line does. Only that tool imports it; no program of ours links or ships it.
+- **torchvision** (`>=0.24`; 0.29.2 here) — `tools/make_timing_net.py` builds an untrained ResNet with it when
+  DeepLabCut is not installed (DeepLabCut installs it too). License: BSD 3-Clause, the wheel's `LICENSE` and the
+  `License` field of its `METADATA` ("BSD"), read from the 0.29.2 wheel 2026-12-19.
+- **DeepLabCut's starting models, for timing only.** `tools/make_timing_net.py --list` names the backbones the
+  candidate starting models use, from each model's card or files on Hugging Face (read 2026-12-19); it downloads no
+  weights, and the networks it builds are untrained. Not a dependency, but a license to settle before a starting model
+  is chosen: SuperAnimal-Quadruped's model card gives "Modified MIT" for academic, non-commercial use only (read
+  2026-12-19); the macaque model's card gives no license (UNVERIFIED).
 - **OpenCV** (`opencv-python-headless`, installed with DeepLabCut as its dependency) — `tools/export_onnx.py` reads
   each frame with it to refuse a frame that is not gray. License: Apache 2.0 by the `License` field of the 5.1.0.95
   wheel's `METADATA`, and MIT for the packaging by its `LICENSE.txt`, read 2026-12-19.
@@ -76,8 +105,8 @@ yes.
 
 ## Expected by the plan, not used yet
 
-Each is added by the task that first needs it (the plan's Tech Stack): libzmq with cppzmq through `xcore`;
-CUDA, TensorRT and NVENC's headers (Task 5, the GPU build only; NVIDIA's closed licenses, the PI's yes of 2026-12-19).
+Each is added by the task that first needs it (the plan's Tech Stack): libzmq with cppzmq through `xcore`; NVENC's
+headers (the recorder's task, the GPU build only; NVIDIA's closed license, the PI's yes of 2026-12-19).
 
 ## Could not be verified
 
@@ -88,3 +117,6 @@ CUDA, TensorRT and NVENC's headers (Task 5, the GPU build only; NVIDIA's closed 
   preprocessing and keypoints on the exported file came within 0.014 px and 0.001 in likelihood of DeepLabCut's own.
   An untrained network's heatmaps are nearly flat, so this checks the plumbing, not a trained model's peaks.
 - GoogleTest's and CMake's behavior on any Linux but Ubuntu 24.04.
+- The GPU build on a GPU: it has compiled and passed every test but label `gpu`, in NVIDIA's CUDA 13.5.1 image with
+  TensorRT 11.5.0.63 (amd64, emulated on a development Mac, no driver, 2026-12-19), and nowhere has it run on a GPU.
+  The five `gpu` tests and the timing wait for the lab's NVIDIA workstation (XA-004).

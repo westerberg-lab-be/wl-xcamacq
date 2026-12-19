@@ -13,9 +13,13 @@ namespace {
 std::atomic<bool> armed{false};
 std::atomic<std::size_t> count{0};
 thread_local bool uncounted = false;
+thread_local char this_thread = 0;            // its address names the thread
+std::atomic<const char*> only{nullptr};      // the one thread counted, or every thread when null
 
 void note() noexcept {
-  if (armed.load(std::memory_order_relaxed) && !uncounted) count.fetch_add(1, std::memory_order_relaxed);
+  if (!armed.load(std::memory_order_relaxed) || uncounted) return;
+  const char* one = only.load(std::memory_order_relaxed);
+  if (one == nullptr || one == &this_thread) count.fetch_add(1, std::memory_order_relaxed);
 }
 
 void* counted(std::size_t size) noexcept {
@@ -38,6 +42,12 @@ void* or_throw(void* p) {
 
 std::size_t allocations() noexcept { return count.load(); }
 void arm_allocations() noexcept {
+  only.store(nullptr);
+  count.store(0);
+  armed.store(true);
+}
+void arm_allocations_on_this_thread() noexcept {
+  only.store(&this_thread);
   count.store(0);
   armed.store(true);
 }

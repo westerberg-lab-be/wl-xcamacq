@@ -36,6 +36,18 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
   `wl_xcamacq/signalsref.py`; `wl_xcamacq/simsound.py` draws a run's channels. C++ and Python agree set by set through
   `xcamacq_replay` (`tests/cpp/replay.cpp`, `tests/signals_replay.py`). Asks: wl-xtasks' event codes
   (`docs/asks/wl-xtasks.md`, XA-001) and wl-xcon's "not drinking" warning (`docs/asks/wl-xcon.md` §2).
+- **Done on `build-1`: Task 5, pose on the GPU and the tool that times it.** `TensorRtPose`
+  (`include/xcamacq/pose_trt.hpp`, built only with `-DXCAMACQ_GPU=ON`): the frames go to the GPU and are preprocessed
+  there (`src/preprocess.cu`, `preprocess` line by line), and it loads only the engine whose key is this machine's now.
+  `xcamacq-engine` builds an engine beforehand, never in a session; its file name and record carry the model, GPU,
+  TensorRT, driver, CUDA, precision and input (`include/xcamacq/engine.hpp`; the model folder contract's "Engines").
+  TensorRT 11 has no FP16 flag, so FP16 builds from `model_fp16.onnx`, which the tools now write beside `model.onnx`.
+  `make_pose` (`include/xcamacq/pose_make.hpp`) turns `truth:`/`cpu:`/`tensorrt:` into a back end; in a CPU build
+  `tensorrt:` refuses naming XCAMACQ_GPU. `xcamacq-measure pose|match|about` times and matches the back ends;
+  `tools/measure_pose.py` runs the grid (backbones from `tools/make_timing_net.py --list`, each cited to its model
+  card) and writes the record. CI's full check gains `gpu-build` (CUDA 13.5.1 and TensorRT 11.5.0.63, pinned).
+  **The GPU tests (label `gpu`) and the measurement wait for the lab's NVIDIA workstation (XA-004): their stage 0
+  lines read "waiting".** The GPU code compiled in NVIDIA's CUDA 13.5.1 image with TensorRT 11.5.0.63; it has never run.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -44,14 +56,19 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
     PATH="$PWD/.venv/bin:$PATH" cmake -S . -B build -G Ninja && cmake --build build
     ctest --test-dir build -LE gpu --output-on-failure --no-tests=error && .venv/bin/pytest -q
 
+On an NVIDIA machine, `-DXCAMACQ_GPU=ON` (CUDA's toolkit and TensorRT's development packages; `TensorRT_ROOT` when
+TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
+
 ## What is next
-1. The plan's order from here: Task 5 (it needs nothing from wl-xeyes). Task 1 (`xcore`) waits for
+1. The plan's order from here: Task 1 (`xcore`) waits for
    wl-xeyes' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
    the `FetchContent` and Python pins of wl-xeyes, `requires: wl-xeyes`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.
 2. The full check (`ci.yml`, started by hand) has not run: nothing is pushed. It runs once, before the merge ask.
-3. `sentinel_tolerance_v` (0.05 V) and `sentinel_hold_ms` (20 ms) in the signal fixture are ASSUMED; the sync box's
+3. Task 5's waits (XA-004): on the lab's NVIDIA workstation, `ctest -L gpu` and `tools/measure_pose.py`; a machine is
+   named in records by a label only. Then rig 1's RTX 5070 Ti, before the cameras are ordered.
+4. `sentinel_tolerance_v` (0.05 V) and `sentinel_hold_ms` (20 ms) in the signal fixture are ASSUMED; the sync box's
    numbers set them when it is built (the design's §3.4).
 
 ## Open with the PI

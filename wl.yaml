@@ -44,6 +44,32 @@ third_party:
     why: >-
       Reads and writes the signals message's table in C++. Fetched by hash
       under wl-xeyes' declaration; its headers only.
+  - name: onnxruntime
+    constraint: "==1.32.0"
+    why: >-
+      Pose on the CPU, the stand-in for tests, tools and a session without a
+      GPU; never the rig's live path. Its own C and C++ release, fetched by
+      hash per platform.
+  - name: pytorch
+    constraint: ">=2.9"
+    why: >-
+      Offline tools only: the fixture network's golden outputs and the export
+      of a trained model to ONNX. Never in CI, never in a session.
+  - name: onnx
+    constraint: ">=1.17"
+    why: >-
+      Offline tools only: checks and writes the ONNX files the tools make.
+  - name: deeplabcut
+    constraint: "==3.0.3"
+    why: >-
+      Offline export tool only (LGPL-3.0-or-later, the PI's yes of
+      2026-12-19): builds a trained model and gives its own keypoints for the
+      match test. The version the model-folder contract was read against.
+  - name: opencv-python-headless
+    constraint: "*"
+    why: >-
+      Offline export tool only, installed with DeepLabCut: reads each frame
+      to refuse one that is not gray.
   - name: python
     constraint: ">=3.11"
     why: >-

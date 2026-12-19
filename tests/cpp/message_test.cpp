@@ -126,7 +126,9 @@ TEST(MessageGolden, PythonAndCppReadEachOthersBytes) {
     EXPECT_EQ(header->bytes, header->records * layout.record_bytes()) << name;
     Read r(layout);
     ASSERT_TRUE(unpack_record(layout, bytes, 0, r.newer.view())) << name;
-    if (header->records == 2) ASSERT_TRUE(unpack_record(layout, bytes, 1, r.older.view())) << name;
+    if (header->records == 2) {  // gtest's assertions are an if-else inside: braces, or g++ warns
+      ASSERT_TRUE(unpack_record(layout, bytes, 1, r.older.view())) << name;
+    }
     const auto views = r.views();
     Bytes out;
     ASSERT_EQ(repack(layout, *header, std::span(views).first(header->records), out), bytes.size()) << name;
@@ -316,7 +318,9 @@ TEST(MessageRefusals, DamagedMessagesAreRefusedNeverMisread) {
     const Layout l(tables.at(header->table_id));
     Read r(l);
     if (!unpack_record(l, b, 0, r.newer.view())) continue;
-    if (header->records == 2) EXPECT_TRUE(unpack_record(l, b, 1, r.older.view())) << i;  // the message, whole
+    if (header->records == 2) {  // the message, whole
+      EXPECT_TRUE(unpack_record(l, b, 1, r.older.view())) << i;
+    }
     ++accepted;
     const auto views = r.views();
     Bytes out;

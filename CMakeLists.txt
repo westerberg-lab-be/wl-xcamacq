@@ -41,11 +41,42 @@ FetchContent_Declare(
   SOURCE_SUBDIR include)
 FetchContent_MakeAvailable(nlohmann_json)
 
+# ONNX Runtime's own C and C++ release: the CPU stand-in for pose (src/pose_cpu.cpp), for tests, tools and a session
+# without a GPU; never the rig's live path. Pinned by the SHA-256 its GitHub release states for each archive, checked
+# against the downloads (docs/dependencies.md). Its library is linked as it ships; nothing of it is built here.
+set(XCAMACQ_ORT_VERSION 1.32.0)
+if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+  set(_ort_archive osx-arm64)
+  set(_ort_sha256 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+  set(_ort_archive linux-x64)
+  set(_ort_sha256 bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(_ort_archive linux-aarch64)
+  set(_ort_sha256 81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939)
+else()
+  message(FATAL_ERROR "ONNX Runtime: no pinned archive for ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}. "
+                      "Linux x86_64 and aarch64 and macOS arm64 have one (CMakeLists.txt).")
+endif()
+FetchContent_Declare(
+  onnxruntime
+  URL https://github.com/microsoft/onnxruntime/releases/download/v${XCAMACQ_ORT_VERSION}/onnxruntime-${_ort_archive}-${XCAMACQ_ORT_VERSION}.tgz
+  URL_HASH SHA256=${_ort_sha256}
+  SOURCE_SUBDIR include)  # holds no CMakeLists.txt: the archive is unpacked, not built
+FetchContent_MakeAvailable(onnxruntime)
+add_library(onnxruntime SHARED IMPORTED)
+set_target_properties(onnxruntime PROPERTIES
+  IMPORTED_LOCATION ${onnxruntime_SOURCE_DIR}/lib/${CMAKE_SHARED_LIBRARY_PREFIX}onnxruntime${CMAKE_SHARED_LIBRARY_SUFFIX}
+  INTERFACE_INCLUDE_DIRECTORIES ${onnxruntime_SOURCE_DIR}/include)
+
 set(XCAMACQ_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
-add_library(xcamacq src/message.cpp)
+add_library(xcamacq src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp)
 target_include_directories(xcamacq PUBLIC include)
 target_include_directories(xcamacq SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
+target_link_libraries(xcamacq PRIVATE onnxruntime)
+# preprocess and to_keypoints are held to numpy's answer to 1e-6: no multiply and add fused here that numpy does not.
+set_source_files_properties(src/postprocess.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 target_compile_options(xcamacq PRIVATE ${XCAMACQ_WARNINGS})
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
 target_compile_definitions(xcamacq PRIVATE XCAMACQ_VERSION="${PROJECT_VERSION}")
@@ -64,8 +95,9 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   # tests/cpp/allocations.cpp is the counting `operator new`, linked into every test program.
-  add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp)
+  add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp)
   target_compile_definitions(xcamacq_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
+  target_include_directories(xcamacq_tests SYSTEM PRIVATE ${nlohmann_json_SOURCE_DIR}/include)
   target_link_libraries(xcamacq_tests PRIVATE xcamacq GTest::gtest_main)
   target_compile_options(xcamacq_tests PRIVATE ${XCAMACQ_WARNINGS})
   gtest_discover_tests(xcamacq_tests)

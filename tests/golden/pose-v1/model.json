@@ -1,0 +1,73 @@
+{
+  "name": "fixture",
+  "version": "1",
+  "animal": "shared",
+  "starting_model": "fixture",
+  "dlc_version": "fixture",
+  "backbone": "fixture",
+  "onnx_from": "torch.onnx",
+  "input_width": 96,
+  "input_height": 64,
+  "channels": 3,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "stride": 8.0,
+  "locref_scale": 7.2801,
+  "apply_sigmoid": true,
+  "clip_scores": false,
+  "heatmap_width": 13,
+  "heatmap_height": 9,
+  "bodyparts": [
+    "nose",
+    "eye_l",
+    "eye_r",
+    "ear_l",
+    "ear_r",
+    "mouth",
+    "hand_l",
+    "hand_r"
+  ],
+  "slots": [
+    {
+      "role": "face_left",
+      "keypoints": [
+        "nose",
+        "eye_l",
+        "ear_l",
+        "mouth"
+      ]
+    },
+    {
+      "role": "face_right",
+      "keypoints": [
+        "nose",
+        "eye_r",
+        "ear_r",
+        "mouth"
+      ]
+    },
+    {
+      "role": "body_left",
+      "keypoints": [
+        "hand_l",
+        "hand_r",
+        "mouth"
+      ]
+    },
+    {
+      "role": "body_right",
+      "keypoints": [
+        "hand_r",
+        "hand_l"
+      ]
+    }
+  ]
+}

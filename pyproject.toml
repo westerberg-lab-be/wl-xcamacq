@@ -22,6 +22,14 @@ dev = [
   "ninja",       # the C++ build, where the system has none
 ]
 
+# Offline tools on a lab machine, never in CI or a session: tools/make_fixture_net.py needs the first two, and
+# tools/export_onnx.py all three (docs/dependencies.md).
+offline = [
+  "torch>=2.9",         # the fixture network's golden outputs; a trained model's network to ONNX
+  "onnx>=1.17",         # checks and writes those ONNX files
+  "deeplabcut==3.0.3",  # the export tool only (LGPL-3.0-or-later, the PI's yes of 2026-12-19); the version read
+]
+
 [tool.setuptools]
 packages = ["wl_xcamacq"]
 

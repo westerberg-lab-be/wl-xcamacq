@@ -10,7 +10,8 @@ and the console's link.
 
 **Status:** design approved 2026-12-19; the build has begun: the message to wl-xcon is fixed byte by byte
 (`docs/contracts/signals-message.md`), and pose runs behind one interface on the CPU and from a simulation's truth
-(`docs/contracts/model-folder.md`); nothing runs a camera yet. Where the build is lives in
+(`docs/contracts/model-folder.md`); a simulated rig draws four cameras' frames (`docs/contracts/frame-record.md`)
+with the truth beside them (`docs/contracts/truth.md`); nothing runs a camera yet. Where the build is lives in
 `docs/CHECKPOINT.md`. The design is `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`.
 
 License: Apache-2.0 (`LICENSE`).

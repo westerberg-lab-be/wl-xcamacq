@@ -1,0 +1,15 @@
+# A TEST FIXTURE, NOT A CAMERA: the example camera (cameras/example.toml) at 192 x 120, so the suite runs on small
+# images. Every key is stated (preflight F21); only the size differs from the example's.
+name = "small"
+width_px = 192
+height_px = 120
+rate_hz = 100.0
+exposure_ms = 2.0
+bits = 8
+pixel_format = "mono8"
+pixel_um = 9.0
+read_noise_e = 4.7
+well_e = 19557.0
+dn_per_e = 0.1
+qe_940 = 0.13
+barcode_line = 2

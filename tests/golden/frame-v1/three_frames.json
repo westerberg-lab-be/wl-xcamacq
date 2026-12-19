@@ -1,0 +1,56 @@
+{
+ "pixels": "pixel (x, y) of record k is (x + 3 y + 50 k) mod 256, x right and y down from the top left",
+ "records": [
+  {
+   "slot": 2,
+   "width": 192,
+   "height": 120,
+   "bits": 8,
+   "pixel_format": 0,
+   "barcode": 0,
+   "frame": 0,
+   "pulse": 1000,
+   "camera_ns": -2000000,
+   "exposure_ns": 2000000,
+   "arrived_ns": 0,
+   "lines": 0,
+   "lines_read": 4,
+   "triggers": 12345,
+   "gain_mdb": 0
+  },
+  {
+   "slot": 2,
+   "width": 192,
+   "height": 120,
+   "bits": 8,
+   "pixel_format": 0,
+   "barcode": 1,
+   "frame": 1,
+   "pulse": 1001,
+   "camera_ns": 8000000,
+   "exposure_ns": 2000000,
+   "arrived_ns": 987654321000,
+   "lines": 4,
+   "lines_read": 4,
+   "triggers": 12346,
+   "gain_mdb": -1500
+  },
+  {
+   "slot": 2,
+   "width": 192,
+   "height": 120,
+   "bits": 8,
+   "pixel_format": 0,
+   "barcode": 2,
+   "frame": 3,
+   "pulse": 1003,
+   "camera_ns": 28000000,
+   "exposure_ns": 2000000,
+   "arrived_ns": 987674321000,
+   "lines": 0,
+   "lines_read": 0,
+   "triggers": 18446744073709551615,
+   "gain_mdb": -2147483648
+  }
+ ]
+}

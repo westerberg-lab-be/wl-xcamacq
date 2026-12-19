@@ -112,7 +112,12 @@ PACKAGE = "wl_xcamacq"
 #: See `mutate.mutate`'s docstring; these values are the ones the workflow used
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
+    "frames": "None",
     "message": "None",
+    "poseref": "None",
+    "rig": "None",
+    "simrig": "None",
+    "truth": "None",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

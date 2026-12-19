@@ -14,6 +14,10 @@ the question dialog. A later decision overrides an earlier one. The design
 | 2026-12-19 | Ask wl-xtasks for a block of event codes for the named signals; each assignment is seen by the PI | "Yes, reserve a block" |
 | 2026-12-19 | The list of named signals is settled with the PI when the first task needs one | "Settle with the first task" |
 | 2026-12-19 | The eye cameras are a Blackfly S pair at 500 images a second (a faster pair's cost and fans ruled it out), so the behavior cameras follow Teledyne FLIR (design §3.1); how they reach the PC over fiber is being looked into | "Choose Blackfly now", in wl-xeyes' choice |
+| 2026-12-19 | The build plan is approved, including cutting the shared layer (`xcore`) out of wl-xeyes; the eye tracker's restart program moves unchanged and stays its welfare item 1 | "Approve, split too" |
+| 2026-12-19 | The split waits until wl-xeyes' restart fix (XY-076) is reviewed and merged, so the code moves once | "Wait for XY-076" |
+| 2026-12-19 | Pose and encoding are timed first on a lab workstation with an NVIDIA RTX 40-series card (the model as the PI named it, confirmed on the machine before the record is written); indicative only, repeated on rig 1's camera PC | Named in the dialog |
+| 2026-12-19 | NVIDIA's closed libraries (CUDA, TensorRT, the video encoder) for the GPU build, off by default; DeepLabCut in the offline export tool, once its license is read and recorded | "Allow both" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

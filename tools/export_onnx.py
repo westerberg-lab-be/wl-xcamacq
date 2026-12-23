@@ -9,7 +9,7 @@ is LGPL-3.0-or-later; the PI allowed it here on 2026-12-19 (`docs/decisions.md`,
 
 - `--model` is a training snapshot (`snapshot-*.pt`, its weights under "model") and `--config` the shuffle's
   `pytorch_config.yaml`. Only a bottom-up, single-animal model with one heatmap head and location refinement is taken:
-  that is what the live path runs (`include/xcamacq/pose.hpp`).
+  that is what the live path runs (`include/xspectator/pose.hpp`).
 - `--input` is the network's input size. DeepLabCut 3.0.3 gives no ONNX (its `export_model` writes a PyTorch `.pt`,
   `apis/export.py`), so the network is exported here with `torch.onnx`, at a batch of 4, and `model.json` says
   `"onnx_from": "torch.onnx"`. It is written twice: `model.onnx`, and `model_fp16.onnx`, the same network in float16
@@ -127,7 +127,7 @@ def export(args) -> None:
     from deeplabcut.pose_estimation_pytorch.data.transforms import build_transforms
     from deeplabcut.pose_estimation_pytorch.models import PoseModel
 
-    from wl_xcamacq import poseref
+    from wl_xspectator import poseref
 
     to = Path(args.to)
     if to.exists():

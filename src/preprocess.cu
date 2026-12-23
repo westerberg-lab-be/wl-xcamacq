@@ -7,7 +7,7 @@
 
 #include "preprocess_gpu.hpp"
 
-namespace xcamacq::gpu {
+namespace xspectator::gpu {
 
 namespace {
 
@@ -64,4 +64,4 @@ cudaError_t preprocess(const std::uint8_t* frame, int width, int height, int res
   return cudaGetLastError();
 }
 
-}  // namespace xcamacq::gpu
+}  // namespace xspectator::gpu

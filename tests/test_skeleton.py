@@ -11,7 +11,7 @@ import re
 import subprocess
 from pathlib import Path
 
-import wl_xcamacq
+import wl_xspectator
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -46,12 +46,12 @@ def _manifest(key: str) -> str:
 
 
 def test_the_python_and_cpp_versions_are_one():
-    declared = re.search(r"^project\(wl_xcamacq VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text(), re.M)
-    assert declared and declared[1] == wl_xcamacq.__version__
+    declared = re.search(r"^project\(wl_xspectator VERSION (\S+)", (ROOT / "CMakeLists.txt").read_text(), re.M)
+    assert declared and declared[1] == wl_xspectator.__version__
 
 
 def test_the_manifest_names_this_package():
-    assert (_manifest("slug"), _manifest("visibility")) == ("wl-xcamacq", "public")
+    assert (_manifest("slug"), _manifest("visibility")) == ("wl-xspectator", "public")
 
 
 def test_the_file_list_is_not_empty():

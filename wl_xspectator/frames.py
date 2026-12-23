@@ -1,6 +1,6 @@
-"""One behavior camera's frame and what is known about it, on disk: the `XCFR` record (`docs/contracts/frame-record.md`).
+"""One behavior camera's frame and what is known about it, on disk: the `XSFR` record (`docs/contracts/frame-record.md`).
 
-wl-xeyes' raw video record of version 2 byte for byte, but with the magic `XCFR`, version 1, and byte 6 the camera's
+wl-xeyes' raw video record of version 2 byte for byte, but with the magic `XSFR`, version 1, and byte 6 the camera's
 slot. The simulated rig and `tools/make_footage.py` write these files and the program's footage player plays them. The
 C++ reading, `pack_frame` and `unpack_frame`, is the plan's Task 3b's and is held to the same golden files.
 """
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-MAGIC = b"XCFR"
+MAGIC = b"XSFR"
 VERSION = 1
 SLOTS = 4
 TRIGGERS_UNKNOWN = 2**64 - 1  #: `triggers` of a camera that does not count them
@@ -126,7 +126,7 @@ def _header(data: bytes) -> dict:
     (magic, version, slot, barcode, frame, pulse, camera_ns, exposure_ns, width, height, arrived_ns, bits, pixel_format,
      lines, lines_read, _, triggers, gain_mdb, _) = _HEADER.unpack_from(data)
     if magic != MAGIC:
-        raise FormatError(f"starts with {magic!r}, not XCFR")
+        raise FormatError(f"starts with {magic!r}, not XSFR")
     if version != VERSION:
         raise FormatError(f"format version {version}, not 1")
     _fields(slot, barcode, width, height, bits, pixel_format)

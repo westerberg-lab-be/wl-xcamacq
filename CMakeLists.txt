@@ -1,6 +1,6 @@
-# wl-xcamacq's C++ program. Ubuntu 24.04 ships CMake 3.28, the floor wl-xeyes has.
+# wl-xspectator's C++ program. Ubuntu 24.04 ships CMake 3.28, the floor wl-xeyes has.
 cmake_minimum_required(VERSION 3.28)
-project(wl_xcamacq VERSION 0.0.1 LANGUAGES CXX)
+project(wl_xspectator VERSION 0.0.1 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
@@ -12,22 +12,22 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-option(XCAMACQ_SANITIZE "Build with the address and undefined-behavior sanitizers" OFF)
-option(XCAMACQ_SANITIZE_THREADS "Build with the thread sanitizer" OFF)
-if(XCAMACQ_SANITIZE)
+option(XSPECTATOR_SANITIZE "Build with the address and undefined-behavior sanitizers" OFF)
+option(XSPECTATOR_SANITIZE_THREADS "Build with the thread sanitizer" OFF)
+if(XSPECTATOR_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all)
   add_link_options(-fsanitize=address,undefined)
 endif()
-if(XCAMACQ_SANITIZE_THREADS)
+if(XSPECTATOR_SANITIZE_THREADS)
   add_compile_options(-fsanitize=thread)
   add_link_options(-fsanitize=thread)
 endif()
 
 # CUDA, TensorRT and NVENC: optional to build, never assumed, OFF in CI's push job and every CPU test. GPU tests carry
 # the ctest label `gpu` and run only on a machine with an NVIDIA GPU. A GPU back end asked for in a build without it
-# refuses by name (include/xcamacq/engine.hpp, kNoGpu).
-option(XCAMACQ_GPU "CUDA, TensorRT and NVENC" OFF)
-if(XCAMACQ_GPU)
+# refuses by name (include/xspectator/engine.hpp, kNoGpu).
+option(XSPECTATOR_GPU "CUDA, TensorRT and NVENC" OFF)
+if(XSPECTATOR_GPU)
   # The GPUs it is built for: the lab workstation's RTX 40-series card that times pose first (sm_89; the PI,
   # 2026-12-19) and rig 1's RTX 5070 Ti (sm_120; design §3.5). Set CMAKE_CUDA_ARCHITECTURES for another.
   if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
@@ -36,8 +36,8 @@ if(XCAMACQ_GPU)
   include(CheckLanguage)
   check_language(CUDA)
   if(NOT CMAKE_CUDA_COMPILER)
-    message(FATAL_ERROR "XCAMACQ_GPU: no CUDA compiler (nvcc) found. Install NVIDIA's CUDA toolkit, or set "
-                        "CMAKE_CUDA_COMPILER, or build with XCAMACQ_GPU=OFF.")
+    message(FATAL_ERROR "XSPECTATOR_GPU: no CUDA compiler (nvcc) found. Install NVIDIA's CUDA toolkit, or set "
+                        "CMAKE_CUDA_COMPILER, or build with XSPECTATOR_GPU=OFF.")
   endif()
   enable_language(CUDA)
   set(CMAKE_CUDA_STANDARD 20)
@@ -63,7 +63,7 @@ if(XCAMACQ_GPU)
   endforeach()
   if(_trt_missing)
     list(JOIN _trt_missing ", " _trt_missing)
-    message(FATAL_ERROR "XCAMACQ_GPU: TensorRT is missing ${_trt_missing}. Install NVIDIA's libnvinfer-dev and "
+    message(FATAL_ERROR "XSPECTATOR_GPU: TensorRT is missing ${_trt_missing}. Install NVIDIA's libnvinfer-dev and "
                         "libnvonnxparsers-dev, or set TensorRT_ROOT to where TensorRT is (TensorRT_ROOT is "
                         "'${TensorRT_ROOT}').")
   endif()
@@ -92,7 +92,7 @@ FetchContent_MakeAvailable(tomlplusplus)
 # ONNX Runtime's own C and C++ release: the CPU stand-in for pose (src/pose_cpu.cpp), for tests, tools and a session
 # without a GPU; never the rig's live path. Pinned by the SHA-256 its GitHub release states for each archive, checked
 # against the downloads (docs/dependencies.md). Its library is linked as it ships; nothing of it is built here.
-set(XCAMACQ_ORT_VERSION 1.32.0)
+set(XSPECTATOR_ORT_VERSION 1.32.0)
 if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
   set(_ort_archive osx-arm64)
   set(_ort_sha256 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043)
@@ -108,7 +108,7 @@ else()
 endif()
 FetchContent_Declare(
   onnxruntime
-  URL https://github.com/microsoft/onnxruntime/releases/download/v${XCAMACQ_ORT_VERSION}/onnxruntime-${_ort_archive}-${XCAMACQ_ORT_VERSION}.tgz
+  URL https://github.com/microsoft/onnxruntime/releases/download/v${XSPECTATOR_ORT_VERSION}/onnxruntime-${_ort_archive}-${XSPECTATOR_ORT_VERSION}.tgz
   URL_HASH SHA256=${_ort_sha256}
   SOURCE_SUBDIR include)  # holds no CMakeLists.txt: the archive is unpacked, not built
 FetchContent_MakeAvailable(onnxruntime)
@@ -117,22 +117,22 @@ set_target_properties(onnxruntime PROPERTIES
   IMPORTED_LOCATION ${onnxruntime_SOURCE_DIR}/lib/${CMAKE_SHARED_LIBRARY_PREFIX}onnxruntime${CMAKE_SHARED_LIBRARY_SUFFIX}
   INTERFACE_INCLUDE_DIRECTORIES ${onnxruntime_SOURCE_DIR}/include)
 
-set(XCAMACQ_WARNINGS -Wall -Wextra -Wpedantic -Werror)
+set(XSPECTATOR_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
-add_library(xcamacq src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp
+add_library(xspectator src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp
   src/pose_make.cpp src/engine_record.cpp src/signals.cpp src/signals_file.cpp src/sound.cpp src/daq_sim.cpp
   src/daq_file.cpp)
-target_include_directories(xcamacq PUBLIC include)
-# nlohmann/json is public: an engine's record (include/xcamacq/engine.hpp) is one.
-target_include_directories(xcamacq SYSTEM PUBLIC ${nlohmann_json_SOURCE_DIR}/include)
-target_include_directories(xcamacq SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
-target_link_libraries(xcamacq PRIVATE onnxruntime)
-if(XCAMACQ_GPU)
+target_include_directories(xspectator PUBLIC include)
+# nlohmann/json is public: an engine's record (include/xspectator/engine.hpp) is one.
+target_include_directories(xspectator SYSTEM PUBLIC ${nlohmann_json_SOURCE_DIR}/include)
+target_include_directories(xspectator SYSTEM PRIVATE ${tomlplusplus_SOURCE_DIR}/include)
+target_link_libraries(xspectator PRIVATE onnxruntime)
+if(XSPECTATOR_GPU)
   # Pose on the GPU (TensorRtPose), the engine builder, and preprocessing on the GPU.
-  target_sources(xcamacq PRIVATE src/engine.cpp src/pose_trt.cpp src/preprocess.cu)
-  target_compile_definitions(xcamacq PUBLIC XCAMACQ_GPU=1)
-  target_include_directories(xcamacq SYSTEM PRIVATE ${TensorRT_INCLUDE_DIR} ${TensorRT_ONNX_INCLUDE_DIR})
-  target_link_libraries(xcamacq PRIVATE CUDA::cudart_static ${TensorRT_LIBRARY} ${TensorRT_ONNX_LIBRARY}
+  target_sources(xspectator PRIVATE src/engine.cpp src/pose_trt.cpp src/preprocess.cu)
+  target_compile_definitions(xspectator PUBLIC XSPECTATOR_GPU=1)
+  target_include_directories(xspectator SYSTEM PRIVATE ${TensorRT_INCLUDE_DIR} ${TensorRT_ONNX_INCLUDE_DIR})
+  target_link_libraries(xspectator PRIVATE CUDA::cudart_static ${TensorRT_LIBRARY} ${TensorRT_ONNX_LIBRARY}
     ${CMAKE_DL_LIBS})
   # preprocess.cu is held to preprocess() to the bit: no multiply and add fused there that postprocess.cpp does not.
   set_source_files_properties(src/preprocess.cu PROPERTIES COMPILE_OPTIONS --fmad=false)
@@ -141,22 +141,22 @@ endif()
 # Python judge's exactly: no multiply and add fused here that Python does not.
 set_source_files_properties(src/postprocess.cpp src/signals.cpp src/sound.cpp src/daq_sim.cpp src/daq_file.cpp
   PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
-target_compile_options(xcamacq PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XCAMACQ_WARNINGS}>
+target_compile_options(xspectator PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${XSPECTATOR_WARNINGS}>
   $<$<COMPILE_LANGUAGE:CUDA>:-Werror=all-warnings>)
 # The one place the version is written for C++. tests/test_skeleton.py holds Python's to it.
-target_compile_definitions(xcamacq PRIVATE XCAMACQ_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(xspectator PRIVATE XSPECTATOR_VERSION="${PROJECT_VERSION}")
 
-# The tools of pose (the plan's Task 5). xcamacq-engine builds a model's TensorRT engine beforehand, never in a
-# session; xcamacq-measure times and matches the back ends. Both are in the CPU build too, where a GPU back end refuses
-# by name. xcamacq-measure counts the heap allocations of the thread that runs pose with the tests' counting
+# The tools of pose (the plan's Task 5). xspectator-engine builds a model's TensorRT engine beforehand, never in a
+# session; xspectator-measure times and matches the back ends. Both are in the CPU build too, where a GPU back end refuses
+# by name. xspectator-measure counts the heap allocations of the thread that runs pose with the tests' counting
 # `operator new` (tests/cpp/allocations.cpp), so it is linked into this tool as well.
-add_executable(xcamacq-engine src/xcamacq_engine.cpp)
-target_link_libraries(xcamacq-engine PRIVATE xcamacq)
-target_compile_options(xcamacq-engine PRIVATE ${XCAMACQ_WARNINGS})
-add_executable(xcamacq-measure src/xcamacq_measure.cpp src/measure.cpp tests/cpp/allocations.cpp)
-target_include_directories(xcamacq-measure PRIVATE tests/cpp)
-target_link_libraries(xcamacq-measure PRIVATE xcamacq)
-target_compile_options(xcamacq-measure PRIVATE ${XCAMACQ_WARNINGS})
+add_executable(xspectator-engine src/xspectator_engine.cpp)
+target_link_libraries(xspectator-engine PRIVATE xspectator)
+target_compile_options(xspectator-engine PRIVATE ${XSPECTATOR_WARNINGS})
+add_executable(xspectator-measure src/xspectator_measure.cpp src/measure.cpp tests/cpp/allocations.cpp)
+target_include_directories(xspectator-measure PRIVATE tests/cpp)
+target_link_libraries(xspectator-measure PRIVATE xspectator)
+target_compile_options(xspectator-measure PRIVATE ${XSPECTATOR_WARNINGS})
 
 include(CTest)
 if(BUILD_TESTING)
@@ -172,28 +172,28 @@ if(BUILD_TESTING)
   include(GoogleTest)
 
   # tests/cpp/allocations.cpp is the counting `operator new`, linked into every test program.
-  add_executable(xcamacq_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
+  add_executable(xspectator_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
     tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp tests/cpp/engine_record_test.cpp src/measure.cpp)
-  target_compile_definitions(xcamacq_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
-  target_include_directories(xcamacq_tests PRIVATE tests/cpp)
-  target_link_libraries(xcamacq_tests PRIVATE xcamacq GTest::gtest_main)
-  target_compile_options(xcamacq_tests PRIVATE ${XCAMACQ_WARNINGS})
-  gtest_discover_tests(xcamacq_tests)
+  target_compile_definitions(xspectator_tests PRIVATE XSPECTATOR_TESTS="${PROJECT_SOURCE_DIR}/tests")
+  target_include_directories(xspectator_tests PRIVATE tests/cpp)
+  target_link_libraries(xspectator_tests PRIVATE xspectator GTest::gtest_main)
+  target_compile_options(xspectator_tests PRIVATE ${XSPECTATOR_WARNINGS})
+  gtest_discover_tests(xspectator_tests)
 
-  if(XCAMACQ_GPU)
+  if(XSPECTATOR_GPU)
     # TensorRT on the GPU, label `gpu`: only on a machine with an NVIDIA GPU (`ctest -L gpu`). CI's GPU build compiles
     # them and runs everything else (`ctest -LE gpu`).
-    add_executable(xcamacq_gpu_tests tests/cpp/allocations.cpp tests/cpp/pose_trt_test.cpp src/measure.cpp)
-    target_compile_definitions(xcamacq_gpu_tests PRIVATE XCAMACQ_TESTS="${PROJECT_SOURCE_DIR}/tests")
-    target_include_directories(xcamacq_gpu_tests PRIVATE tests/cpp)
-    target_link_libraries(xcamacq_gpu_tests PRIVATE xcamacq GTest::gtest_main)
-    target_compile_options(xcamacq_gpu_tests PRIVATE ${XCAMACQ_WARNINGS})
-    gtest_discover_tests(xcamacq_gpu_tests PROPERTIES LABELS gpu)
+    add_executable(xspectator_gpu_tests tests/cpp/allocations.cpp tests/cpp/pose_trt_test.cpp src/measure.cpp)
+    target_compile_definitions(xspectator_gpu_tests PRIVATE XSPECTATOR_TESTS="${PROJECT_SOURCE_DIR}/tests")
+    target_include_directories(xspectator_gpu_tests PRIVATE tests/cpp)
+    target_link_libraries(xspectator_gpu_tests PRIVATE xspectator GTest::gtest_main)
+    target_compile_options(xspectator_gpu_tests PRIVATE ${XSPECTATOR_WARNINGS})
+    gtest_discover_tests(xspectator_gpu_tests PROPERTIES LABELS gpu)
   endif()
 
   # The C++ half of the Python tests of signals and sound (tests/signals_replay.py runs it): replays sets and a card's
   # file through Sound and Signals and writes what they said. A test tool; never in a session.
-  add_executable(xcamacq_replay tests/cpp/replay.cpp)
-  target_link_libraries(xcamacq_replay PRIVATE xcamacq)
-  target_compile_options(xcamacq_replay PRIVATE ${XCAMACQ_WARNINGS})
+  add_executable(xspectator_replay tests/cpp/replay.cpp)
+  target_link_libraries(xspectator_replay PRIVATE xspectator)
+  target_compile_options(xspectator_replay PRIVATE ${XSPECTATOR_WARNINGS})
 endif()

@@ -1,6 +1,6 @@
 // A frame to the network's input, and the network's outputs to keypoints: DeepLabCut 3's own steps, as read from its
 // source (docs/contracts/model-folder.md, "Preprocessing" and "Keypoints", which cite the files and lines).
-// wl_xcamacq/poseref.py does the same in numpy and is the judge; tests/golden/pose-v1/ holds the two together.
+// wl_xspectator/poseref.py does the same in numpy and is the judge; tests/golden/pose-v1/ holds the two together.
 //
 // Built with -ffp-contract=off (CMakeLists.txt), so that no multiply and add are fused here and not in numpy.
 
@@ -9,9 +9,9 @@
 #include <cstddef>
 #include <limits>
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -153,4 +153,4 @@ void to_keypoints(std::span<const float> heatmaps, std::span<const float> locref
   }
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

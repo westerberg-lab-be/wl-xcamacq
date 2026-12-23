@@ -7,7 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <toml++/toml.hpp>
 
-namespace xcamacq::detail {
+namespace xspectator::detail {
 
 inline nlohmann::json to_json(const toml::node& node) {
   if (const auto* t = node.as_table()) {
@@ -27,4 +27,4 @@ inline nlohmann::json to_json(const toml::node& node) {
   return nullptr;  // a date or a time: no setting is one
 }
 
-}  // namespace xcamacq::detail
+}  // namespace xspectator::detail

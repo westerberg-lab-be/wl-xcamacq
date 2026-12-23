@@ -1,5 +1,5 @@
 // Pose from the simulated rig's truth (docs/contracts/truth.md), with Gaussian noise: what a whole simulated session
-// runs on, so that signals are judged against keypoints whose truth is known. wl_xcamacq/truth.py writes the file.
+// runs on, so that signals are judged against keypoints whose truth is known. wl_xspectator/truth.py writes the file.
 
 #include <algorithm>
 #include <cmath>
@@ -14,16 +14,16 @@
 
 #include <nlohmann/json.hpp>
 
-#include "xcamacq/message.hpp"
-#include "xcamacq/pose.hpp"
+#include "xspectator/message.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
 using Json = nlohmann::json;
 constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
-constexpr char kMagic[4] = {'X', 'C', 'T', 'R'};
+constexpr char kMagic[4] = {'X', 'S', 'T', 'R'};
 constexpr std::uint16_t kTruthVersion = 1;
 constexpr std::size_t kPrefixBytes = 12;  // magic, version, reserved, header length
 constexpr std::size_t kKeypointBytes = 12;  // f32 x, f32 y, u8 visible, 3 bytes 0
@@ -67,7 +67,7 @@ TruthFile read_truth_header(const std::string& path) {
   if (!in) refuse(path, "file", "cannot be read");
   unsigned char prefix[kPrefixBytes];
   if (!in.read(reinterpret_cast<char*>(prefix), kPrefixBytes)) refuse(path, "magic", "is missing: file too short");
-  if (std::memcmp(prefix, kMagic, 4) != 0) refuse(path, "magic", "is not XCTR");
+  if (std::memcmp(prefix, kMagic, 4) != 0) refuse(path, "magic", "is not XSTR");
   const std::uint16_t version = static_cast<std::uint16_t>(prefix[4] | prefix[5] << 8);
   if (version != kTruthVersion) refuse(path, "version", "is " + std::to_string(version) + ", not 1");
   if (prefix[6] != 0 || prefix[7] != 0) refuse(path, "reserved", "is not 0");
@@ -194,4 +194,4 @@ bool TruthPose::run(std::uint64_t set, std::span<const FrameRef, kSlots> frames,
   return true;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

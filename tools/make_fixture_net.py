@@ -13,7 +13,7 @@ Two parts:
 - **the network's**: `model.onnx`, `model_fp16.onnx` (the same network in float16, its input and outputs float32:
   what TensorRT builds an FP16 engine from, `docs/contracts/model-folder.md`), `heatmaps.bin`, `locrefs.bin`, PyTorch's
   own outputs for `preprocessed_192x120.bin`. Without PyTorch this part is skipped and says so.
-- **the judge's**, made by numpy alone (`wl_xcamacq.poseref`, `wl_xcamacq.truth`): `model.json`, `inputs.bin`, the
+- **the judge's**, made by numpy alone (`wl_xspectator.poseref`, `wl_xspectator.truth`): `model.json`, `inputs.bin`, the
   `preprocessed_*.bin` (192 x 120 halved, 96 x 64 as it is, 48 x 32 doubled, 1920 x 1200 by a formula), `keypoints.json` (from the golden heatmaps), and `truth.bin`. `tests/test_pose.py` checks this
   part is the code's own on every run.
 
@@ -35,7 +35,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xcamacq import poseref, truth  # noqa: E402
+from wl_xspectator import poseref, truth  # noqa: E402
 
 FOLDER = ROOT / "tests" / "golden" / "pose-v1"
 INPUT_W, INPUT_H = 96, 64  # the network's input

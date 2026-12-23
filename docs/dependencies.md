@@ -32,7 +32,7 @@ yes.
   copy of our programs we give away, as its own do. Whether a file-level copyleft inside a dependency needs the PI's
   yes under the policy above has not been put to him yet (2026-12-19).
 
-## The GPU build only (`-DXCAMACQ_GPU=ON`; never in the CPU build)
+## The GPU build only (`-DXSPECTATOR_GPU=ON`; never in the CPU build)
 
 NVIDIA's libraries, allowed by the PI on 2026-12-19 ("Allow both", `docs/decisions.md`). Each from NVIDIA's package
 repository for Ubuntu 24.04 (`developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/`), at the versions
@@ -47,7 +47,7 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
   runtime linked in may be given away is the agreement's list of redistributable files: not read yet (UNVERIFIED);
   nothing of the GPU build is given away until it is.
 - **TensorRT** (`11.5.0.63` for CUDA 13.5: `libnvinfer11`, `libnvonnxparsers11` and their `-dev` and headers
-  packages) — builds an engine from the model's ONNX file (`xcamacq-engine`) and runs pose on the GPU
+  packages) — builds an engine from the model's ONNX file (`xspectator-engine`) and runs pose on the GPU
   (`TensorRtPose`). Linked dynamically, as installed. License: the `copyright` file of each of those packages says
   `SPDX-License-Identifier: Apache-2.0` ("Copyright (c) 1993-2025 NVIDIA CORPORATION & AFFILIATES"), read from the
   installed 11.5.0.63 packages 2026-12-19. The PI's yes covers it as a closed library either way.

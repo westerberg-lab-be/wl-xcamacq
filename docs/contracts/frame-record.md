@@ -1,15 +1,15 @@
-# One frame's record, `XCFR` (contract, version 1)
+# One frame's record, `XSFR` (contract, version 1)
 
 One behavior camera's image and what is known about it, on disk. It is wl-xeyes' raw video record of format version 2
-(its `docs/contracts/raw-video.md`) byte for byte, but for three things: the magic is `XCFR`, the version is 1, and byte
-6, the eye there, is the camera's **slot** here. wl-xcamacq keeps its own record because wl-xeyes' `pack` refuses a
+(its `docs/contracts/raw-video.md`) byte for byte, but for three things: the magic is `XSFR`, the version is 1, and byte
+6, the eye there, is the camera's **slot** here. wl-xspectator keeps its own record because wl-xeyes' `pack` refuses a
 record of no eye (the plan's Call 5).
 
-- **Its readings:** Python `wl_xcamacq/frames.py` (`pack`, `unpack`, `write`, `read`), and in C++ `pack_frame` and
-  `unpack_frame` in `include/xcamacq/frame.hpp`, which come with the plan's Task 3b (they need wl-xeyes' `xcore`, whose
+- **Its readings:** Python `wl_xspectator/frames.py` (`pack`, `unpack`, `write`, `read`), and in C++ `pack_frame` and
+  `unpack_frame` in `include/xspectator/frame.hpp`, which come with the plan's Task 3b (they need wl-xeyes' `xcore`, whose
   `pack` they call: preflight F20). Both are held to the golden files in `tests/golden/frame-v1/`, which
   `tools/make_golden_frames.py` writes and `--check` compares.
-- **Who writes it:** the simulated rig (`wl_xcamacq/simrig.py`) and `tools/make_footage.py`, for the program's
+- **Who writes it:** the simulated rig (`wl_xspectator/simrig.py`) and `tools/make_footage.py`, for the program's
   footage player to play.
 - **The table below is read by `tests/test_frames.py`**, which checks that each field sits at its offset and that
   changing it changes only its own bytes.
@@ -21,7 +21,7 @@ Little-endian, no padding.
 
 | Offset | Type | Field | Meaning |
 |---|---|---|---|
-| 0 | 4 bytes | `magic` | `XCFR` |
+| 0 | 4 bytes | `magic` | `XSFR` |
 | 4 | u16 | `version` | 1 |
 | 6 | u8 | `slot` | the camera's slot in the rig file, 0 to 3 |
 | 7 | u8 | `barcode` | the barcode line as the camera read it on this image: 0 low, 1 high, 2 unknown |

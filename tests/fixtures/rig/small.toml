@@ -3,7 +3,7 @@
 # Four [[camera]], each slot 0 to 3 once and each role once: face_left, face_right, body_left, body_right. `file` is
 # the camera's file, relative to this file's folder; `serial` is "" until a camera is chosen. Each [[pair]] names two
 # different slots seen as one pair, at most 2 pairs. Every key is required, and a key not listed here is refused by
-# name. Read by `wl_xcamacq/rig.py` and, with the plan's Task 3b, by `load_rig` in C++.
+# name. Read by `wl_xspectator/rig.py` and, with the plan's Task 3b, by `load_rig` in C++.
 
 [[camera]]
 slot = 0

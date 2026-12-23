@@ -1,4 +1,4 @@
-"""Pose's numpy judge (`wl_xcamacq.poseref`) and the truth file (`wl_xcamacq.truth`), held to tests/golden/pose-v1/.
+"""Pose's numpy judge (`wl_xspectator.poseref`) and the truth file (`wl_xspectator.truth`), held to tests/golden/pose-v1/.
 
 The C++ halves of the shared tests are in tests/cpp/pose_test.cpp; both read the same golden files, which
 tools/make_fixture_net.py writes (its network part on a development machine with PyTorch, never in CI).
@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 import make_fixture_net as fixture
-from wl_xcamacq import poseref, truth
+from wl_xspectator import poseref, truth
 
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests" / "golden" / "pose-v1"

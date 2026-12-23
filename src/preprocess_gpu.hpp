@@ -6,7 +6,7 @@
 
 #include <cuda_runtime_api.h>
 
-namespace xcamacq::gpu {
+namespace xspectator::gpu {
 
 /// Normalize's two numbers per channel, as `preprocess` computes them in float32: `mean * 255` and
 /// `1 / (std * 255)`.
@@ -24,4 +24,4 @@ cudaError_t preprocess(const std::uint8_t* frame, int width, int height, int res
                        int input_width, int input_height, int channels, Normalize normalize, float* out,
                        cudaStream_t stream) noexcept;
 
-}  // namespace xcamacq::gpu
+}  // namespace xspectator::gpu

@@ -1,4 +1,4 @@
-"""The camera and rig files, read in Python (`wl_xcamacq/rig.py`). The C++ reading, `load_rig`, is the plan's Task 3b's
+"""The camera and rig files, read in Python (`wl_xspectator/rig.py`). The C++ reading, `load_rig`, is the plan's Task 3b's
 and refuses the same files with the same names (`tests/cpp/rig_test.cpp`)."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from wl_xcamacq import rig
+from wl_xspectator import rig
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_CAMERA = ROOT / "cameras" / "example.toml"

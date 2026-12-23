@@ -1,6 +1,6 @@
 """The signals message, byte by byte: the reference for every reader, wl-xcon's included.
 
-`docs/contracts/signals-message.md` is the contract; this module and `include/xcamacq/message.hpp` are its two
+`docs/contracts/signals-message.md` is the contract; this module and `include/xspectator/message.hpp` are its two
 readings, held to the same bytes by the golden files in `tests/golden/message-v1/`. Nothing here runs in a session:
 the program sends with the C++.
 
@@ -19,7 +19,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 
-MAGIC = b"XCSG"
+MAGIC = b"XSSG"
 VERSION = 1
 HEADER_BYTES = 32
 MAX_BYTES = 8192

@@ -5,8 +5,8 @@ it. Design §4.3; the plan's Task 4. A model is trained in wl-xeval, never here 
 
 - **Who writes it:** `tools/export_onnx.py`, from a trained DeepLabCut 3 model, offline (or wl-xeval, to this
   contract).
-- **Who reads it:** `load_model` in C++ (`include/xcamacq/pose.hpp`, `src/model_file.cpp`) and in Python
-  (`wl_xcamacq/poseref.py`), with the same rules; every back end of `Pose`.
+- **Who reads it:** `load_model` in C++ (`include/xspectator/pose.hpp`, `src/model_file.cpp`) and in Python
+  (`wl_xspectator/poseref.py`), with the same rules; every back end of `Pose`.
 - **Nothing in it defaults.** A field that is missing or wrong is refused by its name, and so is a field this contract
   does not have.
 
@@ -65,7 +65,7 @@ peak's place cannot be found without the last two.
 
 ## Engines (`engines/`)
 
-The plan's Task 5 (`include/xcamacq/engine.hpp`). `xcamacq-engine --model DIR --precision fp16|fp32` builds one on the
+The plan's Task 5 (`include/xspectator/engine.hpp`). `xspectator-engine --model DIR --precision fp16|fp32` builds one on the
 camera PC's own GPU, beforehand, when the model, TensorRT or the driver changes; **never during a session** (the plan's
 Call 11).
 
@@ -79,7 +79,7 @@ Call 11).
 - **Its record:** `engines/<name>.json`, one field per member of the key, by that name, and `onnx`, the file it was built
   from. `TensorRtPose` loads only the engine whose name is the key of this machine now, and refuses one whose record
   differs from that key, naming the first field that differs. With none, it refuses: "no engine for this model,
-  TensorRT and driver: run xcamacq-engine".
+  TensorRT and driver: run xspectator-engine".
 - **The precision is the network's.** TensorRT 11 builds every network strongly typed and has no FP16 builder flag
   (NVIDIA's TensorRT 11.0.0 release notes and its "Migrating from TensorRT 10.x to 11.x" guide, read 2026-12-19). So
   FP16 builds from `model_fp16.onnx` and FP32 from `model.onnx`, with TF32 turned off. Both files have one float32 input

@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "wl-xcamacq"
+name = "wl-xspectator"
 description = "The lab's behavior-sensing system: the Python side (reference readers, simulation, tests, tools)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -33,10 +33,10 @@ offline = [
 ]
 
 [tool.setuptools]
-packages = ["wl_xcamacq"]
+packages = ["wl_xspectator"]
 
 [tool.setuptools.dynamic]
-version = { attr = "wl_xcamacq.__version__" }
+version = { attr = "wl_xspectator.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

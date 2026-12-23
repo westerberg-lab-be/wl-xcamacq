@@ -177,7 +177,7 @@ def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUA
     import torch
 
     from make_fixture_net import exported, float16_module
-    from wl_xcamacq import poseref
+    from wl_xspectator import poseref
 
     if backbone not in BACKBONES:
         raise Refused(f"--backbone must be one of {', '.join(BACKBONES)}, not {backbone!r}")

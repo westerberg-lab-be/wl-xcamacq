@@ -1,4 +1,4 @@
-#include "xcamacq/message.hpp"
+#include "xspectator/message.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -10,18 +10,18 @@
 
 #include <nlohmann/json.hpp>
 
-#include "xcamacq/crc32.hpp"
+#include "xspectator/crc32.hpp"
 
 // Every rule a record keeps is checked in one place, on its bytes (`record_ok`): the packer writes, then reads back
-// what it wrote with the reader's check, as wl_xcamacq/message.py does. So the two cannot disagree.
+// what it wrote with the reader's check, as wl_xspectator/message.py does. So the two cannot disagree.
 
-namespace xcamacq::message {
+namespace xspectator::message {
 
 namespace {
 
 using Json = nlohmann::ordered_json;
 
-constexpr std::array<std::byte, 4> kMagic{std::byte{'X'}, std::byte{'C'}, std::byte{'S'}, std::byte{'G'}};
+constexpr std::array<std::byte, 4> kMagic{std::byte{'X'}, std::byte{'S'}, std::byte{'S'}, std::byte{'G'}};
 
 template <class T>
 void put(std::byte* p, T value) noexcept {
@@ -461,4 +461,4 @@ bool unpack_record(const Layout& layout, std::span<const std::byte> m, std::size
   return true;
 }
 
-}  // namespace xcamacq::message
+}  // namespace xspectator::message

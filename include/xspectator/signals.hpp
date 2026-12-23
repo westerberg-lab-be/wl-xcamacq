@@ -1,7 +1,7 @@
 #pragma once
 
 // Named signals: keypoints and sound features to on, off or not measured, with the reason (design §4.4;
-// docs/contracts/signals.md). wl_xcamacq/signalsref.py is the reference reading and the judge.
+// docs/contracts/signals.md). wl_xspectator/signalsref.py is the reference reading and the judge.
 //
 // A signal file names each signal's rule and every number it needs; nothing defaults, and no list of signals ships
 // (the plan's Call 14): tests/fixtures/signals/example.toml is a fixture. `Signals::step` runs once a set, allocates
@@ -15,10 +15,10 @@
 #include <string>
 #include <vector>
 
-#include "xcamacq/message.hpp"
-#include "xcamacq/sound.hpp"
+#include "xspectator/message.hpp"
+#include "xspectator/sound.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 enum class RuleKind : std::uint8_t { inside, apart, seen, present, moving, sound, any, all };
 
@@ -112,4 +112,4 @@ class Signals {
   std::vector<double> scratch_;  // the speeds whose median `moving` takes
 };
 
-}  // namespace xcamacq
+}  // namespace xspectator

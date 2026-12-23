@@ -1,7 +1,7 @@
 # wl-xcamacq without hardware: implementation plan
 
 > **The repository was named wl-xcamacq until 2026-12-23.** This dated document is left as written: read `xcamacq` in it
-> as `xspectator`, in every name.
+> as `xspectator`, in every name, and the magics `XCSG` and `XCFR` as `XSSG` and `XSFR`.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.

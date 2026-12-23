@@ -1,7 +1,7 @@
 """Pose on the GPU, the CPU build's side (the plan's Task 5): a GPU back end refuses by name in a build without it,
 the input comes from model.json only, and `tools/measure_pose.py` writes a record that says what ran.
 
-The programs are the build's: `build/` beside the repository, or `XCAMACQ_BUILD`. The chain and CI build them first;
+The programs are the build's: `build/` beside the repository, or `XSPECTATOR_BUILD`. The chain and CI build them first;
 a missing one fails the test, never skips it. The GPU's own tests carry the ctest label `gpu`
 (tests/cpp/pose_trt_test.cpp) and wait for the lab's NVIDIA machine.
 """
@@ -21,7 +21,7 @@ import make_timing_net
 import measure_pose
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILD = Path(os.environ.get("XCAMACQ_BUILD", ROOT / "build"))
+BUILD = Path(os.environ.get("XSPECTATOR_BUILD", ROOT / "build"))
 GOLDEN = ROOT / "tests" / "golden" / "pose-v1"
 
 
@@ -32,7 +32,7 @@ def tool(name: str, *args: str) -> subprocess.CompletedProcess:
 
 
 def gpu_build() -> bool:
-    done = tool("xcamacq-measure", "about")
+    done = tool("xspectator-measure", "about")
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)["built_with_gpu"]
 
@@ -43,39 +43,39 @@ def measure(*args: str) -> subprocess.CompletedProcess:
 
 
 def test_a_gpu_back_end_in_a_cpu_build_refuses_by_name(tmp_path):
-    """Review Focus 5: a CPU build never runs, or reports, a GPU back end. Each way in says XCAMACQ_GPU and exits 1.
-    `xcamacq-track --pose tensorrt:...` joins this test with the plan's Task 8 (preflight F13)."""
+    """Review Focus 5: a CPU build never runs, or reports, a GPU back end. Each way in says XSPECTATOR_GPU and exits 1.
+    `xspectator-track --pose tensorrt:...` joins this test with the plan's Task 8 (preflight F13)."""
     if gpu_build():
         pytest.skip("a GPU build: TensorRT is here (its own tests carry the label gpu)")
     asks = [
-        ("xcamacq-measure", "pose", "--engine", "tensorrt", "--model", str(GOLDEN), "--precision", "fp16", "--size",
+        ("xspectator-measure", "pose", "--engine", "tensorrt", "--model", str(GOLDEN), "--precision", "fp16", "--size",
          "192x120", "--sets", "10", "--warmup", "0"),
-        ("xcamacq-measure", "match", "--engine", "tensorrt", "--model", str(GOLDEN), "--golden", str(GOLDEN),
+        ("xspectator-measure", "match", "--engine", "tensorrt", "--model", str(GOLDEN), "--golden", str(GOLDEN),
          "--precision", "fp32"),
-        ("xcamacq-measure", "match", "--engine", "tensorrt", "--model", str(GOLDEN), "--golden", str(tmp_path),
+        ("xspectator-measure", "match", "--engine", "tensorrt", "--model", str(GOLDEN), "--golden", str(tmp_path),
          "--precision", "fp32"),
-        ("xcamacq-engine", "--model", str(GOLDEN), "--precision", "fp16"),
+        ("xspectator-engine", "--model", str(GOLDEN), "--precision", "fp16"),
     ]
     for name, *args in asks:
         done = tool(name, *args)
         assert done.returncode == 1, (name, args, done.stdout, done.stderr)
-        assert "XCAMACQ_GPU" in done.stderr, (name, args, done.stderr)
+        assert "XSPECTATOR_GPU" in done.stderr, (name, args, done.stderr)
         assert done.stdout == "", (name, args, done.stdout)  # nothing that reads as a result
     done = measure("--machine", "a-cpu-build", "--model", str(GOLDEN), "--size", "192x120", "--sets", "5",
                    "--warmup", "0", "--out", str(tmp_path))
-    assert done.returncode == 1 and "XCAMACQ_GPU" in done.stderr, done.stderr
+    assert done.returncode == 1 and "XSPECTATOR_GPU" in done.stderr, done.stderr
     assert list(tmp_path.iterdir()) == []  # no record written
 
 
 def test_the_cpu_stand_in_still_runs_beside_the_refusal():
     """The refusal is of the GPU back end only: the same program times the CPU stand-in."""
-    done = tool("xcamacq-measure", "pose", "--engine", "cpu", "--model", str(GOLDEN), "--size", "192x120", "--sets",
+    done = tool("xspectator-measure", "pose", "--engine", "cpu", "--model", str(GOLDEN), "--size", "192x120", "--sets",
                 "3", "--warmup", "0")
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
     assert (out["engine"], out["precision"], out["failed"], out["key"]) == ("cpu", "fp32", 0, None)
     assert out["model"] == "fixture@1" and out["input"] == [96, 64] and out["frame"] == [192, 120]
-    done = tool("xcamacq-measure", "pose", "--engine", "cpu", "--model", str(GOLDEN), "--size", "192x120", "--sets",
+    done = tool("xspectator-measure", "pose", "--engine", "cpu", "--model", str(GOLDEN), "--size", "192x120", "--sets",
                 "3", "--warmup", "0", "--precision", "fp16")
     assert done.returncode == 1 and "[precision]" in done.stderr, done.stderr
 
@@ -86,13 +86,13 @@ def test_an_input_other_than_the_models_is_refused_by_name(tmp_path):
     for name in ("model.json", "model.onnx", "model_fp16.onnx"):
         (tmp_path / name).write_bytes((GOLDEN / name).read_bytes())
     for other in ("97x64", "96x65", "1920x1200"):
-        done = tool("xcamacq-engine", "--model", str(tmp_path), "--precision", "fp32", "--input", other)
+        done = tool("xspectator-engine", "--model", str(tmp_path), "--precision", "fp32", "--input", other)
         assert done.returncode == 1, done.stderr
         assert "[input]" in done.stderr and "model.json" in done.stderr, done.stderr
     assert not (tmp_path / "engines").exists()
-    done = tool("xcamacq-engine", "--model", str(tmp_path), "--precision", "fp32", "--input", "96x64")
+    done = tool("xspectator-engine", "--model", str(tmp_path), "--precision", "fp32", "--input", "96x64")
     assert "[input]" not in done.stderr, done.stderr  # the model's own: past the check
-    done = tool("xcamacq-engine", "--model", str(tmp_path), "--precision", "fp8")
+    done = tool("xspectator-engine", "--model", str(tmp_path), "--precision", "fp8")
     assert done.returncode == 1 and "[precision]" in done.stderr, done.stderr
 
 

@@ -1,4 +1,4 @@
-# What wl-xcamacq asks of wl-xeyes
+# What wl-xspectator asks of wl-xeyes
 
 Nothing here is done in wl-xeyes by us. Each part names what it rests on in the design
 (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`). The two parts of the plan that change wl-xeyes (Tasks 1 and
@@ -27,5 +27,5 @@ wl-xeyes' welfare item 2, under the eye lamp's rules:
 - **both lamp sets switched with the session**, on only while a session runs;
 - **one infrared budget for both**, measured at the eye with everything on, each lamp sealed at its share of it.
 
-**Nothing here drives a lamp.** wl-xcamacq only reads, from its own images' brightness, whether its lamps look right,
+**Nothing here drives a lamp.** wl-xspectator only reads, from its own images' brightness, whether its lamps look right,
 and warns when they do not.

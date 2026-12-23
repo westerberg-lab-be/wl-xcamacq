@@ -1,5 +1,5 @@
 // The card's file (`daq/<model>.toml`) and its data file, played by `FileDaq` (docs/contracts/signals.md, "The
-// acquisition card"). wl_xcamacq/simsound.py reads and writes the same files.
+// acquisition card"). wl_xspectator/simsound.py reads and writes the same files.
 
 #include <fcntl.h>
 #include <unistd.h>
@@ -18,14 +18,14 @@
 #include <toml++/toml.hpp>
 
 #include "toml_json.hpp"
-#include "xcamacq/daq.hpp"
+#include "xspectator/daq.hpp"
 
-namespace xcamacq::daq {
+namespace xspectator::daq {
 
 namespace {
 
 using Json = nlohmann::json;
-constexpr char kMagic[4] = {'X', 'C', 'D', 'Q'};
+constexpr char kMagic[4] = {'X', 'S', 'D', 'Q'};
 constexpr std::uint16_t kVersion = 1;
 constexpr std::size_t kPrefixBytes = 12;
 constexpr std::size_t kFrameBytes = kChannels * sizeof(float);
@@ -104,7 +104,7 @@ FileDaq::FileDaq(std::string path) : Daq(DaqFacts{}), path_(std::move(path)) {
   if (!in) throw DaqError(path_ + ": cannot be read");
   unsigned char prefix[kPrefixBytes];
   if (!in.read(reinterpret_cast<char*>(prefix), kPrefixBytes)) fail(path_, "magic", "is missing: the file is too short");
-  if (std::memcmp(prefix, kMagic, 4) != 0) fail(path_, "magic", "is not XCDQ");
+  if (std::memcmp(prefix, kMagic, 4) != 0) fail(path_, "magic", "is not XSDQ");
   const auto version = static_cast<std::uint16_t>(prefix[4] | prefix[5] << 8);
   if (version != kVersion) fail(path_, "version", "is " + std::to_string(version) + ", not 1");
   if (prefix[6] != 0 || prefix[7] != 0) fail(path_, "reserved", "is not 0");
@@ -167,4 +167,4 @@ void FileDaq::do_stop() noexcept {
   fd_ = -1;
 }
 
-}  // namespace xcamacq::daq
+}  // namespace xspectator::daq

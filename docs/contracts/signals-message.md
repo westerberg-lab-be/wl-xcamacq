@@ -1,13 +1,13 @@
 # The signals message (version 1)
 
-What wl-xcamacq sends wl-xcon for every set of the behavior cameras: each camera's keypoints, each pair's 3D points,
+What wl-xspectator sends wl-xcon for every set of the behavior cameras: each camera's keypoints, each pair's 3D points,
 each named signal's state with its reason when it is not measured, and the sound features, with the time of the
 exposure on the rig's clock and on lab time (the design's §5).
 
 - **Who owns it:** this repository, until wl-xcon adopts it (`docs/asks/wl-xcon.md`); wl-xcon then owns it and a
   change is made there first.
-- **Its readings:** Python `wl_xcamacq/message.py` (the reference, with `Reader`, which decides which records a
-  reader gives and what it counts) and C++ `include/xcamacq/message.hpp`. Both are held to the golden files in
+- **Its readings:** Python `wl_xspectator/message.py` (the reference, with `Reader`, which decides which records a
+  reader gives and what it counts) and C++ `include/xspectator/message.hpp`. Both are held to the golden files in
   `tests/golden/message-v1/`, which `tools/make_golden.py` writes and `--check` compares.
 - **The tables below are read by `tests/test_message.py`**, which checks that each field sits at its offset and
   that changing it changes only its own bytes. The `Field` column names the field in both languages.
@@ -32,7 +32,7 @@ Every message starts with these 32 bytes.
 
 | Offset | Field | Type | Meaning |
 |---|---|---|---|
-| 0 | `magic` | 4 bytes | `XCSG` |
+| 0 | `magic` | 4 bytes | `XSSG` |
 | 4 | `version` | u16 | format version, 1 |
 | 6 | `kind` | u8 | 1 table, 2 pulses |
 | 7 | `records` | u8 | 0 in a table; 1 or 2 in pulses, newest first |

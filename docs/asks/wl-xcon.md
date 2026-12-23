@@ -1,4 +1,4 @@
-# What wl-xcamacq asks of wl-xcon
+# What wl-xspectator asks of wl-xcon
 
 Nothing here is done in wl-xcon by us. Each part names the contract it rests on. Later tasks of the plan add their
 parts to this file; what wl-xcon answers comes back here.
@@ -11,7 +11,7 @@ first.
 
 **A reader of its own, in the Rust trial engine, where eye windows live** (the design's §5: the reader, the
 signals-as-windows and the "not measured" rule live wherever wl-xcon's eye windows live, and after the trial-engine
-brainstorm that is the Rust engine). It is judged by the golden files and against `wl_xcamacq.message.Reader`, which
+brainstorm that is the Rust engine). It is judged by the golden files and against `wl_xspectator.message.Reader`, which
 is the reference for which records are given and what is counted:
 - **It empties the queue once each refresh without allocating.** The reference does allocate: it fixes the answers,
   not the method.

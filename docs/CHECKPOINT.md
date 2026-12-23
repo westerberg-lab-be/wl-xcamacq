@@ -2,6 +2,9 @@
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 
+**Named wl-xcamacq until 2026-12-23.** A virtual environment or build folder made before that holds the old name: make
+both again (below).
+
 ## Where the build is (2026-12-19)
 **The build plan is approved and building on branch `build-1`** (the plan:
 `docs/superpowers/plans/2026-12-19-wl-xcamacq-no-hardware.md`). Nothing is ordered; no camera is chosen. The eye
@@ -10,40 +13,40 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
 
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xeyes) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
-  reference with `Reader` (`wl_xcamacq/message.py`), its C++ (`include/xcamacq/message.hpp`), the golden files
-  (`tests/golden/message-v1/`, `tools/make_golden.py`), the CRC-32 (`include/xcamacq/crc32.hpp`) and the counting
+  reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files
+  (`tests/golden/message-v1/`, `tools/make_golden.py`), the CRC-32 (`include/xspectator/crc32.hpp`) and the counting
   `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xpreproc and wl-xeyes
   are in `docs/asks/`; XA-002 is closed by them.
-- **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xcamacq/pose.hpp`), turns four frames into
+- **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xspectator/pose.hpp`), turns four frames into
   keypoints in full-sensor pixels. `CpuPose` runs the model on ONNX Runtime 1.32.0 (the stand-in; the GPU's is Task
   5); `TruthPose` reads a simulation's truth file (`docs/contracts/truth.md`) and adds the asked noise. A model is a
   folder, `model.json` and `model.onnx` (`docs/contracts/model-folder.md`, read against DeepLabCut 3.0.3's source);
   `tools/export_onnx.py` makes one from a DeepLabCut 3 snapshot (offline; DeepLabCut is LGPL, the PI's yes). The
-  judge is numpy (`wl_xcamacq/poseref.py`); the golden network is PyTorch's (`tools/make_fixture_net.py`,
+  judge is numpy (`wl_xspectator/poseref.py`); the golden network is PyTorch's (`tools/make_fixture_net.py`,
   `tests/golden/pose-v1/`). wl-xeval's ask for model folders: `docs/asks/wl-xeval.md`.
 - **Done on `build-1`: Task 3a, the simulated rig in Python** (preflight F15 split Task 3). The camera and rig files
   (`cameras/example.toml`, `rig/example.toml`, both examples, not choices; `tests/fixtures/cameras/small.toml` at
-  192 x 120) read by `wl_xcamacq/rig.py`; one frame's record, `XCFR` (`docs/contracts/frame-record.md`,
-  `wl_xcamacq/frames.py`, golden files in `tests/golden/frame-v1/` by `tools/make_golden_frames.py`);
-  `wl_xcamacq/simrig.py` (`draw`, `Script`, `Event`, `SimRun`: a puppet's four views, its truth file, its frames, the
-  barcode; `SimRun.channels` is left for Task 7's `simsound.draw`); `tools/make_footage.py` (PGMs to `XCFR`).
+  192 x 120) read by `wl_xspectator/rig.py`; one frame's record, `XSFR` (`docs/contracts/frame-record.md`,
+  `wl_xspectator/frames.py`, golden files in `tests/golden/frame-v1/` by `tools/make_golden_frames.py`);
+  `wl_xspectator/simrig.py` (`draw`, `Script`, `Event`, `SimRun`: a puppet's four views, its truth file, its frames, the
+  barcode; `SimRun.channels` is left for Task 7's `simsound.draw`); `tools/make_footage.py` (PGMs to `XSFR`).
 - **Done on `build-1`: Task 7, signals and sound features, in simulation** (`docs/contracts/signals.md`). A signal
   file (`[sound]` and `[signal.<name>]`, every number a setting, none defaulted; `tests/fixtures/signals/example.toml`
   is a fixture, not the lab's list) read by `load_signals` (C++, toml++) and `signalsref.load`; eight rule kinds with
-  holds, change counts and "not measured" with the lowest reason (`include/xcamacq/signals.hpp`). The acquisition
-  card: `Daq`, `SimDaq`, `FileDaq` (`include/xcamacq/daq.hpp`, `daq/example.toml` an example, its data file `XCDQ`);
-  `Sound` (`include/xcamacq/sound.hpp`) gives the nine features per set, the -5.0 V sentinel not measured. The judge is
-  `wl_xcamacq/signalsref.py`; `wl_xcamacq/simsound.py` draws a run's channels. C++ and Python agree set by set through
-  `xcamacq_replay` (`tests/cpp/replay.cpp`, `tests/signals_replay.py`). Asks: wl-xtasks' event codes
+  holds, change counts and "not measured" with the lowest reason (`include/xspectator/signals.hpp`). The acquisition
+  card: `Daq`, `SimDaq`, `FileDaq` (`include/xspectator/daq.hpp`, `daq/example.toml` an example, its data file `XSDQ`);
+  `Sound` (`include/xspectator/sound.hpp`) gives the nine features per set, the -5.0 V sentinel not measured. The judge is
+  `wl_xspectator/signalsref.py`; `wl_xspectator/simsound.py` draws a run's channels. C++ and Python agree set by set through
+  `xspectator_replay` (`tests/cpp/replay.cpp`, `tests/signals_replay.py`). Asks: wl-xtasks' event codes
   (`docs/asks/wl-xtasks.md`, XA-001) and wl-xcon's "not drinking" warning (`docs/asks/wl-xcon.md` §2).
 - **Done on `build-1`: Task 5, pose on the GPU and the tool that times it.** `TensorRtPose`
-  (`include/xcamacq/pose_trt.hpp`, built only with `-DXCAMACQ_GPU=ON`): the frames go to the GPU and are preprocessed
+  (`include/xspectator/pose_trt.hpp`, built only with `-DXSPECTATOR_GPU=ON`): the frames go to the GPU and are preprocessed
   there (`src/preprocess.cu`, `preprocess` line by line), and it loads only the engine whose key is this machine's now.
-  `xcamacq-engine` builds an engine beforehand, never in a session; its file name and record carry the model, GPU,
-  TensorRT, driver, CUDA, precision and input (`include/xcamacq/engine.hpp`; the model folder contract's "Engines").
+  `xspectator-engine` builds an engine beforehand, never in a session; its file name and record carry the model, GPU,
+  TensorRT, driver, CUDA, precision and input (`include/xspectator/engine.hpp`; the model folder contract's "Engines").
   TensorRT 11 has no FP16 flag, so FP16 builds from `model_fp16.onnx`, which the tools now write beside `model.onnx`.
-  `make_pose` (`include/xcamacq/pose_make.hpp`) turns `truth:`/`cpu:`/`tensorrt:` into a back end; in a CPU build
-  `tensorrt:` refuses naming XCAMACQ_GPU. `xcamacq-measure pose|match|about` times and matches the back ends;
+  `make_pose` (`include/xspectator/pose_make.hpp`) turns `truth:`/`cpu:`/`tensorrt:` into a back end; in a CPU build
+  `tensorrt:` refuses naming XSPECTATOR_GPU. `xspectator-measure pose|match|about` times and matches the back ends;
   `tools/measure_pose.py` runs the grid (backbones from `tools/make_timing_net.py --list`, each cited to its model
   card) and writes the record. CI's full check gains `gpu-build` (CUDA 13.5.1 and TensorRT 11.5.0.63, pinned).
   **The GPU tests (label `gpu`) and the measurement wait for the lab's NVIDIA workstation (XA-004): their stage 0
@@ -56,7 +59,7 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
     PATH="$PWD/.venv/bin:$PATH" cmake -S . -B build -G Ninja && cmake --build build
     ctest --test-dir build -LE gpu --output-on-failure --no-tests=error && .venv/bin/pytest -q
 
-On an NVIDIA machine, `-DXCAMACQ_GPU=ON` (CUDA's toolkit and TensorRT's development packages; `TensorRT_ROOT` when
+On an NVIDIA machine, `-DXSPECTATOR_GPU=ON` (CUDA's toolkit and TensorRT's development packages; `TensorRT_ROOT` when
 TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
 
 ## What is next

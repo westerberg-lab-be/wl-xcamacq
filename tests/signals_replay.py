@@ -1,8 +1,8 @@
-"""The C++ half of the signals' and the sound's tests: writes the sets a simulated run gives, runs `xcamacq_replay`
+"""The C++ half of the signals' and the sound's tests: writes the sets a simulated run gives, runs `xspectator_replay`
 (tests/cpp/replay.cpp) over them, and reads what C++ said (docs/contracts/signals.md, "The replay files"). Each test
 then requires the Python judge to say the same, set by set (preflight F9).
 
-The program is the build's: `build/` beside the repository, or `XCAMACQ_BUILD`. The chain and CI build it first; a
+The program is the build's: `build/` beside the repository, or `XSPECTATOR_BUILD`. The chain and CI build it first; a
 missing one fails the test, never skips it.
 """
 
@@ -16,11 +16,11 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xcamacq import message, rig, signalsref, simrig, simsound
+from wl_xspectator import message, rig, signalsref, simrig, simsound
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILD = Path(os.environ.get("XCAMACQ_BUILD", ROOT / "build"))
-REPLAY = BUILD / "xcamacq_replay"
+BUILD = Path(os.environ.get("XSPECTATOR_BUILD", ROOT / "build"))
+REPLAY = BUILD / "xspectator_replay"
 FIXTURES = ROOT / "tests" / "fixtures"
 SIGNALS = FIXTURES / "signals" / "example.toml"
 SMALL_RIG = rig.load_rig(FIXTURES / "rig" / "small.toml")
@@ -127,7 +127,7 @@ def table_message(table: message.Table) -> bytes:
 
 def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, inputs: Inputs,
         daq_file: Path | None = None, lag_ms: float = 0.0) -> Said:
-    """What C++ says of `inputs`, by `xcamacq_replay`. Raises `Refused` when it refuses the signal file."""
+    """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal file."""
     assert REPLAY.exists(), f"{REPLAY} is not built: build the C++ first (CHECKPOINT.md)"
     folder.mkdir(parents=True, exist_ok=True)
     k, f = inputs.keypoints.shape[1], inputs.features.shape[1]

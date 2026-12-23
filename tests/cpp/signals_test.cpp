@@ -1,4 +1,4 @@
-// Named signals in C++ (include/xcamacq/signals.hpp): the signal file read against the fixture table, every setting
+// Named signals in C++ (include/xspectator/signals.hpp): the signal file read against the fixture table, every setting
 // refused by name, and `step`'s discipline. Every rule is also run, set by set, against the Python judge by
 // tests/test_signals.py and tests/test_sound.py through tests/cpp/replay.cpp.
 
@@ -16,17 +16,17 @@
 #include <vector>
 
 #include "allocations.hpp"
-#include "xcamacq/message.hpp"
-#include "xcamacq/signals.hpp"
+#include "xspectator/message.hpp"
+#include "xspectator/signals.hpp"
 
-using namespace xcamacq;
+using namespace xspectator;
 using message::Keypoint;
 using message::SignalState;
 
 namespace {
 
 namespace fs = std::filesystem;
-const fs::path kFixtures = XCAMACQ_TESTS "/fixtures/signals";
+const fs::path kFixtures = XSPECTATOR_TESTS "/fixtures/signals";
 
 message::Table fixture_table() {
   std::ifstream in(kFixtures / "table.bin", std::ios::binary);
@@ -44,7 +44,7 @@ std::string fixture_text() {
 }
 
 struct Folder {
-  Folder() : path(fs::temp_directory_path() / ("xcamacq-signals-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)))) {
+  Folder() : path(fs::temp_directory_path() / ("xspectator-signals-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)))) {
     fs::create_directories(path);
   }
   ~Folder() { fs::remove_all(path); }

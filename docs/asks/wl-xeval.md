@@ -1,4 +1,4 @@
-# What wl-xcamacq asks of wl-xeval
+# What wl-xspectator asks of wl-xeval
 
 Nothing here is done in wl-xeval by us. Training, frame picking, labeling and model versions are wl-xeval's (design
 §4.3); this file says only what the camera PC needs to receive.

@@ -3,7 +3,7 @@
 `draw(script, rig, seconds, seed)` gives a `SimRun`: for every set, where each keypoint of each camera really was
 (x, y, visible), which of the script's events were on, and which cameras took a frame; each camera's image of any set,
 drawn when asked; the barcode line's state at every trigger; and the acquisition card's channels, which
-`simsound.draw` fills (the plan's Task 7). `SimRun.write` puts the four cameras' frames as `XCFR` files
+`simsound.draw` fills (the plan's Task 7). `SimRun.write` puts the four cameras' frames as `XSFR` files
 (`docs/contracts/frame-record.md`) and the truth file (`docs/contracts/truth.md`) in a folder.
 
 **A simulation, not an animal.** The puppet is a textured background with each keypoint a disc of its own gray. Its
@@ -26,8 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xcamacq import frames, truth
-from wl_xcamacq.rig import Rig, load_rig
+from wl_xspectator import frames, truth
+from wl_xspectator.rig import Rig, load_rig
 
 SLOTS = 4
 KINDS = ("raise_hand", "mouth_open", "tongue", "move", "camera_off", "lamp_dim", "mic_off", "shake", "blink")
@@ -214,7 +214,7 @@ class SimRun:
         return np.clip(np.floor(image * self.lamp[s, slot] + 0.5), 0, 255).astype(np.uint8)
 
     def record(self, slot: int, s: int) -> frames.Record | None:
-        """Camera `slot`'s `XCFR` record of set `s`, as a camera that counts every trigger would make it: its frame
+        """Camera `slot`'s `XSFR` record of set `s`, as a camera that counts every trigger would make it: its frame
         number, pulse and trigger count are the trigger's, its clock starts at 0 with trigger 0's exposure, and it reads
         the barcode on its camera file's line. Nothing if it took no frame."""
         image = self.image(slot, s)
@@ -241,12 +241,12 @@ class SimRun:
         return truth.Truth(self.first_trigger, tuple(zip(self.roles, self.names)), self.x, self.y, self.visible)
 
     def write(self, folder: str | Path) -> list[Path]:
-        """`slot<k>.xcfr` for each camera and `truth.bin`, in `folder`. Returns their paths."""
+        """`slot<k>.xsfr` for each camera and `truth.bin`, in `folder`. Returns their paths."""
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
         paths = []
         for slot in range(SLOTS):
-            paths.append(folder / f"slot{slot}.xcfr")
+            paths.append(folder / f"slot{slot}.xsfr")
             frames.write(paths[-1], slot, self.records(slot))
         paths.append(folder / "truth.bin")
         truth.write(paths[-1], self.truth())

@@ -1,7 +1,7 @@
 #pragma once
 
 // The sound features of each set, from the acquisition card's MIC (left), MIC2 (right) and ACC (design §3.4, §4.1;
-// docs/contracts/signals.md, "Sound features"). wl_xcamacq/signalsref.py holds the reference reading, `SoundRef`.
+// docs/contracts/signals.md, "Sound features"). wl_xspectator/signalsref.py holds the reference reading, `SoundRef`.
 //
 // `block` takes the card's blocks as they come and keeps the last second of samples, each placed in time; `features`
 // reads one set's window from them. Neither allocates nor waits: everything is made when a `Sound` is.
@@ -14,9 +14,9 @@
 #include <string_view>
 #include <vector>
 
-#include "xcamacq/daq.hpp"
+#include "xspectator/daq.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 /// The sound's console settings (`sound.<key>`), from a signal file's `[sound]`. Nothing defaults: a band with no
 /// edges is not set, and its features are not measured ("not set").
@@ -102,4 +102,4 @@ class Sound {
   std::optional<std::uint64_t> next_sample_;
 };
 
-}  // namespace xcamacq
+}  // namespace xspectator

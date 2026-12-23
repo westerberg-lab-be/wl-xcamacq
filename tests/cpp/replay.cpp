@@ -1,9 +1,9 @@
-// xcamacq_replay: the C++ half of the Python tests of signals and sound (docs/contracts/signals.md, "The replay files").
+// xspectator_replay: the C++ half of the Python tests of signals and sound (docs/contracts/signals.md, "The replay files").
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
-//   xcamacq_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
+//   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
 //
-// --table is a table message (wl_xcamacq.message.pack_table). With --daq, the card's data file is played by FileDaq
+// --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. A test tool, never in a session.
@@ -19,12 +19,12 @@
 #include <string>
 #include <vector>
 
-#include "xcamacq/daq.hpp"
-#include "xcamacq/message.hpp"
-#include "xcamacq/signals.hpp"
-#include "xcamacq/sound.hpp"
+#include "xspectator/daq.hpp"
+#include "xspectator/message.hpp"
+#include "xspectator/signals.hpp"
+#include "xspectator/sound.hpp"
 
-using namespace xcamacq;
+using namespace xspectator;
 
 namespace {
 
@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
   try {
     return run(args);
   } catch (const std::exception& e) {
-    std::cerr << "xcamacq_replay: " << e.what() << "\n";
+    std::cerr << "xspectator_replay: " << e.what() << "\n";
     return 1;
   }
 }

@@ -1,4 +1,4 @@
-// The acquisition card (include/xcamacq/daq.hpp): wl-xeyes' camera suite's cases over SimDaq and FileDaq, the card's
+// The acquisition card (include/xspectator/daq.hpp): wl-xeyes' camera suite's cases over SimDaq and FileDaq, the card's
 // file, and Sound's discipline (nothing allocated once made). The Python tests (tests/test_sound.py) hold Sound's
 // numbers to the judge through tests/cpp/replay.cpp.
 
@@ -14,17 +14,17 @@
 #include <vector>
 
 #include "allocations.hpp"
-#include "xcamacq/daq.hpp"
-#include "xcamacq/sound.hpp"
+#include "xspectator/daq.hpp"
+#include "xspectator/sound.hpp"
 
 using namespace std::chrono_literals;
-using namespace xcamacq;
-using namespace xcamacq::daq;
+using namespace xspectator;
+using namespace xspectator::daq;
 
 namespace {
 
 namespace fs = std::filesystem;
-const std::string kExample = XCAMACQ_TESTS "/../daq/example.toml";
+const std::string kExample = XSPECTATOR_TESTS "/../daq/example.toml";
 constexpr std::uint32_t kFrames = 10;  // a block's, in these tests
 
 DaqFacts test_facts() {
@@ -47,7 +47,7 @@ std::vector<float> block_of(std::uint64_t first, std::uint32_t frames) {
 }
 
 struct Folder {
-  Folder() : path(fs::temp_directory_path() / ("xcamacq-daq-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)))) {
+  Folder() : path(fs::temp_directory_path() / ("xspectator-daq-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)))) {
     fs::create_directories(path);
   }
   ~Folder() { fs::remove_all(path); }
@@ -66,7 +66,7 @@ void write_data(const fs::path& p, std::uint64_t frames, std::uint32_t block, st
   std::ofstream out(p, std::ios::binary);
   const std::uint16_t version = 1, reserved = 0;
   const auto length = static_cast<std::uint32_t>(header.size());
-  out.write("XCDQ", 4);
+  out.write("XSDQ", 4);
   out.write(reinterpret_cast<const char*>(&version), 2);
   out.write(reinterpret_cast<const char*>(&reserved), 2);
   out.write(reinterpret_cast<const char*>(&length), 4);

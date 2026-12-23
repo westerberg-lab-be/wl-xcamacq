@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the signals message's golden files, `tests/golden/message-v1/`, from `wl_xcamacq.message`.
+"""Writes the signals message's golden files, `tests/golden/message-v1/`, from `wl_xspectator.message`.
 
     python3 tools/make_golden.py            # write them
     python3 tools/make_golden.py --check    # say what differs from what the code makes now; exit 1 if anything
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xcamacq import message as m  # noqa: E402
+from wl_xspectator import message as m  # noqa: E402
 
 FOLDER = ROOT / "tests" / "golden" / "message-v1"
 NAN = float("nan")

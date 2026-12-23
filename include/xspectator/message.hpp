@@ -1,6 +1,6 @@
 #pragma once
 
-// The signals message, byte by byte (docs/contracts/signals-message.md). wl_xcamacq/message.py is the reference
+// The signals message, byte by byte (docs/contracts/signals-message.md). wl_xspectator/message.py is the reference
 // reading; the golden files in tests/golden/message-v1/ hold the two to the same bytes.
 //
 // What runs per set, `pack_pulses`, allocates nothing and takes nothing that another thread holds. A table is turned
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace xcamacq::message {
+namespace xspectator::message {
 
 inline constexpr std::uint16_t kVersion = 1;
 inline constexpr std::size_t kHeaderBytes = 32;
@@ -178,4 +178,4 @@ std::optional<Table> unpack_table(std::span<const std::byte> message) noexcept;
 /// Allocates nothing.
 bool unpack_record(const Layout& layout, std::span<const std::byte> message, std::size_t k, RecordView& out) noexcept;
 
-}  // namespace xcamacq::message
+}  // namespace xspectator::message

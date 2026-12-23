@@ -10,9 +10,9 @@
 #include <NvInfer.h>
 #include <cuda_runtime_api.h>
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq::trt {
+namespace xspectator::trt {
 
 /// TensorRT's messages: warnings and errors to stderr while building or loading. Once quiet (TensorRtPose after
 /// `start`, on the live path), nothing is written: a message is only counted.
@@ -54,4 +54,4 @@ inline constexpr const char* kInput = "image";
 inline constexpr const char* kHeatmap = "heatmap";
 inline constexpr const char* kLocref = "locref";
 
-}  // namespace xcamacq::trt
+}  // namespace xspectator::trt

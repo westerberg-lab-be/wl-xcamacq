@@ -10,9 +10,9 @@
 
 #include <onnxruntime_cxx_api.h>
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -25,7 +25,7 @@ constexpr const char* kLocref = "locref";
 
 // One environment for the process, as ONNX Runtime asks; it outlives every session.
 Ort::Env& environment() {
-  static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "xcamacq");
+  static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "xspectator");
   return env;
 }
 
@@ -169,4 +169,4 @@ CpuPose::Raw CpuPose::raw(int slot) const noexcept {
           std::span<const float>(m.locrefs).subspan(k * m.facts.locref_floats(), m.facts.locref_floats())};
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

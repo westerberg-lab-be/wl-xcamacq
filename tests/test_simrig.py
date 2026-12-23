@@ -1,5 +1,5 @@
-"""The simulated rig (`wl_xcamacq/simrig.py`): four cameras on one trigger, a puppet that does what its script says,
-the truth beside it (`docs/contracts/truth.md`), and frames as `XCFR` records (`docs/contracts/frame-record.md`)."""
+"""The simulated rig (`wl_xspectator/simrig.py`): four cameras on one trigger, a puppet that does what its script says,
+the truth beside it (`docs/contracts/truth.md`), and frames as `XSFR` records (`docs/contracts/frame-record.md`)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from wl_xcamacq import frames, rig, simrig, truth
+from wl_xspectator import frames, rig, simrig, truth
 
 ROOT = Path(__file__).resolve().parent.parent
 SMALL_RIG = ROOT / "tests" / "fixtures" / "rig" / "small.toml"
@@ -60,14 +60,14 @@ def test_the_same_seed_draws_the_same_rig_and_another_seed_another():
 def test_the_truth_file_is_written_by_its_contract(tmp_path):
     run = _draw(simrig.Event("camera_off", 0.0, 0.03, slot=0), simrig.Event("tongue", 0.1, 0.2), seconds=0.3)
     paths = run.write(tmp_path)
-    assert sorted(p.name for p in paths) == ["slot0.xcfr", "slot1.xcfr", "slot2.xcfr", "slot3.xcfr", "truth.bin"]
+    assert sorted(p.name for p in paths) == ["slot0.xsfr", "slot1.xsfr", "slot2.xsfr", "slot3.xsfr", "truth.bin"]
     read = truth.read(tmp_path / "truth.bin")
     assert read.first_trigger == run.first_trigger == 0 and read.sets == run.sets == 30
     assert read.slots == tuple(zip(run.roles, run.names))
     assert np.array_equal(read.x, run.x) and np.array_equal(read.y, run.y)
     assert np.array_equal(read.visible, run.visible)
     for slot in range(4):
-        records = list(frames.read(tmp_path / f"slot{slot}.xcfr"))
+        records = list(frames.read(tmp_path / f"slot{slot}.xsfr"))
         assert [r.frame for r in records] == [t for t in range(30) if slot != 0 or t >= 3]
         assert {r.slot for r in records} == {slot}
 

@@ -1,4 +1,4 @@
-// Pose on the GPU with TensorRT (include/xcamacq/pose_trt.hpp): the rig's live path (design §4.3). The GPU build's only.
+// Pose on the GPU with TensorRT (include/xspectator/pose_trt.hpp): the rig's live path (design §4.3). The GPU build's only.
 //
 // `start` finds the engine built for this machine as it is now, checks its record and its tensors, allocates every
 // buffer on the GPU and the host, and runs once on zeros so that nothing TensorRT does lazily is left for `run`. `run`
@@ -15,9 +15,9 @@
 
 #include "preprocess_gpu.hpp"
 #include "trt_common.hpp"
-#include "xcamacq/pose_trt.hpp"
+#include "xspectator/pose_trt.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -139,7 +139,7 @@ void TensorRtPose::start() {
   const fs::path stem = fs::path(m.dir) / "engines" / file_name(m.key);
   const fs::path plan = stem.string() + ".plan", record_path = stem.string() + ".json";
   if (!fs::exists(plan) || !fs::exists(record_path))
-    throw PoseError("no engine for this model, TensorRT and driver: run xcamacq-engine (looked for " + plan.string() +
+    throw PoseError("no engine for this model, TensorRT and driver: run xspectator-engine (looked for " + plan.string() +
                         ")",
                     "engine");
   const auto record_text = whole_file(record_path);
@@ -147,7 +147,7 @@ void TensorRtPose::start() {
   const std::string differs = first_difference(describe(m.key), record);
   if (!differs.empty())
     throw PoseError(record_path.string() + ": its " + differs + " is not this machine's (" +
-                        describe(m.key)[differs].dump() + "): run xcamacq-engine",
+                        describe(m.key)[differs].dump() + "): run xspectator-engine",
                     differs);
 
   const auto bytes = whole_file(plan);
@@ -242,4 +242,4 @@ std::vector<float> TensorRtPose::input(int slot) const {
   return out;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

@@ -1,10 +1,10 @@
-// xcamacq-measure: times and matches pose's back ends (include/xcamacq/measure.hpp). A tool's; never in a session.
+// xspectator-measure: times and matches pose's back ends (include/xspectator/measure.hpp). A tool's; never in a session.
 //
-//   xcamacq-measure pose  --engine cpu|tensorrt --model DIR --size WxH --sets N --warmup W [--precision fp16|fp32]
+//   xspectator-measure pose  --engine cpu|tensorrt --model DIR --size WxH --sets N --warmup W [--precision fp16|fp32]
 //                         [--threads T] [--device D]
-//   xcamacq-measure match --engine cpu|tensorrt --model DIR --golden DIR [--precision fp16|fp32] [--threads T]
+//   xspectator-measure match --engine cpu|tensorrt --model DIR --golden DIR [--precision fp16|fp32] [--threads T]
 //                         [--device D]
-//   xcamacq-measure about
+//   xspectator-measure about
 //
 // `about` prints what the program was built with: {"built_with_gpu": true|false}.
 // `pose` runs `--warmup` sets untimed and then `--sets` timed, four frames of `--size` each (the camera file's size,
@@ -14,7 +14,7 @@
 // no `heatmaps.bin`, the frames of `--model`'s `dlc_keypoints.json` (8-bit PGM), and reports each bodypart's
 // difference from DeepLabCut's own for stage 0 to judge.
 //
-// The CPU stand-in runs FP32 only. In a build without XCAMACQ_GPU, `--engine tensorrt` exits 1 saying so.
+// The CPU stand-in runs FP32 only. In a build without XSPECTATOR_GPU, `--engine tensorrt` exits 1 saying so.
 // Exit 0 done, 1 refused (the reason on stderr), 2 a wrong command line. Later tasks add subcommands.
 
 #include <algorithm>
@@ -28,24 +28,24 @@
 
 #include <nlohmann/json.hpp>
 
-#include "xcamacq/engine.hpp"
-#include "xcamacq/measure.hpp"
-#include "xcamacq/pose_make.hpp"
-#ifdef XCAMACQ_GPU
-#include "xcamacq/pose_trt.hpp"
+#include "xspectator/engine.hpp"
+#include "xspectator/measure.hpp"
+#include "xspectator/pose_make.hpp"
+#ifdef XSPECTATOR_GPU
+#include "xspectator/pose_trt.hpp"
 #endif
 
 namespace {
 
-using namespace xcamacq;
+using namespace xspectator;
 using Json = nlohmann::json;
 
 constexpr const char* kUsage =
-    "usage: xcamacq-measure pose --engine cpu|tensorrt --model DIR --size WxH --sets N --warmup W "
+    "usage: xspectator-measure pose --engine cpu|tensorrt --model DIR --size WxH --sets N --warmup W "
     "[--precision fp16|fp32] [--threads T] [--device D]\n"
-    "       xcamacq-measure match --engine cpu|tensorrt --model DIR --golden DIR [--precision fp16|fp32] "
+    "       xspectator-measure match --engine cpu|tensorrt --model DIR --golden DIR [--precision fp16|fp32] "
     "[--threads T] [--device D]\n"
-    "       xcamacq-measure about\n";
+    "       xspectator-measure about\n";
 
 struct Usage : std::runtime_error {
   using std::runtime_error::runtime_error;
@@ -120,7 +120,7 @@ Engine make(const Args& a, Scale largest) {
       return std::pair{r.heatmaps, r.locrefs};
     };
   }
-#ifdef XCAMACQ_GPU
+#ifdef XSPECTATOR_GPU
   if (auto* gpu = dynamic_cast<TensorRtPose*>(p)) {
     e.raw = [gpu](int slot) {
       const auto r = gpu->raw(slot);
@@ -142,7 +142,7 @@ Json what_ran(const Engine& e) {
             {"precision", std::string(name(e.precision))},
             {"batch", kBatch},
             {"key", nullptr}};
-#ifdef XCAMACQ_GPU
+#ifdef XSPECTATOR_GPU
   if (const auto* gpu = dynamic_cast<const TensorRtPose*>(e.pose.get())) j["key"] = describe(gpu->key());
 #endif
   return j;
@@ -226,13 +226,13 @@ int main(int argc, char** argv) {
     if (command == "match") return match_command(argc, argv);
     throw Usage(command.empty() ? "a subcommand is required" : "unknown subcommand '" + command + "'");
   } catch (const Usage& e) {
-    std::cerr << "xcamacq-measure: " << e.what() << "\n" << kUsage;
+    std::cerr << "xspectator-measure: " << e.what() << "\n" << kUsage;
     return 2;
   } catch (const PoseError& e) {
-    std::cerr << "xcamacq-measure: " << e.what() << (e.field().empty() ? "" : " [" + e.field() + "]") << "\n";
+    std::cerr << "xspectator-measure: " << e.what() << (e.field().empty() ? "" : " [" + e.field() + "]") << "\n";
     return 1;
   } catch (const std::exception& e) {
-    std::cerr << "xcamacq-measure: " << e.what() << "\n";
+    std::cerr << "xspectator-measure: " << e.what() << "\n";
     return 1;
   }
 }

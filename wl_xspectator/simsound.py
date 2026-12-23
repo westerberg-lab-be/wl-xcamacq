@@ -2,7 +2,7 @@
 simulated run (the design's §3.4), and the card's file and data file (`docs/contracts/signals.md`).
 
 `draw(script, daq, seconds, seed, sounds=())` gives every channel's samples, by name, for `SimRun.channels`
-(`wl_xcamacq/simrig.py` leaves them empty; `fill` puts them there):
+(`wl_xspectator/simrig.py` leaves them empty; `fill` puts them there):
 - **noise** on every sound channel, `NOISE_V` RMS;
 - the script's `shake` (ACC sways at `SHAKE_HZ`, `SHAKE_V` amplitude) and `mic_off` (that channel holds −5.0 V, the
   sentinel, with a little noise);
@@ -35,7 +35,7 @@ SENTINEL_NOISE_V = 0.0005  # a dead channel's wobble about -5.0 V, inside any to
 SHAKE_HZ, SHAKE_V = 12.0, 0.5  # the accelerometer while the animal shakes
 SYNC_BOX_V = 5.0  # the sync box's outputs stop here, both ways (ASSUMED: its sentinel is the bottom of its range)
 
-MAGIC = b"XCDQ"
+MAGIC = b"XSDQ"
 VERSION = 1
 _PREFIX = struct.Struct("<4sHHI")  # magic, version, reserved (0), header JSON length
 _FACT_KEYS = ("name", "rate_hz", "volts", "channels")
@@ -199,7 +199,7 @@ class DaqData:
 
     def placed(self, delay_ms: float | None = None) -> np.ndarray:
         """Each sample's placed time, with the card's stated delay (the facts' unless given)."""
-        from wl_xcamacq.signalsref import ns_of_ms, placed_ns
+        from wl_xspectator.signalsref import ns_of_ms, placed_ns
 
         delay = self.facts.delay_ms if delay_ms is None else delay_ms
         _, frames, arrived = self.blocks()
@@ -238,7 +238,7 @@ def decode(data: bytes, where: str = "data") -> DaqData:
         fail("magic", "is missing: the file is too short")
     magic, version, reserved, length = _PREFIX.unpack_from(data)
     if magic != MAGIC:
-        fail("magic", "is not XCDQ")
+        fail("magic", "is not XSDQ")
     if version != VERSION:
         fail("version", f"is {version}, not 1")
     if reserved:

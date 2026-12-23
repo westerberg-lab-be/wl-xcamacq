@@ -11,7 +11,7 @@
 #include <span>
 #include <string_view>
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace detail {
 inline constexpr std::array<std::uint32_t, 256> crc32_table = [] {
@@ -37,4 +37,4 @@ inline std::uint32_t crc32(std::string_view text, std::uint32_t crc = 0) noexcep
   return crc32(std::as_bytes(std::span(text.data(), text.size())), crc);
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

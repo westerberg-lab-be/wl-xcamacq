@@ -1,6 +1,6 @@
 """The simulated rig's truth file (`docs/contracts/truth.md`): where every keypoint really was, set by set.
 
-The simulated rig writes it (the plan's Task 3); `TruthPose` (`include/xcamacq/pose.hpp`) reads it in C++, and the
+The simulated rig writes it (the plan's Task 3); `TruthPose` (`include/xspectator/pose.hpp`) reads it in C++, and the
 signals' judges read it here. Never in a session.
 """
 
@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xcamacq.message import MAX_KEYPOINTS, MAX_NAME_BYTES, SLOTS
+from wl_xspectator.message import MAX_KEYPOINTS, MAX_NAME_BYTES, SLOTS
 
-MAGIC = b"XCTR"
+MAGIC = b"XSTR"
 VERSION = 1
 _PREFIX = struct.Struct("<4sHHI")  # magic, version, reserved (0), header JSON length
 RECORD = np.dtype([("x", "<f4"), ("y", "<f4"), ("visible", "u1"), ("pad", "u1", (3,))])
@@ -90,7 +90,7 @@ def decode(data: bytes) -> Truth:
         raise TruthError("magic: is missing: file too short", "magic")
     magic, version, reserved, length = _PREFIX.unpack_from(data)
     if magic != MAGIC:
-        raise TruthError("magic: is not XCTR", "magic")
+        raise TruthError("magic: is not XSTR", "magic")
     if version != VERSION:
         raise TruthError(f"version: is {version}, not 1", "version")
     if reserved != 0:

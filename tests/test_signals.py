@@ -1,6 +1,6 @@
 """Named signals (`docs/contracts/signals.md`): each rule on simulated runs, the holds, the reasons, the counts, and the
-signal file's refusals. Every run goes through C++ (`xcamacq_replay`, tests/cpp/replay.cpp) and the Python judge
-(`wl_xcamacq.signalsref`), which must say the same of every set (tests/signals_replay.py)."""
+signal file's refusals. Every run goes through C++ (`xspectator_replay`, tests/cpp/replay.cpp) and the Python judge
+(`wl_xspectator.signalsref`), which must say the same of every set (tests/signals_replay.py)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 import signals_replay as rp
-from wl_xcamacq import message, signalsref, simrig, simsound
+from wl_xspectator import message, signalsref, simrig, simsound
 
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 100.0

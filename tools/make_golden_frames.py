@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the frame record's golden files, `tests/golden/frame-v1/`, from `wl_xcamacq.frames`.
+"""Writes the frame record's golden files, `tests/golden/frame-v1/`, from `wl_xspectator.frames`.
 
     python3 tools/make_golden_frames.py            # write them
     python3 tools/make_golden_frames.py --check    # say what differs from what the code makes now; exit 1 if anything
@@ -20,7 +20,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xcamacq import frames  # noqa: E402
+from wl_xspectator import frames  # noqa: E402
 
 FOLDER = ROOT / "tests" / "golden" / "frame-v1"
 WIDTH, HEIGHT, SLOT = 192, 120, 2

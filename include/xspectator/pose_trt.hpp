@@ -1,22 +1,22 @@
 #pragma once
 
-// Pose on the GPU with TensorRT: the rig's live path (design §4.3). Built only with XCAMACQ_GPU.
+// Pose on the GPU with TensorRT: the rig's live path (design §4.3). Built only with XSPECTATOR_GPU.
 //
-// The engine is built beforehand by `xcamacq-engine` (include/xcamacq/engine.hpp), never here. `start` loads the one
+// The engine is built beforehand by `xspectator-engine` (include/xspectator/engine.hpp), never here. `start` loads the one
 // whose key matches this machine now, or refuses. The four frames are copied to the GPU and preprocessed there, as
 // `preprocess` does on the CPU (src/preprocess.cu), run as one batch, and the heatmaps come back to `to_keypoints`.
 
-#ifndef XCAMACQ_GPU
-#error "pose_trt.hpp is the GPU build's: configure with -DXCAMACQ_GPU=ON"
+#ifndef XSPECTATOR_GPU
+#error "pose_trt.hpp is the GPU build's: configure with -DXSPECTATOR_GPU=ON"
 #endif
 
 #include <memory>
 #include <string>
 
-#include "xcamacq/engine.hpp"
-#include "xcamacq/pose.hpp"
+#include "xspectator/engine.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 class TensorRtPose final : public Pose {
  public:
@@ -30,7 +30,7 @@ class TensorRtPose final : public Pose {
   const ModelFacts& facts() const noexcept override;
   /// Loads the engine whose key is this machine's (`key_here`), checks its record and its tensors against
   /// `model.json`, and allocates everything. Throws PoseError("no engine for this model, TensorRT and driver: run
-  /// xcamacq-engine", "engine") when there is none, and names the field when its record differs.
+  /// xspectator-engine", "engine") when there is none, and names the field when its record differs.
   void start() override;
   bool run(std::uint64_t set, std::span<const FrameRef, kSlots> frames, std::span<Keypoint> out) noexcept override;
 
@@ -53,4 +53,4 @@ class TensorRtPose final : public Pose {
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace xcamacq
+}  // namespace xspectator

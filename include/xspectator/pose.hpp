@@ -4,7 +4,7 @@
 //
 // The model folder is docs/contracts/model-folder.md; the truth file of the simulated rig is docs/contracts/truth.md.
 // `preprocess` and `to_keypoints` are DeepLabCut 3's own steps as read from its source (the contract cites the files);
-// wl_xcamacq/poseref.py is the reference reading in numpy, and tests/golden/pose-v1/ holds the two to one answer.
+// wl_xspectator/poseref.py is the reference reading in numpy, and tests/golden/pose-v1/ holds the two to one answer.
 //
 // Back ends here: `CpuPose` (ONNX Runtime on the CPU, a stand-in for tests and tools) and `TruthPose` (the simulated
 // rig's truth plus noise). TensorRT on the GPU is the plan's Task 5. Every pixel is a full-sensor pixel of the camera
@@ -19,9 +19,9 @@
 #include <string>
 #include <vector>
 
-#include "xcamacq/message.hpp"
+#include "xspectator/message.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 inline constexpr std::size_t kSlots = message::kSlots;
 inline constexpr int kBatch = 4;  // one batch is the four frames of one set
@@ -184,4 +184,4 @@ struct TruthFile {
 };
 TruthFile read_truth_header(const std::string& path);  // throws PoseError naming the field
 
-}  // namespace xcamacq
+}  // namespace xspectator

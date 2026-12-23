@@ -1,5 +1,5 @@
 // A signal file, read against the message's table (docs/contracts/signals.md, "The signal file"). The checks, their
-// order and their words are wl_xcamacq/signalsref.py's `load`, so the two name the same setting for the same fault.
+// order and their words are wl_xspectator/signalsref.py's `load`, so the two name the same setting for the same fault.
 
 #include <algorithm>
 #include <cmath>
@@ -15,9 +15,9 @@
 #include <toml++/toml.hpp>
 
 #include "toml_json.hpp"
-#include "xcamacq/signals.hpp"
+#include "xspectator/signals.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -314,4 +314,4 @@ SignalSet load_signals(const std::string& path, const message::Table& table) {
   return set;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

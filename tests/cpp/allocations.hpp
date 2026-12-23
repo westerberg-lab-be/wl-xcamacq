@@ -14,7 +14,7 @@ void arm_allocations() noexcept;
 void disarm_allocations() noexcept;
 
 /// As `arm_allocations`, but only what the calling thread asks for is counted until the next `arm_allocations*`: a
-/// library's own worker threads are left out. `xcamacq-measure` counts the thread that runs pose so.
+/// library's own worker threads are left out. `xspectator-measure` counts the thread that runs pose so.
 void arm_allocations_on_this_thread() noexcept;
 
 /// What this thread asks for is not counted from now on: one that writes files may ask.

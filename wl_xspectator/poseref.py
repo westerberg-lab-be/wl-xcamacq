@@ -1,4 +1,4 @@
-"""Pose's reference reading in numpy: the judge of the C++ (`include/xcamacq/pose.hpp`).
+"""Pose's reference reading in numpy: the judge of the C++ (`include/xspectator/pose.hpp`).
 
 The model folder (`docs/contracts/model-folder.md`) is read by `load_model`. `preprocess` turns one 8-bit mono frame into
 the network's input and `keypoints` turns one frame's heatmaps and location refinements into keypoints in the frame's
@@ -14,8 +14,8 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xcamacq import message
-from wl_xcamacq.message import MAX_KEYPOINTS, MAX_MODEL_BYTES, MAX_NAME_BYTES, SLOTS
+from wl_xspectator import message
+from wl_xspectator.message import MAX_KEYPOINTS, MAX_MODEL_BYTES, MAX_NAME_BYTES, SLOTS
 
 #: The fields of model.json, in the contract's order; nothing else may be in it.
 FIELDS = (

@@ -1,7 +1,7 @@
 // The signals message in C++ (docs/contracts/signals-message.md), held to the golden files Python writes
 // (tests/golden/message-v1/, tools/make_golden.py): C++ reads Python's bytes, and what it packs again is the same.
 
-#include "xcamacq/message.hpp"
+#include "xspectator/message.hpp"
 
 #include <gtest/gtest.h>
 
@@ -19,15 +19,15 @@
 #include <vector>
 
 #include "allocations.hpp"
-#include "xcamacq/crc32.hpp"
+#include "xspectator/crc32.hpp"
 
 namespace fs = std::filesystem;
-using namespace xcamacq::message;
+using namespace xspectator::message;
 
 namespace {
 
 using Bytes = std::vector<std::byte>;
-const fs::path kGolden = fs::path(XCAMACQ_TESTS) / "golden" / "message-v1";
+const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "message-v1";
 constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
 
 Bytes read(const fs::path& path) {
@@ -85,16 +85,16 @@ std::size_t repack(const Layout& layout, const Header& header, std::span<const R
 }  // namespace
 
 TEST(Crc32, IsZlibs) {
-  EXPECT_EQ(xcamacq::crc32(std::string_view("123456789")), 0xCBF43926u);  // the standard check value
-  EXPECT_EQ(xcamacq::crc32(std::string_view("")), 0u);
+  EXPECT_EQ(xspectator::crc32(std::string_view("123456789")), 0xCBF43926u);  // the standard check value
+  EXPECT_EQ(xspectator::crc32(std::string_view("")), 0u);
   // Carried on, as zlib's crc32(crc, ...): in two pieces is the same as in one.
-  EXPECT_EQ(xcamacq::crc32(std::string_view("6789"), xcamacq::crc32(std::string_view("12345"))), 0xCBF43926u);
+  EXPECT_EQ(xspectator::crc32(std::string_view("6789"), xspectator::crc32(std::string_view("12345"))), 0xCBF43926u);
   // Python's zlib.crc32 of each golden table's JSON is its id (or 1 for a CRC of 0): read the other way below.
   for (const auto& [name, bytes] : all_golden()) {
     const auto header = unpack_header(bytes);
     ASSERT_TRUE(header) << name;
     if (header->kind != Kind::table) continue;
-    const auto crc = xcamacq::crc32(std::span(bytes).subspan(kHeaderBytes));
+    const auto crc = xspectator::crc32(std::span(bytes).subspan(kHeaderBytes));
     EXPECT_EQ(crc == 0 ? 1u : crc, header->table_id) << name;
   }
 }
@@ -209,7 +209,7 @@ TEST(MessageGolden, CppReadsEachFieldAsPythonWroteIt) {
 
 TEST(MessageGolden, ATableWhoseCrcIsZeroHasIdOne) {
   const Bytes bytes = golden("table_crc_zero");
-  EXPECT_EQ(xcamacq::crc32(std::span(bytes).subspan(kHeaderBytes)), 0u);
+  EXPECT_EQ(xspectator::crc32(std::span(bytes).subspan(kHeaderBytes)), 0u);
   EXPECT_EQ(unpack_header(bytes).value().table_id, 1u);
   EXPECT_EQ(table_id(unpack_table(bytes).value()), 1u);
   EXPECT_EQ(Layout(unpack_table(bytes).value()).table_id(), 1u);
@@ -271,7 +271,7 @@ TEST(MessageRefusals, DamagedMessagesAreRefusedNeverMisread) {
   }
   Bytes spaced = table_bytes;  // the same table with a space: not canonical, even with its CRC made right
   spaced.insert(spaced.begin() + 44, std::byte{' '});
-  const std::uint32_t crc = xcamacq::crc32(std::span(spaced).subspan(kHeaderBytes));
+  const std::uint32_t crc = xspectator::crc32(std::span(spaced).subspan(kHeaderBytes));
   const std::uint32_t spaced_bytes = static_cast<std::uint32_t>(spaced.size() - kHeaderBytes);
   for (int i = 0; i < 4; ++i) {
     spaced[12 + static_cast<std::size_t>(i)] = std::byte{static_cast<std::uint8_t>(crc >> (8 * i))};

@@ -1,4 +1,4 @@
-# What wl-xcamacq asks of wl-xtasks
+# What wl-xspectator asks of wl-xtasks
 
 Nothing here is done in wl-xtasks by us. Each part names the contract it rests on; what wl-xtasks answers comes back
 here.

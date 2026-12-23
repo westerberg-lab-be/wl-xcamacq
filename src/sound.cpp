@@ -1,4 +1,4 @@
-// The sound features of each set (docs/contracts/signals.md, "Sound features"). wl_xcamacq/signalsref.py's `SoundRef`
+// The sound features of each set (docs/contracts/signals.md, "Sound features"). wl_xspectator/signalsref.py's `SoundRef`
 // is the reference: the same windows, the same sentinel, the same bins; numpy's FFT there, a Goertzel filter a bin
 // here, so the two agree to rounding.
 
@@ -9,9 +9,9 @@
 #include <stdexcept>
 #include <string>
 
-#include "xcamacq/sound.hpp"
+#include "xspectator/sound.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -195,4 +195,4 @@ bool Sound::features(std::uint64_t, std::int64_t exposure_start_ns, std::int64_t
   return by_arrival;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

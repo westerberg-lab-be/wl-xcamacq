@@ -1,5 +1,5 @@
-"""Sound features and the acquisition card (`docs/contracts/signals.md`): the simulated card (`wl_xcamacq.simsound`),
-the −5.0 V sentinel, the features' numbers, and placing sound by arrival. C++'s `Sound` runs through `xcamacq_replay`
+"""Sound features and the acquisition card (`docs/contracts/signals.md`): the simulated card (`wl_xspectator.simsound`),
+the −5.0 V sentinel, the features' numbers, and placing sound by arrival. C++'s `Sound` runs through `xspectator_replay`
 over the card's data file as `FileDaq` plays it; the Python judge (`signalsref.SoundRef`) must give the same numbers,
 and the signals on them the same states (tests/signals_replay.py)."""
 
@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 import signals_replay as rp
-from wl_xcamacq import signalsref, simrig, simsound
+from wl_xspectator import signalsref, simrig, simsound
 
 ROOT = Path(__file__).resolve().parent.parent
 F = {name: i for i, name in enumerate(signalsref.FEATURES)}

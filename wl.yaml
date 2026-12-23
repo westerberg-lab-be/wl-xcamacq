@@ -137,5 +137,5 @@ publishes:
       and its reason when not measured, and the exposure's time on the rig's
       clock and on lab time. Format version 1, at most 8192 bytes a message.
       Golden files in tests/golden/message-v1/; the reference reader is
-      wl_xcamacq.message.Reader. wl-xcon owns the format once it adopts it
+      wl_xspectator.message.Reader. wl-xcon owns the format once it adopts it
       (docs/asks/wl-xcon.md); provisional until then.

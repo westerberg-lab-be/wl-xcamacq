@@ -1,6 +1,6 @@
-// What `xcamacq-measure` does (include/xcamacq/measure.hpp). A tool's; never in a session.
+// What `xspectator-measure` does (include/xspectator/measure.hpp). A tool's; never in a session.
 
-#include "xcamacq/measure.hpp"
+#include "xspectator/measure.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -16,7 +16,7 @@
 
 #include "allocations.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -226,4 +226,4 @@ std::vector<KeypointDifference> match_deeplabcut(Pose& pose, const RawOutputs& r
   return out;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

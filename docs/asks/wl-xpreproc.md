@@ -1,4 +1,4 @@
-# What wl-xcamacq asks of wl-xpreproc
+# What wl-xspectator asks of wl-xpreproc
 
 Nothing here is done in wl-xpreproc by us. Each part names what it rests on in the design
 (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`). Later tasks of the plan add their parts to this file; what
@@ -17,7 +17,7 @@ three changes:
   the eye tracker's frames (§3.3: there is no link from the eye box to this PC, so no eye-box pulse count is
   recorded).
 
-**The folder's name: `xcamacq/`** in the session's folder, for this system's files (§5). Is that name acceptable, and
+**The folder's name: `xspectator/`** in the session's folder, for this system's files (§5). Is that name acceptable, and
 does it count as an acquisition system of its own there, needing its own `DONE` marker?
 
 **Where a signal's onset sits in time.** Each named signal's onset and end are strobed as event codes by wl-xcon when

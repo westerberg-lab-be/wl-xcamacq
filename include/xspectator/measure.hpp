@@ -1,9 +1,9 @@
 #pragma once
 
-// What `xcamacq-measure` does, as functions its tests can call: time a pose back end, and match it against the golden
+// What `xspectator-measure` does, as functions its tests can call: time a pose back end, and match it against the golden
 // network outputs or against DeepLabCut's own keypoints. A tool's; never in a session.
 //
-// Built into `xcamacq-measure` and the test programs only, which link the counting `operator new`
+// Built into `xspectator-measure` and the test programs only, which link the counting `operator new`
 // (tests/cpp/allocations.cpp): the timing counts what the thread that runs pose asks of the heap.
 
 #include <cstddef>
@@ -12,9 +12,9 @@
 #include <string>
 #include <vector>
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 /// A back end's raw outputs for batch entry `slot` from its last run (CpuPose::raw, TensorRtPose::raw).
 using RawOutputs = std::function<std::pair<std::span<const float>, std::span<const float>>(int slot)>;
@@ -66,4 +66,4 @@ std::vector<KeypointDifference> match_deeplabcut(Pose& pose, const RawOutputs& r
 /// The largest frame `model_dir/dlc_keypoints.json` lists: what a GPU back end must be made with room for.
 Scale largest_dlc_frame(const std::string& model_dir);
 
-}  // namespace xcamacq
+}  // namespace xspectator

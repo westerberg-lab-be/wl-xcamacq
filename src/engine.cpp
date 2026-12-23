@@ -1,5 +1,5 @@
-// Building a TensorRT engine on this machine's GPU, and the key it is built under (include/xcamacq/engine.hpp). The GPU
-// build's only; run by `xcamacq-engine` beforehand, never during a session (the plan's Call 11).
+// Building a TensorRT engine on this machine's GPU, and the key it is built under (include/xspectator/engine.hpp). The GPU
+// build's only; run by `xspectator-engine` beforehand, never during a session (the plan's Call 11).
 //
 // TensorRT 11 builds every network strongly typed: there is no FP16 builder flag, and the precision is the network's
 // own (NVIDIA's TensorRT 11.0.0 release notes and its 10.x-to-11.x migration guide, read 2026-12-19). So FP16 builds
@@ -15,9 +15,9 @@
 #include <NvOnnxParser.h>
 
 #include "trt_common.hpp"
-#include "xcamacq/engine.hpp"
+#include "xspectator/engine.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -130,4 +130,4 @@ BuiltEngine build_engine(const std::string& model_dir, EngineChoice choice, int 
   return built;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

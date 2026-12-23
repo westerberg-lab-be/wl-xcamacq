@@ -1,4 +1,4 @@
-"""One frame's record, `XCFR` (`docs/contracts/frame-record.md`): the Python side, the golden bytes, and footage.
+"""One frame's record, `XSFR` (`docs/contracts/frame-record.md`): the Python side, the golden bytes, and footage.
 
 The C++ halves of the shared tests come with the plan's Task 3b (`tests/cpp/frame_test.cpp`, and `FootageCamera` in
 `test_footage_round_trip`), which reads the same golden files.
@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 import make_golden_frames as golden
-from wl_xcamacq import frames
+from wl_xspectator import frames
 
 ROOT = Path(__file__).resolve().parent.parent
 FOLDER = ROOT / "tests" / "golden" / "frame-v1"
@@ -82,7 +82,7 @@ def test_each_field_sits_at_its_documented_offset():
     base = frames.pack(_record())
     read = {f: (base[o:o + 4] if t == "4 bytes" else struct.unpack_from(_FORMATS[t], base, o)[0])
             for f, (o, t) in table.items()}
-    assert read == {"magic": b"XCFR", "version": 1, "slot": 1, "barcode": 1, "frame": 41, "pulse": 40,
+    assert read == {"magic": b"XSFR", "version": 1, "slot": 1, "barcode": 1, "frame": 41, "pulse": 40,
                     "camera_ns": 410_000_000, "exposure_ns": 2_000_000, "width": 4, "height": 3, "arrived_ns": 123,
                     "bits": 8, "pixel_format": 0, "lines": 4, "lines_read": 4, "reserved_54": 0, "triggers": 40,
                     "gain_mdb": -1500, "reserved_68": 0}
@@ -106,7 +106,7 @@ def test_reserved_bytes_are_written_zero_and_not_looked_at():
 
 
 @pytest.mark.parametrize(("at", "value", "says"), [
-    (0, b"XIMG", "XCFR"), (4, struct.pack("<H", 2), "version 2"), (6, b"\x04", "slot 4"), (7, b"\x03", "barcode 3"),
+    (0, b"XIMG", "XSFR"), (4, struct.pack("<H", 2), "version 2"), (6, b"\x04", "slot 4"), (7, b"\x03", "barcode 3"),
     (36, b"\x00\x00", "0 x 3"), (38, b"\x00\x00", "4 x 0"), (48, b"\x0a", "10 bits"), (49, b"\x04", "pixel format 4"),
 ])
 def test_what_the_format_forbids_is_refused(at, value, says):
@@ -142,7 +142,7 @@ def test_each_pixel_format_takes_its_bytes():
 
 
 def test_a_file_is_one_cameras_records(tmp_path):
-    path = tmp_path / "slot1.xcfr"
+    path = tmp_path / "slot1.xsfr"
     records = [_record(frame=k, pixels=bytes([k]) * 12) for k in range(5)]
     assert frames.write(path, 1, records) == 5
     assert list(frames.read(path)) == records
@@ -154,7 +154,7 @@ def test_a_file_is_one_cameras_records(tmp_path):
     (dict(bits=16, pixel_format=frames.PixelFormat.MONO16, pixels=bytes(24)), "mono16"),
 ])
 def test_a_file_holds_one_slot_one_size_and_one_format(tmp_path, other, says):
-    path = tmp_path / "mixed.xcfr"
+    path = tmp_path / "mixed.xsfr"
     with pytest.raises(frames.FormatError, match=re.escape(says)):
         frames.write(path, 1, [_record(), _record(**other)])
     path.write_bytes(frames.pack(_record()) + frames.pack(_record(**other)))
@@ -163,7 +163,7 @@ def test_a_file_holds_one_slot_one_size_and_one_format(tmp_path, other, says):
 
 
 def test_a_cut_file_gives_its_whole_records_then_says_so(tmp_path):
-    path = tmp_path / "cut.xcfr"
+    path = tmp_path / "cut.xsfr"
     whole = frames.pack(_record(frame=1)) + frames.pack(_record(frame=2))
     for cut in (3, 50, 72 + 5):
         path.write_bytes(whole + frames.pack(_record(frame=3))[:cut])
@@ -198,7 +198,7 @@ def test_footage_round_trip(tmp_path):
     for k, image in enumerate(images):
         _pgm(source / f"{k:04d}.pgm", image)
     (source / "notes.txt").write_text("not an image")
-    out = tmp_path / "slot3.xcfr"
+    out = tmp_path / "slot3.xsfr"
     done = _make_footage("--from", source, "--slot", 3, "--camera", SMALL, "--to", out, "--from-rate", 50)
     assert done.returncode == 0, done.stderr
 
@@ -219,7 +219,7 @@ def test_footage_stops_where_asked_and_refuses_more_than_it_has(tmp_path):
     source.mkdir()
     for k in range(10):
         _pgm(source / f"{k:02d}.pgm", np.full((120, 192), 10 * k))
-    out = tmp_path / "out.xcfr"
+    out = tmp_path / "out.xsfr"
     assert _make_footage("--from", source, "--slot", 0, "--camera", SMALL, "--to", out, "--seconds", 0.05).returncode == 0
     assert [r.image()[0, 0] for r in frames.read(out)] == [0, 10, 20, 30, 40]
     assert _make_footage("--from", source, "--slot", 0, "--camera", SMALL, "--to", out).returncode == 0
@@ -234,7 +234,7 @@ def test_footage_of_another_shape_is_cropped_to_the_cameras_then_averaged(tmp_pa
     source.mkdir()
     image = np.tile(np.arange(200) % 256, (120, 1))
     _pgm(source / "0.pgm", image)
-    out = tmp_path / "out.xcfr"
+    out = tmp_path / "out.xsfr"
     assert _make_footage("--from", source, "--slot", 0, "--camera", SMALL, "--to", out).returncode == 0
     (record,) = frames.read(out)
     assert record.image()[0].tolist() == list(range(4, 196))
@@ -246,15 +246,15 @@ def test_footage_that_is_not_an_8_bit_pgm_is_refused_by_name(tmp_path, header, s
     source = tmp_path / "pgm"
     source.mkdir()
     (source / "bad.pgm").write_bytes(header + bytes(8))
-    done = _make_footage("--from", source, "--slot", 0, "--camera", SMALL, "--to", tmp_path / "o.xcfr")
+    done = _make_footage("--from", source, "--slot", 0, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
     assert done.returncode != 0 and "bad.pgm" in done.stderr and says in done.stderr
 
 
 def test_footage_needs_images_and_a_slot_of_the_rig(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
-    done = _make_footage("--from", empty, "--slot", 0, "--camera", SMALL, "--to", tmp_path / "o.xcfr")
+    done = _make_footage("--from", empty, "--slot", 0, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
     assert done.returncode != 0 and "no .pgm" in done.stderr
     _pgm(empty / "0.pgm", np.zeros((120, 192)))
-    done = _make_footage("--from", empty, "--slot", 4, "--camera", SMALL, "--to", tmp_path / "o.xcfr")
+    done = _make_footage("--from", empty, "--slot", 4, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
     assert done.returncode != 0 and "slot" in done.stderr

@@ -1,11 +1,11 @@
-// Pose on the GPU with TensorRT (include/xcamacq/pose_trt.hpp), ctest label `gpu`: these run only on a machine with an
+// Pose on the GPU with TensorRT (include/xspectator/pose_trt.hpp), ctest label `gpu`: these run only on a machine with an
 // NVIDIA GPU, and their stage 0 lines read "waiting" until they have (the plan's Task 5). Each builds its engine in a
-// copy of the golden model folder (tests/golden/pose-v1/), as xcamacq-engine would.
+// copy of the golden model folder (tests/golden/pose-v1/), as xspectator-engine would.
 //
 // `match_against_deeplabcut` needs a model folder holding `dlc_keypoints.json` (tools/export_onnx.py) in
-// XCAMACQ_DLC_MODEL and its frames, as 8-bit PGM, in XCAMACQ_DLC_FRAMES; without them it is skipped and says so.
+// XSPECTATOR_DLC_MODEL and its frames, as 8-bit PGM, in XSPECTATOR_DLC_FRAMES; without them it is skipped and says so.
 
-#include "xcamacq/pose_trt.hpp"
+#include "xspectator/pose_trt.hpp"
 
 #include <gtest/gtest.h>
 
@@ -22,22 +22,22 @@
 #include <nlohmann/json.hpp>
 
 #include "allocations.hpp"
-#include "xcamacq/engine.hpp"
-#include "xcamacq/measure.hpp"
+#include "xspectator/engine.hpp"
+#include "xspectator/measure.hpp"
 
 namespace fs = std::filesystem;
-using namespace xcamacq;
+using namespace xspectator;
 
 namespace {
 
-const fs::path kGolden = fs::path(XCAMACQ_TESTS) / "golden" / "pose-v1";
+const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "pose-v1";
 constexpr Scale kFrame{192, 120};  // inputs.bin's frames
 
 // A copy of the golden model folder, without engines; removed with the object.
 struct ModelCopy {
   fs::path dir;
   ModelCopy() {
-    dir = fs::temp_directory_path() / ("xcamacq-trt-" + std::to_string(std::random_device{}()));
+    dir = fs::temp_directory_path() / ("xspectator-trt-" + std::to_string(std::random_device{}()));
     fs::create_directories(dir);
     for (const char* name : {"model.json", "model.onnx", "model_fp16.onnx"}) fs::copy_file(kGolden / name, dir / name);
   }
@@ -135,7 +135,7 @@ TEST(TensorRt, AnEngineFromAnotherDriverIsRefusedByName) {
     ADD_FAILURE() << "an engine built under another driver was loaded";
   } catch (const PoseError& e) {
     EXPECT_EQ(e.field(), "engine");
-    EXPECT_NE(std::string(e.what()).find("no engine for this model, TensorRT and driver: run xcamacq-engine"),
+    EXPECT_NE(std::string(e.what()).find("no engine for this model, TensorRT and driver: run xspectator-engine"),
               std::string::npos)
         << e.what();
   }
@@ -173,10 +173,10 @@ TEST(TensorRt, RunAllocatesNothingAfterStart) {
 
 // match_against_deeplabcut: each bodypart's difference from DeepLabCut's own keypoints, reported for stage 0 to judge.
 TEST(TensorRt, MatchAgainstDeepLabCut) {
-  const char* model_dir = std::getenv("XCAMACQ_DLC_MODEL");
-  const char* frames_dir = std::getenv("XCAMACQ_DLC_FRAMES");
+  const char* model_dir = std::getenv("XSPECTATOR_DLC_MODEL");
+  const char* frames_dir = std::getenv("XSPECTATOR_DLC_FRAMES");
   if (!model_dir || !frames_dir || !fs::exists(fs::path(model_dir) / "dlc_keypoints.json"))
-    GTEST_SKIP() << "needs XCAMACQ_DLC_MODEL (a model folder with dlc_keypoints.json) and XCAMACQ_DLC_FRAMES";
+    GTEST_SKIP() << "needs XSPECTATOR_DLC_MODEL (a model folder with dlc_keypoints.json) and XSPECTATOR_DLC_FRAMES";
   build_engine(model_dir, {Precision::fp32, 0, 0});
   TensorRtPose pose(model_dir, {Precision::fp32, 0, 0}, largest_dlc_frame(model_dir));
   pose.start();

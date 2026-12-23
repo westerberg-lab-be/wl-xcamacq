@@ -5,7 +5,7 @@ with its reason, once a set (the design's §3.4 and §4.4). The states go out in
 (`docs/contracts/signals-message.md`) and their onsets and ends are strobed as task events by wl-xcon
 (`docs/asks/wl-xtasks.md`).
 
-- **Its readings:** C++ `include/xcamacq/signals.hpp`, `sound.hpp` and `daq.hpp`; Python `wl_xcamacq/signalsref.py`,
+- **Its readings:** C++ `include/xspectator/signals.hpp`, `sound.hpp` and `daq.hpp`; Python `wl_xspectator/signalsref.py`,
   the reference and the judge. `tests/test_signals.py` and `tests/test_sound.py` run every rule through both and
   require the same states, reasons and counts.
 - **No list of signals ships** (the plan's Call 14; the PI settles the list with the first task that needs one).
@@ -179,15 +179,15 @@ placed 1 ns after that one.
 | `channels` | `MIC`, `MIC2`, `ACC` and `BARCODE_RAW`, each once, in the order the card gives them in a frame |
 | `delay_ms` | optional: from a block's last sample to its arrival here, once measured; 0 or more |
 
-**`Daq`** (`include/xcamacq/daq.hpp`) is shaped as wl-xeyes' camera interface: `open`, `arm`,
+**`Daq`** (`include/xspectator/daq.hpp`) is shaped as wl-xeyes' camera interface: `open`, `arm`,
 `next(wait) -> Block | Waited | Lost | Ended`, `stop`, and open again to start over; nothing allocates after `arm`.
 `SimDaq(facts, blocks, faults)` plays blocks drawn beforehand, round and round; `FileDaq(path)` plays a data file.
 
-**The card's data file** (`FileDaq`, written by `wl_xcamacq/simsound.py`), little-endian:
+**The card's data file** (`FileDaq`, written by `wl_xspectator/simsound.py`), little-endian:
 
 | Offset | Bytes | What |
 |---|---|---|
-| 0 | 4 | `XCDQ` |
+| 0 | 4 | `XSDQ` |
 | 4 | 2 | version, 1 (u16) |
 | 6 | 2 | reserved, 0 |
 | 8 | 4 | J, the header's length (u32) |
@@ -202,7 +202,7 @@ bytes, a header missing a key or holding another, and a length that is not a who
 
 ## The replay files (tests only)
 
-`tests/cpp/replay.cpp` (`xcamacq_replay`) runs a signal file over sets written by `tests/signals_replay.py`, so the
+`tests/cpp/replay.cpp` (`xspectator_replay`) runs a signal file over sets written by `tests/signals_replay.py`, so the
 Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set, i64 exposure start and end (ns),
 4 x u8 status, then every keypoint as 3 x f32 and every sound feature as f32, in table order. With a card's data
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,

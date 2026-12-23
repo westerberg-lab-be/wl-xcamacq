@@ -1,5 +1,5 @@
 // The model folder's `model.json` (docs/contracts/model-folder.md). Every field is required and checked here, once,
-// when a model is loaded; a field that is missing or wrong is refused by its name. wl_xcamacq/poseref.py's
+// when a model is loaded; a field that is missing or wrong is refused by its name. wl_xspectator/poseref.py's
 // `load_model` holds the same rules.
 
 #include <cmath>
@@ -13,10 +13,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include "xcamacq/message.hpp"
-#include "xcamacq/pose.hpp"
+#include "xspectator/message.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -205,4 +205,4 @@ ModelFacts load_model(const std::string& dir) {
   return m;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

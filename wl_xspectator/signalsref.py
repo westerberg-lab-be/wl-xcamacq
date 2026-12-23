@@ -1,5 +1,5 @@
 """Named signals and sound features, as `docs/contracts/signals.md` states them: the reference reading, and the judge
-that `include/xcamacq/signals.hpp` and `sound.hpp` are held to.
+that `include/xspectator/signals.hpp` and `sound.hpp` are held to.
 
 - `load(path, table)` reads a signal file against the message's table; `SignalsError` names the setting that is wrong.
 - `Signals(signal_set, rate_hz).step(set, keypoints, status, features)` gives each signal's state, reason and count of
@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xcamacq.message import CameraEntry, PairEntry, SignalState, Table
+from wl_xspectator.message import CameraEntry, PairEntry, SignalState, Table
 
 KINDS = ("inside", "apart", "seen", "present", "moving", "sound", "any", "all")
 #: The keys each kind requires, in the order they are checked; nothing else is taken (the contract's table).

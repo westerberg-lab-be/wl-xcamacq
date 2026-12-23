@@ -1,8 +1,8 @@
-// Pose in C++ (include/xcamacq/pose.hpp), held to the golden files of tests/golden/pose-v1/: PyTorch's own outputs of
+// Pose in C++ (include/xspectator/pose.hpp), held to the golden files of tests/golden/pose-v1/: PyTorch's own outputs of
 // the fixture network, and the numpy judge's preprocessing and keypoints (tools/make_fixture_net.py,
-// wl_xcamacq/poseref.py). The Python halves of the shared tests are in tests/test_pose.py.
+// wl_xspectator/poseref.py). The Python halves of the shared tests are in tests/test_pose.py.
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
 #include <gtest/gtest.h>
 
@@ -23,12 +23,12 @@
 #include "allocations.hpp"
 
 namespace fs = std::filesystem;
-using namespace xcamacq;
+using namespace xspectator;
 using Json = nlohmann::json;
 
 namespace {
 
-const fs::path kGolden = fs::path(XCAMACQ_TESTS) / "golden" / "pose-v1";
+const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "pose-v1";
 constexpr int kFrameW = 192, kFrameH = 120;  // inputs.bin's frames
 constexpr int kBigW = 1920, kBigH = 1200;    // the example camera's size, literal (preflight F10)
 
@@ -78,7 +78,7 @@ struct EditedModel {
   fs::path dir;
   template <typename F>
   explicit EditedModel(F change) {
-    dir = fs::temp_directory_path() / ("xcamacq-model-" + std::to_string(std::random_device{}()));
+    dir = fs::temp_directory_path() / ("xspectator-model-" + std::to_string(std::random_device{}()));
     fs::create_directories(dir);
     fs::copy_file(kGolden / "model.onnx", dir / "model.onnx");
     const auto text = read(kGolden / "model.json");
@@ -103,7 +103,7 @@ void write_truth(const fs::path& path, std::uint64_t first_trigger, const std::a
   std::ofstream out(path, std::ios::binary);
   const std::uint32_t length = static_cast<std::uint32_t>(text.size());
   const std::uint16_t version = 1, reserved = 0;
-  out.write("XCTR", 4);
+  out.write("XSTR", 4);
   out.write(reinterpret_cast<const char*>(&version), 2);
   out.write(reinterpret_cast<const char*>(&reserved), 2);
   out.write(reinterpret_cast<const char*>(&length), 4);
@@ -425,7 +425,7 @@ TEST(TruthPose, ReadsTheGoldenTruthFile) {
 
 TEST(TruthPose, ADamagedTruthFileIsRefusedByName) {
   const auto bytes = read(kGolden / "truth.bin");
-  const fs::path path = fs::temp_directory_path() / ("xcamacq-truth-" + std::to_string(std::random_device{}()));
+  const fs::path path = fs::temp_directory_path() / ("xspectator-truth-" + std::to_string(std::random_device{}()));
   const auto refused = [&](std::vector<char> data, const std::string& field) {
     std::ofstream(path, std::ios::binary).write(data.data(), static_cast<std::streamsize>(data.size()));
     try {
@@ -451,7 +451,7 @@ TEST(TruthPose, ADamagedTruthFileIsRefusedByName) {
 
 // truth_pose_adds_the_asked_noise: sigma within 5% of noise_px over 10,000 sets, seed 1, and centered on the truth.
 TEST(TruthPose, AddsTheAskedNoise) {
-  const fs::path path = fs::temp_directory_path() / ("xcamacq-noise-" + std::to_string(std::random_device{}()));
+  const fs::path path = fs::temp_directory_path() / ("xspectator-noise-" + std::to_string(std::random_device{}()));
   const auto slots = two_each();
   constexpr std::size_t kSets = 10'000, kPer = 8;
   std::vector<std::array<float, 3>> records;
@@ -486,7 +486,7 @@ TEST(TruthPose, AddsTheAskedNoise) {
 
 // truth_pose_allocates_nothing_after_start: 10,000 sets, not one heap allocation.
 TEST(TruthPose, AllocatesNothingAfterStart) {
-  const fs::path path = fs::temp_directory_path() / ("xcamacq-alloc-" + std::to_string(std::random_device{}()));
+  const fs::path path = fs::temp_directory_path() / ("xspectator-alloc-" + std::to_string(std::random_device{}()));
   std::vector<std::array<float, 3>> records(10'000 * 8, {1.0f, 2.0f, 1.0f});
   write_truth(path, 0, two_each(), records);
   TruthPose pose(path.string(), 0.5, 1);

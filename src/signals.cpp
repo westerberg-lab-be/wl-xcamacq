@@ -1,4 +1,4 @@
-// Named signals, set by set (docs/contracts/signals.md). wl_xcamacq/signalsref.py's `Signals` is the reference, and
+// Named signals, set by set (docs/contracts/signals.md). wl_xspectator/signalsref.py's `Signals` is the reference, and
 // the tests require the same states, reasons and counts from both, set by set.
 
 #include <algorithm>
@@ -6,9 +6,9 @@
 #include <limits>
 #include <stdexcept>
 
-#include "xcamacq/signals.hpp"
+#include "xspectator/signals.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 namespace {
 
@@ -216,4 +216,4 @@ Signals::Raw Signals::moving(std::size_t r, std::uint64_t set, std::span<const K
   return result;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

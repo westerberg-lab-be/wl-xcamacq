@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 import make_golden as golden
-from wl_xcamacq import message as m
+from wl_xspectator import message as m
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "docs" / "contracts" / "signals-message.md"
@@ -148,7 +148,7 @@ def test_each_field_sits_at_its_documented_offset():
     # The header: what is not set by the caller is read where the table says.
     read = {f: (base[o:o + 4] if t == "4 bytes" else struct.unpack_from(_FORMATS[t], base, o)[0])
             for f, (o, t) in header.items()}
-    assert read == {"magic": b"XCSG", "version": 1, "kind": 2, "records": 2, "run": golden.RUN,
+    assert read == {"magic": b"XSSG", "version": 1, "kind": 2, "records": 2, "run": golden.RUN,
                     "table_id": TABLE_ID, "sent_ns": golden.SENT_NS, "rate_hz": 100, "flags": 1,
                     "bytes": 2 * size}
     for field, value in (("run", 7), ("sent_ns", -5), ("rate_hz", 500), ("flags", 0)):
@@ -320,7 +320,7 @@ def test_damaged_messages_are_refused_never_misread():
         return bytes(out)
 
     damaged = {
-        "magic": b"XCSH" + data[4:],
+        "magic": b"XSSH" + data[4:],
         "version 2": patched(4, "<H", 2),
         "kind 3": patched(6, "<B", 3),
         "0 records": patched(7, "<B", 0),

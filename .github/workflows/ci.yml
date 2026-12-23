@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
-      - run: cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF
+      - run: cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF
       - run: cmake --build build
       - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error
       - run: pytest -q
@@ -63,8 +63,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
       - run: >-
-          cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
-          -DXCAMACQ_SANITIZE=${{ matrix.sanitize }}
+          cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DXSPECTATOR_SANITIZE=${{ matrix.sanitize }}
       - run: cmake --build build
       - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error
       - run: pytest -q
@@ -80,12 +80,12 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[dev]"
-      - run: cmake -S . -B build -G Ninja -DXCAMACQ_GPU=OFF
+      - run: cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF
       - run: cmake --build build
       - run: python tools/mutation_gate.py --all
 
   gpu-build:
-    # Part of the full check, never of a push: the build with XCAMACQ_GPU=ON compiles, warnings as errors, and every
+    # Part of the full check, never of a push: the build with XSPECTATOR_GPU=ON compiles, warnings as errors, and every
     # test but label `gpu` passes in it, on a runner with no GPU and no driver. NVIDIA's own packages for Ubuntu 24.04
     # from its repository (developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/, its package index read
     # 2026-12-19), pinned: CUDA 13.5.1 (nvcc 13.5.79, runtime 13.5.76) and TensorRT 11.5.0.63 for CUDA 13.5, the newest
@@ -119,7 +119,7 @@ jobs:
           libnvinfer11=${TENSORRT} libnvinfer-dev=${TENSORRT} libnvinfer-headers-dev=${TENSORRT}
           libnvinfer-safe-headers-dev=${TENSORRT} libnvonnxparsers11=${TENSORRT} libnvonnxparsers-dev=${TENSORRT}
       - run: >-
-          cmake -S . -B build -G Ninja -DXCAMACQ_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.5/bin/nvcc
+          cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=ON -DCMAKE_CUDA_COMPILER=/usr/local/cuda-13.5/bin/nvcc
           -DCUDAToolkit_ROOT=/usr/local/cuda-13.5
       - run: cmake --build build
       - run: ctest --test-dir build -LE gpu --output-on-failure --no-tests=error

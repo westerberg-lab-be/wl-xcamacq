@@ -2,7 +2,7 @@
 
 // A TensorRT engine and the record that names it (design §4.3; docs/contracts/model-folder.md, "Engines").
 //
-// An engine is built on the camera PC's own GPU, beforehand, by `xcamacq-engine`; never during a session (the plan's
+// An engine is built on the camera PC's own GPU, beforehand, by `xspectator-engine`; never during a session (the plan's
 // Call 11). It holds for one model, one GPU, one TensorRT, one driver, one CUDA, one precision and one input, and its
 // file name says so: an engine made under anything else is never loaded, it is not found. Its record, `<name>.json`
 // beside `<name>.plan`, is `describe` of its key, and `TensorRtPose` refuses an engine whose record differs from the
@@ -15,19 +15,19 @@
 
 #include <nlohmann/json.hpp>
 
-#include "xcamacq/pose.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
-/// Whether this program was built with `XCAMACQ_GPU` (CUDA and TensorRT).
-#ifdef XCAMACQ_GPU
+/// Whether this program was built with `XSPECTATOR_GPU` (CUDA and TensorRT).
+#ifdef XSPECTATOR_GPU
 inline constexpr bool kGpuBuild = true;
 #else
 inline constexpr bool kGpuBuild = false;
 #endif
 
 /// What a GPU back end asked for in a CPU build says (the plan's Global Constraints: it refuses by name).
-inline constexpr const char* kNoGpu = "built without XCAMACQ_GPU: this program has no CUDA or TensorRT";
+inline constexpr const char* kNoGpu = "built without XSPECTATOR_GPU: this program has no CUDA or TensorRT";
 
 /// The arithmetic an engine runs in. FP16 is the default, FP32 the fallback; the match test and stage 0 decide (the
 /// plan's Call 11). FP16 builds from `model_fp16.onnx` (TensorRT 11 takes precision from the network's own types).
@@ -66,7 +66,7 @@ nlohmann::json describe(const EngineKey& key);
 /// The first field of `want` whose value `got` does not hold, or "" when it holds them all.
 std::string first_difference(const nlohmann::json& want, const nlohmann::json& got);
 
-#ifdef XCAMACQ_GPU
+#ifdef XSPECTATOR_GPU
 /// The key of an engine of `facts` built for `choice` on GPU `device` of this machine, as it is now: the GPU's name,
 /// the TensorRT library's version, the driver's (NVML) and the CUDA runtime's. Throws PoseError naming "gpu" when it
 /// cannot be read.
@@ -81,4 +81,4 @@ struct BuiltEngine {
 BuiltEngine build_engine(const std::string& model_dir, EngineChoice choice, int device = 0);
 #endif
 
-}  // namespace xcamacq
+}  // namespace xspectator

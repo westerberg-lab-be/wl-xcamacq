@@ -3,7 +3,7 @@
 #
 # It takes the sync box's buffered copies of MIC (the left microphone), MIC2 (the right), ACC and BARCODE_RAW. Every key
 # is required but `delay_ms`, and a key not listed here is refused by name (docs/contracts/signals.md, "The acquisition
-# card"). Read by `wl_xcamacq/simsound.py` and by `load_daq` in C++.
+# card"). Read by `wl_xspectator/simsound.py` and by `load_daq` in C++.
 
 name = "example"
 rate_hz = 50000.0

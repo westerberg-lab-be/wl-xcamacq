@@ -1,5 +1,5 @@
 # A TEST FIXTURE, NOT A LIST: the design's §4.4 examples as named signals, for the simulated rig of
-# tests/fixtures/rig/small.toml (192 x 120 cameras, the puppet of wl_xcamacq/simrig.py). No list of signals ships (the
+# tests/fixtures/rig/small.toml (192 x 120 cameras, the puppet of wl_xspectator/simrig.py). No list of signals ships (the
 # plan's Call 14): the PI settles it with the first task that needs one. Every name, place and threshold here is test
 # data, and so are the bands: the plan picks no science-facing number (its Call 13).
 #

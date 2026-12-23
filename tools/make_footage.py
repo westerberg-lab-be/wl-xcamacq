@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turns a folder of 8-bit PGM images into one camera's `XCFR` file, for the program's footage player.
+"""Turns a folder of 8-bit PGM images into one camera's `XSFR` file, for the program's footage player.
 
     python3 tools/make_footage.py --from DIR --slot N --camera FILE --to FILE [--seconds S] [--from-rate HZ]
 
@@ -29,7 +29,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xcamacq import frames, rig  # noqa: E402
+from wl_xspectator import frames, rig  # noqa: E402
 
 
 class FootageError(ValueError):
@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--from", dest="source", type=Path, required=True, help="the folder of PGM images")
     parser.add_argument("--slot", type=int, required=True, help="the camera's slot, 0 to 3")
     parser.add_argument("--camera", type=Path, required=True, help="the camera's file: its size, rate and exposure")
-    parser.add_argument("--to", type=Path, required=True, help="the XCFR file to write")
+    parser.add_argument("--to", type=Path, required=True, help="the XSFR file to write")
     parser.add_argument("--seconds", type=float, help="how many seconds to keep; all of it if left out")
     parser.add_argument("--from-rate", type=float, help="the images' own rate a second; the camera's if left out")
     args = parser.parse_args(argv)

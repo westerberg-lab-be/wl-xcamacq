@@ -6,8 +6,8 @@
 
 **The grid** (the plan's Call 17): each backbone `tools/make_timing_net.py --list` gives, at the camera file's size,
 half and a third (the network's input; the frames are always the camera's size), FP16 and FP32, batch 4, 500 sets of
-warm-up then 10,000 timed. Each untrained network is made by `make_timing_net.py`, its engine by `xcamacq-engine`, and
-it is timed by `xcamacq-measure pose`. `--model DIR` times that one model folder instead of the grid.
+warm-up then 10,000 timed. Each untrained network is made by `make_timing_net.py`, its engine by `xspectator-engine`, and
+it is timed by `xspectator-measure pose`. `--model DIR` times that one model folder instead of the grid.
 
 **The record**, `OUT/<label>/<date>-pose.md` with its `.json` beside (OUT is `docs/measurements` by default): the
 machine's label; the GPU's model, driver, CUDA, TensorRT and clocks as `nvidia-smi` reports them; per row the model and
@@ -15,7 +15,7 @@ backbone, the input, the precision, the median, 99%, 99.9% and largest time in m
 start on the thread that ran pose. The machine is named by its label only, never its host name.
 
 **`--stand-in cpu`** times ONNX Runtime on this CPU instead, FP32 only: its record says `GPU: none` and "CPU stand-in:
-not a GPU number". Without it, a build without XCAMACQ_GPU refuses, naming it.
+not a GPU number". Without it, a build without XSPECTATOR_GPU refuses, naming it.
 
 A number from a GPU other than rig 1's is indicative only: the go/no-go is repeated on rig 1's RTX 5070 Ti before
 the cameras are ordered (design §9). The TARGET (§4.2: 12 ms median, 20 ms for 99.9%) is printed beside the rows and
@@ -65,7 +65,7 @@ def camera_size(args) -> tuple[int, int]:
         raise Refused("give the camera's size by --camera FILE or --size WxH (one of them)")
     if args.size:
         return size(args.size)
-    from wl_xcamacq import rig
+    from wl_xspectator import rig
 
     camera = rig.load_camera(args.camera)
     return camera.width_px, camera.height_px
@@ -118,15 +118,15 @@ def run_tool(build: Path, tool: str, *args: str) -> str:
 def time_one(build: Path, model: Path, engine: str, precision: str, frame: tuple[int, int], sets: int,
              warmup: int, device: int) -> dict:
     if engine == "tensorrt":
-        run_tool(build, "xcamacq-engine", "--model", str(model), "--precision", precision, "--device", str(device))
-    out = run_tool(build, "xcamacq-measure", "pose", "--engine", engine, "--model", str(model), "--precision",
+        run_tool(build, "xspectator-engine", "--model", str(model), "--precision", precision, "--device", str(device))
+    out = run_tool(build, "xspectator-measure", "pose", "--engine", engine, "--model", str(model), "--precision",
                    precision, "--size", f"{frame[0]}x{frame[1]}", "--sets", str(sets), "--warmup", str(warmup),
                    "--device", str(device))
     return json.loads(out)
 
 
 def built_with_gpu(build: Path) -> bool:
-    return json.loads(run_tool(build, "xcamacq-measure", "about"))["built_with_gpu"]
+    return json.loads(run_tool(build, "xspectator-measure", "about"))["built_with_gpu"]
 
 
 def git_commit() -> str:
@@ -152,12 +152,12 @@ def measure(args) -> tuple[dict, Path]:
     warmup = args.warmup if args.warmup is not None else GRID_WARMUP
 
     if not stand_in and not built_with_gpu(build):
-        raise Refused(f"{build} was built without XCAMACQ_GPU: there is no TensorRT to time. Build with "
-                      "-DXCAMACQ_GPU=ON on the NVIDIA machine, or time the CPU stand-in with --stand-in cpu")
+        raise Refused(f"{build} was built without XSPECTATOR_GPU: there is no TensorRT to time. Build with "
+                      "-DXSPECTATOR_GPU=ON on the NVIDIA machine, or time the CPU stand-in with --stand-in cpu")
     machine = ({"gpu": NONE, "driver": NONE, "driver_cuda": NONE, "clocks_mhz": NONE, "pstate": NONE}
                if stand_in else nvidia_smi(args.device))
     rows = []
-    with tempfile.TemporaryDirectory(prefix="xcamacq-timing-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="xspectator-timing-") as scratch:
         if args.model:
             precisions = ("fp32",) if stand_in else ("fp16", "fp32")
             plan = [(Path(args.model), p) for p in precisions]
@@ -230,7 +230,7 @@ def markdown(r: dict) -> str:
                   ""]
     lines += [
         "Written by `tools/measure_pose.py` (the plan's Task 5). Four frames of the camera's size as one batch, timed "
-        "from frames in memory to keypoints, by `xcamacq-measure pose`.", "",
+        "from frames in memory to keypoints, by `xspectator-measure pose`.", "",
         f"- Machine: {r['machine']} (a label)",
         f"- GPU: {r['gpu']}",
         f"- Driver: {r['driver']} (its CUDA: {r['driver_cuda']})",
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sets", type=int, help=f"timed sets (default {GRID_SETS})")
     p.add_argument("--warmup", type=int, help=f"untimed sets first (default {GRID_WARMUP})")
     p.add_argument("--out", default=str(ROOT / "docs" / "measurements"))
-    p.add_argument("--build", default=os.environ.get("XCAMACQ_BUILD", str(ROOT / "build")))
+    p.add_argument("--build", default=os.environ.get("XSPECTATOR_BUILD", str(ROOT / "build")))
     p.add_argument("--device", type=int, default=0)
     args = p.parse_args(argv)
     try:

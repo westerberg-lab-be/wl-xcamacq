@@ -6,7 +6,7 @@
 
 The table is the simulated small rig's (`tests/fixtures/rig/small.toml`): its four cameras' keypoints, its two pairs,
 the signals of `tests/fixtures/signals/example.toml` in that file's order, and the sound features
-(`wl_xcamacq.signalsref.table_of`). Every name in it is a fixture's.
+(`wl_xspectator.signalsref.table_of`). Every name in it is a fixture's.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from wl_xcamacq import message, signalsref, simrig  # noqa: E402
+from wl_xspectator import message, signalsref, simrig  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 TABLE = FIXTURES / "signals" / "table.bin"

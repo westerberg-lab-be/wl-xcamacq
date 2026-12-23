@@ -12,7 +12,7 @@ and the console's link.
 
 **Status:** design approved 2026-12-19; the build has begun: the message to wl-xcon is fixed byte by byte
 (`docs/contracts/signals-message.md`), and pose runs behind one interface on the CPU and from a simulation's truth
-(`docs/contracts/model-folder.md`), and through TensorRT on an NVIDIA GPU in a build with `-DXCAMACQ_GPU=ON` (compiled,
+(`docs/contracts/model-folder.md`), and through TensorRT on an NVIDIA GPU in a build with `-DXSPECTATOR_GPU=ON` (compiled,
 not yet run on a GPU); a simulated rig draws four cameras' frames (`docs/contracts/frame-record.md`)
 with the truth beside them (`docs/contracts/truth.md`); named signals and sound features are judged in simulation,
 each "not measured" with its reason (`docs/contracts/signals.md`); nothing runs a camera yet. Where the build is lives in

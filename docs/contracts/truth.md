@@ -3,10 +3,10 @@
 Where every keypoint of a simulated rig really was, set by set. With it, a whole simulated session is judged against
 known truth. Owned by the plan's Task 4 (preflight F9).
 
-- **Who writes it:** the simulated rig (`wl_xcamacq/simrig.py`, the plan's Task 3), through `wl_xcamacq/truth.py`.
+- **Who writes it:** the simulated rig (`wl_xspectator/simrig.py`, the plan's Task 3), through `wl_xspectator/truth.py`.
 - **Who reads it:**
-  - `TruthPose` in C++ (`include/xcamacq/pose.hpp`, `src/pose_truth.cpp`): the truth plus Gaussian noise, as pose;
-  - the signals' tests in C++ and Python (the plan's Task 7), through `wl_xcamacq/truth.py`.
+  - `TruthPose` in C++ (`include/xspectator/pose.hpp`, `src/pose_truth.cpp`): the truth plus Gaussian noise, as pose;
+  - the signals' tests in C++ and Python (the plan's Task 7), through `wl_xspectator/truth.py`.
 - **Never in a session** on the rig. These are a simulation's numbers.
 
 ## Sets and triggers
@@ -22,7 +22,7 @@ known truth. Owned by the plan's Task 4 (preflight F9).
 
 | Offset | Bytes | What |
 |---|---|---|
-| 0 | 4 | `XCTR` |
+| 0 | 4 | `XSTR` |
 | 4 | 2 | Version, 1 (u16) |
 | 6 | 2 | Reserved, 0 (u16) |
 | 8 | 4 | J, the header's length in bytes (u32) |

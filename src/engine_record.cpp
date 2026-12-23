@@ -1,14 +1,14 @@
-// An engine's key, its file name and its record (include/xcamacq/engine.hpp). In the CPU build too: nothing here
+// An engine's key, its file name and its record (include/xspectator/engine.hpp). In the CPU build too: nothing here
 // needs CUDA or TensorRT.
 
 #include <charconv>
 #include <cstdio>
 #include <string>
 
-#include "xcamacq/crc32.hpp"
-#include "xcamacq/engine.hpp"
+#include "xspectator/crc32.hpp"
+#include "xspectator/engine.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 std::string_view name(Precision p) noexcept { return p == Precision::fp16 ? "fp16" : "fp32"; }
 
@@ -84,4 +84,4 @@ std::string file_name(const EngineKey& key) {
   return out + sum;
 }
 
-}  // namespace xcamacq
+}  // namespace xspectator

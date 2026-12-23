@@ -12,7 +12,7 @@ dist/
 
 # Recordings and simulated video: never in git
 *.bin
-*.xcfr
+*.xsfr
 !/tests/golden/**/*.bin
 !/tests/fixtures/signals/table.bin
 /recordings/

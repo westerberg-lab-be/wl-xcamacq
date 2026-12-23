@@ -20,7 +20,7 @@
 #include <variant>
 #include <vector>
 
-namespace xcamacq::daq {
+namespace xspectator::daq {
 
 static_assert(std::endian::native == std::endian::little, "the card's file is read as it lies: little-endian floats");
 
@@ -166,4 +166,4 @@ std::int64_t sample_ns(std::uint64_t j, double rate_hz) noexcept;
 /// ms to whole ns: floor(ms x 1e6 + 0.5).
 std::int64_t ns_of_ms(double ms) noexcept;
 
-}  // namespace xcamacq::daq
+}  // namespace xspectator::daq

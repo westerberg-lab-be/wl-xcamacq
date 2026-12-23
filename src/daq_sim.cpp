@@ -3,9 +3,9 @@
 #include <cmath>
 #include <utility>
 
-#include "xcamacq/daq.hpp"
+#include "xspectator/daq.hpp"
 
-namespace xcamacq::daq {
+namespace xspectator::daq {
 
 std::int64_t sample_ns(std::uint64_t j, double rate_hz) noexcept {
   return static_cast<std::int64_t>(std::floor(static_cast<double>(j) * 1e9 / rate_hz));
@@ -75,4 +75,4 @@ Next SimDaq::do_next(std::chrono::nanoseconds) noexcept {
   }
 }
 
-}  // namespace xcamacq::daq
+}  // namespace xspectator::daq

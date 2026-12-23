@@ -1,17 +1,17 @@
 #pragma once
 
 // One place that turns a pose back end's name into a `Pose` (preflight F13): `truth:FILE`, `cpu:DIR` or
-// `tensorrt:DIR`. `xcamacq-measure` calls it now, and `xcamacq-track --pose` with the plan's Task 8, so that a GPU
+// `tensorrt:DIR`. `xspectator-measure` calls it now, and `xspectator-track --pose` with the plan's Task 8, so that a GPU
 // back end asked for in a CPU build refuses in one place, by name, for both.
 
 #include <cstdint>
 #include <memory>
 #include <string_view>
 
-#include "xcamacq/engine.hpp"
-#include "xcamacq/pose.hpp"
+#include "xspectator/engine.hpp"
+#include "xspectator/pose.hpp"
 
-namespace xcamacq {
+namespace xspectator {
 
 /// What each back end needs beside its folder or file. Each is read only by the back end it belongs to.
 struct PoseSettings {
@@ -24,7 +24,7 @@ struct PoseSettings {
 };
 
 /// The back end `spec` names, not yet started. Throws PoseError naming "pose" for a spec it does not know, and naming
-/// "XCAMACQ_GPU" for `tensorrt:` in a build without it (`kNoGpu`).
+/// "XSPECTATOR_GPU" for `tensorrt:` in a build without it (`kNoGpu`).
 std::unique_ptr<Pose> make_pose(std::string_view spec, const PoseSettings& settings = {});
 
-}  // namespace xcamacq
+}  // namespace xspectator

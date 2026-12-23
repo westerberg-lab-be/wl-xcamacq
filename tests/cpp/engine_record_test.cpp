@@ -1,9 +1,9 @@
 // The CPU build's half of pose on the GPU (the plan's Task 5): an engine's key, file name and record
-// (include/xcamacq/engine.hpp), the input coming from model.json only (preflight F14), `make_pose` (preflight F13),
-// and the timing and matching `xcamacq-measure` does (include/xcamacq/measure.hpp). The GPU's own tests, label `gpu`,
+// (include/xspectator/engine.hpp), the input coming from model.json only (preflight F14), `make_pose` (preflight F13),
+// and the timing and matching `xspectator-measure` does (include/xspectator/measure.hpp). The GPU's own tests, label `gpu`,
 // are in pose_trt_test.cpp; the refusal through the program is in tests/test_measure_pose.py.
 
-#include "xcamacq/engine.hpp"
+#include "xspectator/engine.hpp"
 
 #include <gtest/gtest.h>
 
@@ -17,15 +17,15 @@
 #include <vector>
 
 #include "allocations.hpp"
-#include "xcamacq/measure.hpp"
-#include "xcamacq/pose_make.hpp"
+#include "xspectator/measure.hpp"
+#include "xspectator/pose_make.hpp"
 
 namespace fs = std::filesystem;
-using namespace xcamacq;
+using namespace xspectator;
 
 namespace {
 
-const fs::path kGolden = fs::path(XCAMACQ_TESTS) / "golden" / "pose-v1";
+const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "pose-v1";
 
 EngineKey a_key() {
   EngineKey k;
@@ -171,8 +171,8 @@ TEST(MakePose, TensorRtInACpuBuildRefusesByName) {
     make_pose("tensorrt:" + kGolden.string());
     ADD_FAILURE() << "a CPU build made a TensorRT back end";
   } catch (const PoseError& e) {
-    EXPECT_EQ(e.field(), "XCAMACQ_GPU");
-    EXPECT_NE(std::string(e.what()).find("XCAMACQ_GPU"), std::string::npos) << e.what();
+    EXPECT_EQ(e.field(), "XSPECTATOR_GPU");
+    EXPECT_NE(std::string(e.what()).find("XSPECTATOR_GPU"), std::string::npos) << e.what();
   }
 }
 
@@ -214,7 +214,7 @@ class Allocating final : public Pose {
 
 }  // namespace
 
-// What xcamacq-measure reports as "allocations after start" is what the thread running pose asked for, per timed set.
+// What xspectator-measure reports as "allocations after start" is what the thread running pose asked for, per timed set.
 TEST(Measure, TimingCountsWhatThePoseThreadAllocates) {
   TruthPose truth((kGolden / "truth.bin").string(), 0.5, 1);
   truth.start();

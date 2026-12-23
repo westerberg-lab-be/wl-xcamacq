@@ -1,4 +1,4 @@
-# Working conventions — wl-xcamacq
+# Working conventions — wl-xspectator
 
 These conventions bind every session (human- or AI-driven) working in this repository. They are
 wl-xeyes' (its `CLAUDE.md`), as they apply to behavior cameras.

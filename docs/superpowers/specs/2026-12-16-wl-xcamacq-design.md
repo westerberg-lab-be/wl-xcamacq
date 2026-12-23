@@ -1,5 +1,8 @@
 # wl-xcamacq, the rig's behavior-sensing system: design
 
+> **The repository was named wl-xcamacq until 2026-12-23.** This dated document is left as written: read `xcamacq` in it
+> as `xspectator`, in every name.
+
 Status: **APPROVED by the PI on 2026-12-19** ("Approve, write the plan"), with his answers to §13 recorded
 there and in `docs/decisions.md`. Written 2026-12-16 from his decisions of 2026-12-13 to 2026-12-16 and a
 survey of behavior cameras, both kept in wl-xcon's working notes, and checked by a builder (six questions:

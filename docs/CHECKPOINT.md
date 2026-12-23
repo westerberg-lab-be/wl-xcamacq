@@ -1,4 +1,4 @@
-# CHECKPOINT — wl-xcamacq
+# CHECKPOINT — wl-xspectator
 
 Rewritten in place at the end of every session; what moved is in `git log`.
 

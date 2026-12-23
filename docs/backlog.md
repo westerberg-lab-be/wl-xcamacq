@@ -1,4 +1,4 @@
-# Backlog — wl-xcamacq
+# Backlog — wl-xspectator
 
 What is open, one line each: `- **XA-NNN** <title> — <date>, <link> — waits on: <what, or nothing>`.
 Closing one removes its line in the commit that does the work.

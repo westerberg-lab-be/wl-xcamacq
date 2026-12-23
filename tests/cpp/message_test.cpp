@@ -214,7 +214,8 @@ TEST(MessageGolden, ATableWhoseCrcIsZeroHasIdOne) {
   EXPECT_EQ(table_id(unpack_table(bytes).value()), 1u);
   EXPECT_EQ(Layout(unpack_table(bytes).value()).table_id(), 1u);
   Bytes zero = bytes;
-  std::fill(zero.begin() + 12, zero.begin() + 16, std::byte{0});
+  // By at(): g++ 16 takes the vector for possibly empty and refuses a std::fill here (-Warray-bounds).
+  for (std::size_t i = 12; i < 16; ++i) zero.at(i) = std::byte{0};
   EXPECT_FALSE(unpack_header(zero));
   EXPECT_FALSE(unpack_table(zero));
 }

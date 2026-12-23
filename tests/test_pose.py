@@ -31,6 +31,25 @@ def test_the_judges_golden_files_are_the_codes_own():
     assert fixture.check(GOLDEN, network_part=False) == []
 
 
+def test_golden_keypoints_differ_only_in_the_last_digits():
+    """Another processor's last float32 digit passes; a moved keypoint, a changed likelihood or name does not."""
+    text = (GOLDEN / "keypoints.json").read_bytes()
+
+    def changed(change):
+        d = json.loads(text)
+        change(d["slots"][1])
+        return json.dumps(d).encode()
+
+    def add(axis, by):
+        return lambda slot: slot["keypoints"][2].__setitem__(axis, slot["keypoints"][2][axis] + by)
+
+    assert fixture.same_keypoints(text, changed(add(2, 6e-8)))
+    assert not fixture.same_keypoints(text, changed(add(2, 1e-5)))
+    assert not fixture.same_keypoints(text, changed(add(0, 1e-5)))
+    assert not fixture.same_keypoints(text, changed(lambda slot: slot.update(role="other")))
+    assert not fixture.same_keypoints(text, changed(lambda slot: slot["keypoints"].pop()))
+
+
 def test_cpp_and_python_make_the_same_keypoints():
     """Python half: from the golden heatmaps, the judge gives keypoints.json, which pose_test.cpp holds C++ to
     (1e-4 px, 1e-6 in likelihood)."""

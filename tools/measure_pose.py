@@ -251,8 +251,9 @@ def markdown(r: dict) -> str:
                      f"{row['precision']} | {row['median_ms']:.3f} | {row['p99_ms']:.3f} | {row['p999_ms']:.3f} | "
                      f"{row['max_ms']:.3f} | {row['allocations_after_start']} | {row['failed']} |")
     lines += ["", "Allocations after start: `operator new` on the thread that ran pose, over the timed sets "
-                  "(C's malloc and CUDA's allocators are not seen). Times are nearest-rank. Untrained networks are "
-                  "for timing only (design §9); `" + "timing_net.json" + "` of each says how it was built.", ""]
+                  "(C's malloc and CUDA's allocators are not seen); TensorRT's own, inside its library, are counted too "
+                  "(the test `RunAllocatesNothingAfterStart` tells them from ours). Times are nearest-rank. "
+                  "Untrained networks are for timing only (design §9); `" + "timing_net.json" + "` of each says how it was built.", ""]
     return "\n".join(lines)
 
 

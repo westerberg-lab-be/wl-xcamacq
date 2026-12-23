@@ -256,6 +256,17 @@ def onnx_weights(data: bytes) -> dict[str, np.ndarray] | None:
         "ops": np.array([n.op_type for n in graph.graph.node])}
 
 
+def same_keypoints(a: bytes, b: bytes) -> bool:
+    """Whether two keypoints.json are the same but for their numbers' last digits: numpy's `exp` in float32 differs by
+    one step between processors (Apple's arm64 and an x86-64 PC, seen 2026-12-23), so each number may differ by 1e-6."""
+    a, b = json.loads(a), json.loads(b)
+    points = [[slot.pop("keypoints") for slot in side["slots"]] for side in (a, b)]
+    if a != b or [len(p) for p in points[0]] != [len(p) for p in points[1]]:
+        return False
+    return all(len(p) == len(q) and np.allclose(p, q, rtol=0, atol=1e-6)
+               for p, q in zip(sum(points[0], []), sum(points[1], [])))
+
+
 def check(folder: Path = FOLDER, network_part: bool = True) -> list[str]:
     """What differs between `folder` and what the code makes now: an empty list if nothing. The network part is
     compared only when asked and PyTorch is here."""
@@ -275,6 +286,9 @@ def check(folder: Path = FOLDER, network_part: bool = True) -> list[str]:
     for name, data in made.items():
         if not (folder / name).exists():
             problems.append(f"{name} is missing")
+        elif name == "keypoints.json":
+            if not same_keypoints((folder / name).read_bytes(), data):
+                problems.append(f"{name} is not the code's")
         elif (folder / name).read_bytes() != data:
             problems.append(f"{name} is not the code's")
     known = set(made) | {"model.onnx", "model_fp16.onnx", "heatmaps.bin", "locrefs.bin"}

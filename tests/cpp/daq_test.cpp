@@ -118,8 +118,8 @@ class SimSource final : public Source {
 class FileSource final : public Source {
  public:
   explicit FileSource(int count) {
-    write_data(folder_.path / "card.xcdq", static_cast<std::uint64_t>(count) * kFrames, kFrames, 0, 0);
-    daq_ = std::make_unique<FileDaq>((folder_.path / "card.xcdq").string());
+    write_data(folder_.path / "card.xsdq", static_cast<std::uint64_t>(count) * kFrames, kFrames, 0, 0);
+    daq_ = std::make_unique<FileDaq>((folder_.path / "card.xsdq").string());
   }
   Daq& daq() override { return *daq_; }
   std::string end() override { return "ended: the end of the file"; }
@@ -301,8 +301,8 @@ TEST(SimDaq, RefusesBlocksThatAreNotWholeFrames) {
 
 TEST(FileDaq, PlacesEachBlockAsTheContractSaysAndCutsTheLastShort) {
   Folder folder;
-  write_data(folder.path / "card.xcdq", 25, 10, 1'000'000'000, 3'000'000);
-  FileDaq d((folder.path / "card.xcdq").string());
+  write_data(folder.path / "card.xsdq", 25, 10, 1'000'000'000, 3'000'000);
+  FileDaq d((folder.path / "card.xsdq").string());
   EXPECT_EQ(d.frames(), 25U);
   EXPECT_EQ(d.block_frames(), 10U);
   d.open();
@@ -328,25 +328,25 @@ TEST(FileDaq, AFileItCannotPlayIsRefusedByName) {
     }
     return std::string("nothing");
   };
-  write_data(folder.path / "good.xcdq", 4, 2, 0, 0);
+  write_data(folder.path / "good.xsdq", 4, 2, 0, 0);
   std::string bytes;
   {
-    std::ifstream in(folder.path / "good.xcdq", std::ios::binary);
+    std::ifstream in(folder.path / "good.xsdq", std::ios::binary);
     bytes.assign(std::istreambuf_iterator<char>(in), {});
   }
-  std::ofstream(folder.path / "magic.xcdq", std::ios::binary) << "Y" + bytes.substr(1);
-  std::ofstream(folder.path / "cut.xcdq", std::ios::binary) << bytes.substr(0, bytes.size() - 3);
-  std::ofstream(folder.path / "version.xcdq", std::ios::binary) << bytes.substr(0, 4) + '\x02' + bytes.substr(5);
-  write_data(folder.path / "lag.xcdq", 4, 2, 0, 0,
+  std::ofstream(folder.path / "magic.xsdq", std::ios::binary) << "Y" + bytes.substr(1);
+  std::ofstream(folder.path / "cut.xsdq", std::ios::binary) << bytes.substr(0, bytes.size() - 3);
+  std::ofstream(folder.path / "version.xsdq", std::ios::binary) << bytes.substr(0, 4) + '\x02' + bytes.substr(5);
+  write_data(folder.path / "lag.xsdq", 4, 2, 0, 0,
              R"({"name":"t","rate_hz":1000.0,"volts":[-10.0,10.0],"channels":["MIC","MIC2","ACC","BARCODE_RAW"],"block_frames":2,"start_ns":0})");
-  write_data(folder.path / "channels.xcdq", 4, 2, 0, 0,
+  write_data(folder.path / "channels.xsdq", 4, 2, 0, 0,
              R"({"name":"t","rate_hz":1000.0,"volts":[-10.0,10.0],"channels":["MIC","MIC","ACC","BARCODE_RAW"],"block_frames":2,"start_ns":0,"lag_ns":0})");
-  EXPECT_EQ(key_of("good.xcdq"), "nothing");
-  EXPECT_EQ(key_of("magic.xcdq"), "magic");
-  EXPECT_EQ(key_of("cut.xcdq"), "samples");
-  EXPECT_EQ(key_of("version.xcdq"), "version");
-  EXPECT_EQ(key_of("lag.xcdq"), "lag_ns");
-  EXPECT_EQ(key_of("channels.xcdq"), "channels");
+  EXPECT_EQ(key_of("good.xsdq"), "nothing");
+  EXPECT_EQ(key_of("magic.xsdq"), "magic");
+  EXPECT_EQ(key_of("cut.xsdq"), "samples");
+  EXPECT_EQ(key_of("version.xsdq"), "version");
+  EXPECT_EQ(key_of("lag.xsdq"), "lag_ns");
+  EXPECT_EQ(key_of("channels.xsdq"), "channels");
 }
 
 // The card's file ----------------------------------------------------------------------------------------------------

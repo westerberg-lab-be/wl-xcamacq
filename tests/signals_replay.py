@@ -174,11 +174,11 @@ def sound_ref(data: simsound.DaqData, settings: signalsref.SoundSettings, inputs
 
 def write_card(folder: Path, run: simrig.SimRun, sounds=(), seed: int = 3, facts: simsound.DaqFacts = SMALL_DAQ,
                block_frames: int = 40, lag_ns: int = 0) -> simsound.DaqData:
-    """Draws the run's channels (`simsound.fill`) and writes them as the card's data file, `card.xcdq`."""
+    """Draws the run's channels (`simsound.fill`) and writes them as the card's data file, `card.xsdq`."""
     folder.mkdir(parents=True, exist_ok=True)
     channels = simsound.fill(run, facts, seed, sounds)
     data = simsound.DaqData(facts, block_frames, 0, lag_ns, simsound.interleave(facts, channels))
-    simsound.write(folder / "card.xcdq", data)
+    simsound.write(folder / "card.xsdq", data)
     return data
 
 
@@ -188,7 +188,7 @@ def both(folder: Path, signal_file: Path, run: simrig.SimRun, inputs: Inputs, da
     every signal, and returns both."""
     table = signalsref.table_of(run, signalsref.signal_names(signal_file))
     signal_set = signalsref.load(signal_file, table)
-    said = cpp(folder, signal_file, table, run.rate_hz, inputs, folder / "card.xcdq" if data is not None else None,
+    said = cpp(folder, signal_file, table, run.rate_hz, inputs, folder / "card.xsdq" if data is not None else None,
                lag_ms)
     judged = python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival)
     assert_same(said, judged)

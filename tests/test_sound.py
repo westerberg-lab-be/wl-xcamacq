@@ -258,8 +258,8 @@ def test_a_wrong_key_in_a_card_file_is_named(tmp_path, line, key):
 def test_the_card_data_file_round_trips_and_places_its_blocks(tmp_path):
     samples = np.arange(4 * 25, dtype=np.float32).reshape(25, 4)
     data = simsound.DaqData(rp.SMALL_DAQ, 10, 1_000, 2_000, samples)
-    simsound.write(tmp_path / "card.xcdq", data)
-    back = simsound.read(tmp_path / "card.xcdq")
+    simsound.write(tmp_path / "card.xsdq", data)
+    back = simsound.read(tmp_path / "card.xsdq")
     assert back.facts == data.facts and (back.block_frames, back.start_ns, back.lag_ns) == (10, 1_000, 2_000)
     assert np.array_equal(back.samples, samples)
     first, frames, arrived = back.blocks()

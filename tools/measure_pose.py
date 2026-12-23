@@ -3,16 +3,19 @@
 
     python3 tools/measure_pose.py --machine LABEL (--camera FILE | --size WxH) [--stand-in cpu] [--model DIR]
                                   [--sets N] [--warmup W] [--out DIR] [--build DIR] [--device D]
+                                  [--backbone B ...]
 
 **The grid** (the plan's Call 17): each backbone `tools/make_timing_net.py --list` gives, at the camera file's size,
 half and a third (the network's input; the frames are always the camera's size), FP16 and FP32, batch 4, 500 sets of
 warm-up then 10,000 timed. Each untrained network is made by `make_timing_net.py`, its engine by `xspectator-engine`, and
 it is timed by `xspectator-measure pose`. `--model DIR` times that one model folder instead of the grid.
+`--backbone B`, which may be given more than once, times only those of the grid, and the record's name ends in them: the
+whole grid takes hours, and a machine may be free for less.
 
 **The record**, `OUT/<label>/<date>-pose.md` with its `.json` beside (OUT is `docs/measurements` by default): the
 machine's label; the GPU's model, driver, CUDA, TensorRT and clocks as `nvidia-smi` reports them; per row the model and
 backbone, the input, the precision, the median, 99%, 99.9% and largest time in ms, and the heap allocations after
-start on the thread that ran pose. The machine is named by its label only, never its host name.
+start on the thread that ran pose; when it started and ended, and the machine's load then. The machine is named by its label only, never its host name.
 
 **`--stand-in cpu`** times ONNX Runtime on this CPU instead, FP32 only: its record says `GPU: none` and "CPU stand-in:
 not a GPU number". Without it, a build without XSPECTATOR_GPU refuses, naming it.
@@ -88,10 +91,16 @@ def nvidia_smi(device: int) -> dict:
     except (OSError, subprocess.CalledProcessError) as e:
         raise Refused(f"nvidia-smi could not be run: {e}") from e
     values = [v.strip() for v in out.strip().splitlines()[0].split(",")]
-    found = re.search(r"CUDA Version:\s*([0-9.]+)", head)
+    found = re.search(r"CUDA (?:UMD )?Version:\s*([0-9.]+)", head)
     gpu = dict(zip(fields, values))
     return {"gpu": gpu["name"], "driver": gpu["driver_version"], "driver_cuda": found[1] if found else "unknown",
             "clocks_mhz": {k: gpu[k] for k in fields[2:6]}, "pstate": gpu["pstate"]}
+
+
+def now_and_load() -> dict:
+    """The clock with its offset from UTC, and the 1, 5 and 15 minute load averages."""
+    return {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "load": [round(v, 2) for v in os.getloadavg()]}
 
 
 def cpu_name() -> str:
@@ -144,6 +153,14 @@ def measure(args) -> tuple[dict, Path]:
     if not LABEL.fullmatch(args.machine):
         raise Refused("--machine must be a label of lowercase letters, digits and '-', at most 40: the machine's "
                       "label, never its host name")
+    if args.backbone:
+        import make_timing_net
+
+        if args.model:
+            raise Refused("--backbone picks from the grid; --model times one folder: give one of them")
+        unknown = [b for b in args.backbone if b not in make_timing_net.BACKBONES]
+        if unknown:
+            raise Refused(f"no backbone {', '.join(unknown)}; the grid has {', '.join(make_timing_net.BACKBONES)}")
     stand_in = args.stand_in == "cpu"
     engine = "cpu" if stand_in else "tensorrt"
     build = Path(args.build)
@@ -156,6 +173,7 @@ def measure(args) -> tuple[dict, Path]:
                       "-DXSPECTATOR_GPU=ON on the NVIDIA machine, or time the CPU stand-in with --stand-in cpu")
     machine = ({"gpu": NONE, "driver": NONE, "driver_cuda": NONE, "clocks_mhz": NONE, "pstate": NONE}
                if stand_in else nvidia_smi(args.device))
+    before = now_and_load()
     rows = []
     with tempfile.TemporaryDirectory(prefix="xspectator-timing-") as scratch:
         if args.model:
@@ -165,7 +183,7 @@ def measure(args) -> tuple[dict, Path]:
             import make_timing_net
 
             plan = []
-            for row in grid(frame, stand_in, list(make_timing_net.BACKBONES)):
+            for row in grid(frame, stand_in, args.backbone or list(make_timing_net.BACKBONES)):
                 folder = Path(scratch) / f"{row['backbone']}-{row['input'][0]}x{row['input'][1]}"
                 if not folder.exists():
                     try:
@@ -197,6 +215,9 @@ def measure(args) -> tuple[dict, Path]:
         "pstate": machine["pstate"],
         "cpu": cpu_name(),
         "commit": git_commit(),
+        "before": before,
+        "after": now_and_load(),
+        "backbones": args.backbone or "all",
         "frame": list(frame),
         "batch": 4,
         "sets": sets,
@@ -214,7 +235,7 @@ def measure(args) -> tuple[dict, Path]:
     }
     folder = Path(args.out) / args.machine
     folder.mkdir(parents=True, exist_ok=True)
-    stem = folder / f"{record['date']}-pose"
+    stem = folder / "-".join([record["date"], "pose", *(b.replace("_", "-") for b in args.backbone or [])])
     stem.with_suffix(".json").write_text(json.dumps(record, indent=2) + "\n")
     stem.with_suffix(".md").write_text(markdown(record))
     return record, stem.with_suffix(".md")
@@ -239,6 +260,8 @@ def markdown(r: dict) -> str:
         f"- Clocks (nvidia-smi, MHz) before: {clocks}; after: {after}; performance state: {r['pstate']}",
         f"- CPU: {r['cpu']}",
         f"- Commit: {r['commit']}",
+        *(f"- {which.capitalize()}: {r[which]['at']}, load average over 1, 5 and 15 minutes "
+          f"{', '.join(str(v) for v in r[which]['load'])}" for which in ("before", "after")),
         f"- Frames: {r['frame'][0]} x {r['frame'][1]}, batch {r['batch']}; {r['warmup']} sets of warm-up, then "
         f"{r['sets']} timed",
         "", r["target"] + ".", "", r["indicative"], "",
@@ -264,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--camera", help="a camera file: the frames' size")
     p.add_argument("--size", help="the frames' size, WxH, instead of a camera file")
     p.add_argument("--model", help="time this model folder instead of the grid")
+    p.add_argument("--backbone", action="append", help="time only this backbone of the grid; may be repeated")
     p.add_argument("--sets", type=int, help=f"timed sets (default {GRID_SETS})")
     p.add_argument("--warmup", type=int, help=f"untimed sets first (default {GRID_WARMUP})")
     p.add_argument("--out", default=str(ROOT / "docs" / "measurements"))

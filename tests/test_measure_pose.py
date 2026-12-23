@@ -115,6 +115,9 @@ def test_the_pose_record_says_what_ran(tmp_path):
         assert line in text, line
     assert (record["machine"], record["gpu"], record["driver"], record["cuda"], record["tensorrt"],
             record["clocks_mhz"]) == ("test-stand-in", "none", "none", "none", "none", "none")
+    for which in ("before", "after"):
+        assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d", record[which]["at"])
+        assert len(record[which]["load"]) == 3 and f"- {which.capitalize()}: {record[which]['at']}, load" in text
     [row] = record["rows"]
     assert (row["model"], row["backbone"], row["input"], row["precision"], row["sets"], row["batch"]) == (
         "fixture@1", "fixture", [96, 64], "fp32", 200, 4)
@@ -152,6 +155,37 @@ def test_the_grid_is_each_backbone_at_three_sizes_and_both_precisions():
     stand_in = measure_pose.grid((1920, 1200), True, backbones)
     assert len(stand_in) == len(backbones) * 3 and {r["precision"] for r in stand_in} == {"fp32"}
     assert (measure_pose.GRID_SETS, measure_pose.GRID_WARMUP) == (10_000, 500)
+
+
+def test_part_of_the_grid_is_asked_by_backbone(tmp_path, monkeypatch):
+    """`--backbone` times that backbone's rows only and names the record after it, so one part never overwrites
+    another; one the grid does not have, or one beside `--model`, is refused and writes nothing."""
+    args = ["--machine", "test-part", "--stand-in", "cpu", "--size", "192x120", "--sets", "1", "--out", str(tmp_path)]
+    for more, said in ((["--backbone", "resnet_5"], "resnet_5"),
+                       (["--backbone", "resnet_50", "--model", str(GOLDEN)], "--model")):
+        done = measure(*args, *more)
+        assert done.returncode == 1 and said in done.stderr, done.stderr
+    assert list(tmp_path.iterdir()) == []
+
+    def folder(backbone, width, height, to):
+        to.mkdir()
+        for name in ("model.json", "model.onnx"):
+            (to / name).write_bytes((GOLDEN / name).read_bytes())
+        (to / "timing_net.json").write_text(json.dumps({"built_by": backbone}))
+
+    monkeypatch.setattr(make_timing_net, "build", folder)
+    assert measure_pose.main([*args, "--build", str(BUILD), "--backbone", "resnet_101"]) == 0
+    [js] = tmp_path.glob("test-part/*.json")
+    assert js.stem.endswith("-pose-resnet-101")
+    assert [r["built_by"] for r in json.loads(js.read_text())["rows"]] == ["resnet_101"] * 3
+
+
+def test_nvidia_smis_cuda_version_is_read_in_both_of_its_forms(monkeypatch):
+    """Driver 615's header says "CUDA UMD Version" where earlier ones said "CUDA Version" (seen 2026-12-23)."""
+    for head in ("| CUDA Version: 13.4     |", "| CUDA UMD Version: 13.4     |"):
+        monkeypatch.setattr(measure_pose.subprocess, "run", lambda cmd, head=head, **_: subprocess.CompletedProcess(
+            cmd, 0, "G, 1.0, 1, 2, 3, 4, P8\n" if len(cmd) > 1 else head))
+        assert measure_pose.nvidia_smi(0)["driver_cuda"] == "13.4"
 
 
 def test_each_backbone_is_listed_with_where_it_is_named():

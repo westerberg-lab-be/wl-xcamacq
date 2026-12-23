@@ -1,5 +1,8 @@
 # wl-xcamacq without hardware: implementation plan
 
+> **The repository was named wl-xcamacq until 2026-12-23.** This dated document is left as written: read `xcamacq` in it
+> as `xspectator`, in every name.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 > The PI's process rule governs (2026-11-07): "a plan is a design and a list of tests, built once"; **a fresh builder per

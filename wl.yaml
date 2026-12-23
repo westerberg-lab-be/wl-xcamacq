@@ -1,18 +1,20 @@
-# wl-xcamacq, created 2026-12-19 on the PI's approval of its design that day.
-# Named wl-camacq on 2026-11-20 for camera frame capture; narrowed to the
+# wl-xspectator, created 2026-12-19 on the PI's approval of its design that day,
+# as wl-xcamacq; named wl-xspectator since 2026-12-23.
+# First named wl-camacq, on 2026-11-20 for camera frame capture; narrowed to the
 # behavior cameras on 2026-12-12 when the eye cameras became wl-xeyes'.
 schema: 1
-slug: wl-xcamacq
+slug: wl-xspectator
 class: application
 lifecycle: scaffolded
 visibility: public
-remote: https://github.com/westerberg-lab-be/wl-xcamacq.git
+remote: https://github.com/westerberg-lab-be/wl-xspectator.git
 
 summary: >-
   The lab's behavior-sensing system. On the rig's camera PC it runs the
   behavior cameras, tracks face, hands and mouth live with trained pose models
   on the GPU, turns them into named signals for wl-xcon, and records the video
-  and measurements for wl-xpreproc. Shares wl-xeyes' lower layer as a library.
+  and measurements for wl-xpreproc. It is to share wl-xeyes' lower layer as a
+  library: planned, not built yet.
 
 status:
   phase: >-

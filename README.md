@@ -1,4 +1,6 @@
-# wl-xcamacq
+# wl-xspectator
+
+Named `wl-xcamacq` until 2026-12-23.
 
 The lab's behavior-sensing system for its experiment rigs. On the rig's camera PC it runs the behavior
 cameras, tracks body parts (face, hands, mouth) live with trained pose models on the GPU, turns them into

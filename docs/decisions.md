@@ -44,6 +44,10 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | Live head signals: facing an area, holding still, in the right place, turning quickly | All four |
 | 2026-12-24 | The microphones hang by the side face cameras or by the screen; the design takes the side cameras | "Either by the side cameras or by the screen" |
 | 2026-12-24 | The head tracking design is approved, my calls in it included | "Approve" |
+| 2026-12-24 | The behavior page is right as clicked through; the console's session builds its page to match | "Yes, like this" |
+| 2026-12-24 | The behavior cameras' live and past pictures are shown only after a sign-in, inside the lab too (closes XA-012) | "Only after a sign-in" |
+| 2026-12-24 | Build head tracking by its plan, Tasks 1 to 9, in simulation; OpenCV for the calibration tool only | "Yes, build steps 1 to 9" |
+| 2026-12-24 | The animals' pictures: only people the PI names, by a permission at wl.works; access ends within an hour of losing it; opened only from the rig's own console page (closes XA-014) | "Only people you name"; "Within an hour"; "Only the rig's own console page" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

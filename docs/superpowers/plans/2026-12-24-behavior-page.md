@@ -243,7 +243,15 @@ wl-xgaze's `docs/mockups/`, declared under `tools:` in `wl.yaml` with `forked_fr
 ### Task 6: Into the camera program (waits)
 
 **Waits on** the build plan's Tasks 1 (`xcore`), 8 (the program) and 12 (`Preview`), and on:
-- **the PI: who may see the pictures** (XA-012). Anyone on the lab network can read the console without a sign-in today;
+- ~~the PI: who may see the pictures~~ **Decided 2026-12-24: only after a sign-in, inside the lab too.** wl-xcon's page asks for it. Agreed with
+  wl-xcon that day: one way in, the rig's own https page signed in through wl.works; the page at the rig computer shows
+  signals and no pictures. So **no pictures at the rig until XC-151 is done**, with no exception. This program checks a
+  signed, short-lived token itself, against wl.works' public keys: RS256 only, with a key id;
+  this service's address as its only audience; life at most 60 minutes (the PI), and a live
+  stream is checked again when its token ends. The console's own token can command the rig, so
+  it is never sent here. wl.works would have to issue this one (wl-xcon asks it, with XC-151). Until it answers, only the
+  checking side may be built, against a made-up key. Signals, states and keypoints stay open on the lab network; no crop or
+  outline of the animal goes with them. The question was: Anyone on the lab network can read the console without a sign-in today;
   live and past pictures of an animal are more than numbers. With a sign-in, the page sends the console's own token and
   this program checks it offline, as wl-xcon's `wl_xcon/signin.py` does; the page at the rig computer has no token and
   needs its own rule.

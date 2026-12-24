@@ -243,7 +243,10 @@ wl-xgaze's `docs/mockups/`, declared under `tools:` in `wl.yaml` with `forked_fr
 ### Task 6: Into the camera program (waits)
 
 **Waits on** the build plan's Tasks 1 (`xcore`), 8 (the program) and 12 (`Preview`), and on:
-- ~~the PI: who may see the pictures~~ **Decided 2026-12-24: only after a sign-in, inside the lab too.** wl-xcon's page asks for it. The question was: Anyone on the lab network can read the console without a sign-in today;
+- ~~the PI: who may see the pictures~~ **Decided 2026-12-24: only after a sign-in, inside the lab too.** wl-xcon's page asks for it. Agreed with
+  wl-xcon that day: one way in, the rig's own https page signed in through wl.works; the page at the rig computer shows
+  signals and no pictures. So **no pictures at the rig until XC-151 is done**, with no exception. This program checks a
+  signed, short-lived token itself, against wl.works' public key; its form is still to be agreed. The question was: Anyone on the lab network can read the console without a sign-in today;
   live and past pictures of an animal are more than numbers. With a sign-in, the page sends the console's own token and
   this program checks it offline, as wl-xcon's `wl_xcon/signin.py` does; the page at the rig computer has no token and
   needs its own rule.

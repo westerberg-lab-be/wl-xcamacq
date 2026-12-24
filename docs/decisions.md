@@ -36,6 +36,13 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | The behavior page's design is approved, with the choices marked [call] in it | "Approve" |
 | 2026-12-24 | The behavior page's plan is approved for its Tasks 1 to 5, which need no hardware | "Yes, build steps 1 to 5" |
 | 2026-12-24 | Restless is judged on the middle value (median) of the last minute, not on every second of it | "Yes, the minute's middle value" |
+| 2026-12-24 | Head tracking for an animal in the chair without a head post, for facing, live tasks, movement data and training toward head fixing; a few degrees; nothing worn; free in the chair | Four answers |
+| 2026-12-24 | **A fifth behavior camera**, in front above the monitor, running in every session at 100 a second with smaller pictures; 25 mm lens | "Add a fifth camera"; "In front"; "Always"; "25 mm, twice as much" |
+| 2026-12-24 | The side face cameras 60° to each side at eye height, 12 mm lens, square picture. With the stereoscope in, its mirrors hide the face from all three face cameras, and there are no face signals | "About 60 degrees"; "Eye height"; "12 mm, square picture"; "No face signals" |
+| 2026-12-24 | WELFARE, as a design: the eye lamp stays off in head-free sessions; the guard against a wrong declaration is a second confirmation on screen; no automatic check of how close the head is to the lamps. The PI still approves the measured light, as built, before any head-free animal | "Off when head-free"; "A second confirmation on screen"; "No check. Unlikely." |
+| 2026-12-24 | The head's shape comes from an MRI or CT scan, and until there is one from video, marked provisional. Angles are against the skull only: no task finds a "facing" offset (replaces "Both" of the same day). Every angle carries its error. A lost face is "turned away", with the side | "From an MRI or CT scan"; "Video shape until the scan"; "Skip it, use the skull only"; "'Turned away', with the side" |
+| 2026-12-24 | Live head signals: facing an area, holding still, in the right place, turning quickly | All four |
+| 2026-12-24 | The microphones hang by the side face cameras or by the screen; the design takes the side cameras | "Either by the side cameras or by the screen" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

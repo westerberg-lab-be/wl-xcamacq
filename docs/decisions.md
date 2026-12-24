@@ -33,6 +33,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | A click on the timeline shows the pictures of that moment, for the last minutes only | "Yes, the last minutes" |
 | 2026-12-24 | Drowsy is judged from the face cameras, helped by the eye tracker. The states are split: this program judges what its cameras see, wl-xcon adds rewards and the eye tracker and shows one combined state | "Face cameras, eye tracker helps"; "Split between them" |
 | 2026-12-24 | Restless: outside the animal's own normal range for 1 minute (a starting value), by movement or by shaking, either is enough | "Outside its normal range"; "1 minute"; "Either is enough" |
+| 2026-12-24 | The behavior page's design is approved, with the choices marked [call] in it | "Approve" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

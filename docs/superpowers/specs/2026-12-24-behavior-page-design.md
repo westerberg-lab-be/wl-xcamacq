@@ -1,6 +1,6 @@
 # The behavior page: design
 
-**Status:** draft for the PI's approval, 2026-12-24. Nothing is built from it before that.
+**Status:** approved by the PI, 2026-12-24.
 **Changes** the design of 2026-12-16 in §4.5 (state warnings) and §6 (what the console shows: "always" and "session"),
 and the plan's Tasks 12 and 13. The setup page is not in it.
 

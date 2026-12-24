@@ -48,3 +48,20 @@ beyond answering a second asker.
 - **"Not measured" is neither:** a reward followed by "licking" not measured (a camera lost, the mic out) says so, with
   the reason, and is not counted as not drinking.
 - **Ordinary code, not on the welfare list** (the PI, 2026-12-19: it only warns).
+
+## 3. The behavior page (approved by the PI on 2026-12-24)
+
+**The design:** [the behavior page](../superpowers/specs/2026-12-24-behavior-page-design.md). wl-xcon draws the page; this
+program gives it what it shows. wl-xcon's session agreed on 2026-12-24 that it can be drawn. What we ask:
+- **The page itself** (its §2), in the look of the eye tracker's approved pages, and the states in the side column of
+  every tab.
+- **The reward lines:** the times each reward was commanded, in lab time, as a list for the page.
+- **"Not drinking"** (part 2 above) as one of the states, with "not measured" when `licking` is not.
+- **Drowsy, with the eye tracker:** the lids of its live message beside our judgment. Either is enough, and the page says
+  which.
+- **The one combined state** and its record, kept with no page open; the whole session's strip is drawn from it.
+- **It never acts,** and "not measured" never looks like calm or off.
+
+**What comes from here:** the page message (rows, `licking` with its confidence, our three states) and the pictures, live
+and past, straight from the camera computer. Their contract comes with this repository's plan. **To agree in that plan:**
+the network and address by which the page reaches the camera computer, and who may open it.

@@ -63,8 +63,8 @@ On an NVIDIA machine, `-DXSPECTATOR_GPU=ON` (CUDA's toolkit and TensorRT's devel
 TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
 
 ## What is next
-- **The behavior page's design waits for the PI** (XA-011): `docs/superpowers/specs/2026-12-24-behavior-page-design.md`. Approved,
-  it goes to a plan and to `docs/asks/wl-xcon.md`; wl-xcon builds nothing before that.
+- **The behavior page's design is approved** (XA-011): `docs/superpowers/specs/2026-12-24-behavior-page-design.md`. Next
+  is its plan, which changes the build plan's Tasks 12 and 13.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze'
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. The plan's order from here: Task 1 (`xcore`) waits for

@@ -1,7 +1,7 @@
 # Working conventions — wl-xspectator
 
 These conventions bind every session (human- or AI-driven) working in this repository. They are
-wl-xeyes' (its `CLAUDE.md`), as they apply to behavior cameras.
+wl-xgaze' (its `CLAUDE.md`), as they apply to behavior cameras.
 
 ## When you change what this package needs, or where it runs
 
@@ -88,22 +88,22 @@ holds the design and the reasoning.
    plan's header, then your task).
 4. `docs/decisions.md` — what the PI decided.
 
-## The shared layer is wl-xeyes'
-- The lower layer (cameras, timing, recording, the console's link) is wl-xeyes', used as a library and
+## The shared layer is wl-xgaze'
+- The lower layer (cameras, timing, recording, the console's link) is wl-xgaze', used as a library and
   changed only there, through its own review. Formats it defines stay byte-identical here.
-- **wl-xeyes keeps a clean room** (its `CLEANROOM.md`). Whoever changes the shared layer keeps it too:
+- **wl-xgaze keeps a clean room** (its `CLEANROOM.md`). Whoever changes the shared layer keeps it too:
   never open, fetch, search or quote OpenIris or OpenIrisDPI material.
 
 ## No camera is ordered
 - Agents never order. The PI's choice is **tentative** (2026-12-23): Basler a2A2464-115g5mBAS, four a rig, on the
   network. The code that calls the maker's library stays in a private lab repository, never here (the PI, 2026-12-23).
 - **No number that belongs to a camera appears in the code or its defaults.** It comes from the
-  camera's file. Every camera sits behind wl-xeyes' one `camera` interface.
+  camera's file. Every camera sits behind wl-xgaze' one `camera` interface.
 
 ## Welfare
-- **The behavior lamps are wl-xeyes' welfare item 2** (the PI, 2026-12-19): the eye box switches them
+- **The behavior lamps are wl-xgaze' welfare item 2** (the PI, 2026-12-19): the eye box switches them
   with the session, each with its share of one infrared budget. Code that touches them lives in
-  wl-xeyes and goes to the PI as built before any animal. Nothing here may switch or raise a lamp.
+  wl-xgaze and goes to the PI as built before any animal. Nothing here may switch or raise a lamp.
 - "Not drinking" only warns and is not welfare-listed (the PI, 2026-12-19).
 
 ## Rules

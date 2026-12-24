@@ -113,7 +113,20 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
 - **coverage** (`>=7.10`) — tells the mutation tool (`tools/mutate.py`, wl-xeyes') which tests reach each function;
   7.10 is the first whose `patch` setting measures the Python programs a test starts. License: Apache-2.0, the
   `License` field of the 7.18.0 wheel, read 2026-12-19.
+- **Playwright** (`>=1.66`; 1.66.1 here) — opens the behavior page's mock-up in a browser (`tests/test_mockups.py`).
+  Tests only. License: Apache-2.0, the `License-Expression` and `LICENSE` of the 1.66.1 wheel, read 2026-12-24. The
+  wheel carries Node.js (MIT, its `driver/LICENSE`, which also lists what Node.js bundles) and Playwright's own
+  JavaScript (Apache-2.0, with the notices of what is bundled beside each file: read for copyleft licenses that day,
+  none found). It installs **greenlet** (3.5.6: `MIT AND PSF-2.0`, its wheel's `License-Expression`, read 2026-12-24).
+  The browser is an installed Chrome, or else the Chromium that `python -m playwright install chromium` downloads; it
+  is run, never given away with anything of ours. Its license: UNVERIFIED.
 - **wl-manifest** (a pinned commit) — checks `wl.yaml` in CI. A lab package.
+
+## Fonts of the behavior page's mock-up (`docs/mockups/fonts/`, copied from wl-xgaze)
+
+- **IBM Plex** (Sans, Sans Condensed, Mono) and **Newsreader** — the lab console's type, as files, so that the page asks
+  nothing of the internet. License: the SIL Open Font License 1.1 for both, the texts beside the files
+  (`OFL-IBM-Plex.txt`, `OFL-Newsreader.txt`), read 2026-12-24. It stays with the fonts and does not reach the page.
 
 ## Expected by the plan, not used yet
 

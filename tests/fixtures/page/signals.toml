@@ -1,0 +1,113 @@
+# TEST DATA, NOT A LIST: the twelve signals of the mock-up's made-up session (tools/make_page_session.py), for the rig
+# beside it. Every place, threshold and band is made up. The rules: docs/contracts/signals.md.
+
+[sound]
+window_ms = 10.0
+shaking_high_pass_hz = 5.0
+sentinel_tolerance_v = 0.05
+sentinel_hold_ms = 20.0
+band1_low_hz = 500.0
+band1_high_hz = 1200.0
+band2_low_hz = 60.0
+band2_high_hz = 400.0
+
+[signal.tongue_out]
+kind = "seen"
+camera = "face_left"
+keypoint = "tongue"
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.mouth_open]
+kind = "apart"
+camera = "face_left"
+keypoints = ["mouth_top", "mouth_low"]
+reference = ["eye_l", "eye_r"]
+ratio = 0.3
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.hand_up_left]
+kind = "inside"
+camera = "body_left"
+keypoint = "hand_l"
+polygon = [[0.0, 0.0], [600.0, 0.0], [600.0, 480.0], [0.0, 480.0]]
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.hand_up_right]
+kind = "inside"
+camera = "body_right"
+keypoint = "hand_r"
+polygon = [[600.0, 0.0], [1200.0, 0.0], [1200.0, 480.0], [600.0, 480.0]]
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.hand_at_lever]
+kind = "inside"
+camera = "body_right"
+keypoint = "hand_r"
+polygon = [[680.0, 1290.0], [930.0, 1290.0], [930.0, 1420.0], [680.0, 1420.0]]
+floor = 0.5
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.moving]
+kind = "moving"
+camera = "body_left"
+keypoints = ["shoulder_l", "shoulder_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 200.0
+speed = 0.6
+floor = 0.5
+on_after_ms = 50.0
+off_after_ms = 300.0
+
+[signal.in_chair]
+kind = "present"
+camera = "body_left"
+keypoints = ["hand_l", "hand_r", "wrist_l", "wrist_r", "elbow_l", "elbow_r", "shoulder_l", "shoulder_r", "hip_l",
+             "hip_r", "foot_l", "foot_r"]
+share = 0.5
+floor = 0.5
+on_after_ms = 100.0
+off_after_ms = 500.0
+
+[signal.licking_heard]
+kind = "sound"
+feature = "band1_left"
+above = -40.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.chewing_heard]
+kind = "sound"
+feature = "band2_left"
+above = -45.0
+on_after_ms = 0.0
+off_after_ms = 100.0
+
+[signal.voice]
+kind = "sound"
+feature = "loudness"
+above = -30.0
+on_after_ms = 0.0
+off_after_ms = 100.0
+
+[signal.loud_noise]
+kind = "sound"
+feature = "loudness"
+above = -10.0
+on_after_ms = 0.0
+off_after_ms = 100.0
+
+[signal.shaking]
+kind = "sound"
+feature = "shaking"
+above = -20.0
+on_after_ms = 50.0
+off_after_ms = 200.0

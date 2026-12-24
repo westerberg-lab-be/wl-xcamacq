@@ -1,0 +1,846 @@
+"""The behavior page's mock-up (docs/mockups/behavior.html) in a real browser, over the page program itself, at the two
+widths it must hold. The design: docs/superpowers/specs/2026-12-24-behavior-page-design.md.
+
+Where there is no browser these are skipped, and with `WLXS_REQUIRE_BROWSER=1` (CI) that fails. The first one found is
+used: an installed Chrome, or the one Playwright was told to fetch (`python -m playwright install chromium`).
+
+One browser, one server and one store serve every test; each test is a new run of its own, so the store starts over.
+`FAULTS` and `test_the_browser_test_can_fail` are wl-xgaze's (its tests/test_mockups.py), as `wl.yaml` says.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+import make_page_session as mock
+from wl_xspectator import pagemsg as m
+from wl_xspectator.page import load_settings
+from wl_xspectator.page.source import FolderSource
+from wl_xspectator.page.store import Picture, Store
+
+ROOT = Path(__file__).resolve().parent.parent
+FOLDER = ROOT / "docs" / "mockups"
+OURS = ("behavior.html", "behavior.css", "behavior.js")
+WIDTHS = ((1280, 860), (1920, 1080))
+RUNS = itertools.count(1000)
+
+CALM, DROWSY, RESTLESS, DRY, AWAY = "#133427", "#452d81", "#e6a646", "#67b2ea", "#6f809a"
+PAPER, AMBER, AMBER_SOFT, TEAL, GROUND, NAVY = "#faf8f3", "#e6a646", "#382a12", "#12a5a1", "#0b111d", "#030711"
+
+#: What overlaps, is cut, sticks out of its box or stands too close, each in words. Text is taken line by line, as drawn.
+FAULTS = r"""() => {
+  const faults = [], lines = [], shown = (r) => r.width > 0.5 && r.height > 0.5;
+  const away = (n) => n.closest("[hidden], dialog:not([open])") || getComputedStyle(n).visibility === "hidden";
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const text = node.textContent.trim(), box = node.parentElement;
+    if (!text || box.closest("option, script, style") || away(box)) continue;
+    if (box.closest("svg") && box.closest(".logo")) continue;  // the lab's mark: its parts touch by design
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = box.closest("svg") ? [box.getBoundingClientRect()] : [...range.getClientRects()].filter(shown);
+    if (!rects.length) faults.push(`not shown: "${text}"`);
+    for (const r of rects) lines.push({text: text.slice(0, 50), box, r});
+  }
+  for (const input of document.querySelectorAll("input.field, select.field")) {
+    if (input.tagName === "INPUT" && input.scrollWidth > input.clientWidth) faults.push(`cut: "${input.value}" in its field`);
+    lines.push({text: input.value, box: input, r: input.getBoundingClientRect()});
+  }
+  for (const drawn of document.querySelectorAll("svg.eye, canvas, .cam")) {
+    lines.push({text: drawn.getAttribute("aria-label") || drawn.className, box: drawn, r: drawn.getBoundingClientRect()});
+  }
+  const inside = (r, b) => r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 1.5 && r.bottom <= b.bottom + 1.5;
+  for (const {text, box, r} of lines) {
+    if (away(box)) continue;
+    if (r.right > document.documentElement.clientWidth || r.left < 0) faults.push(`outside the page: "${text}"`);
+    for (let up = box; up && up !== document.body; up = up.parentElement) {
+      const style = getComputedStyle(up), b = up.getBoundingClientRect();
+      const framed = style.borderTopWidth !== "0px" || style.overflow !== "visible" || style.backgroundColor !== "rgba(0, 0, 0, 0)" || up.tagName === "svg";
+      if (framed && up !== box && !inside(r, b)) faults.push(`sticks out of its ${up.tagName.toLowerCase()}.${up.getAttribute("class")}: "${text}"`);
+      if (framed && up === box && !box.matches("input, select, svg") && !inside(r, b)) faults.push(`sticks out of its box: "${text}"`);
+    }
+  }
+  for (let a = 0; a < lines.length; ++a) {
+    for (let b = a + 1; b < lines.length; ++b) {
+      const p = lines[a], q = lines[b];
+      if (away(p.box) || away(q.box)) continue;
+      if (p.box.contains(q.box) || q.box.contains(p.box)) {
+        if (p.box !== q.box && (p.box.matches("svg, input, select, .cam") || q.box.matches("svg, input, select, .cam"))) continue;  // named on purpose, inside the picture
+      }
+      const wide = Math.min(p.r.right, q.r.right) - Math.max(p.r.left, q.r.left), high = Math.min(p.r.bottom, q.r.bottom) - Math.max(p.r.top, q.r.top);
+      if (wide > 1 && high > 3) faults.push(`over each other: "${p.text}" and "${q.text}"`);
+      const flow = (n) => getComputedStyle(n).display === "inline" ? flow(n.parentElement) : n;  // one sentence with a bold word in it
+      if (high > 3 && wide <= 1 && wide > -4 && flow(p.box) !== flow(q.box)) faults.push(`too close: "${p.text}" and "${q.text}"`);
+    }
+  }
+  return faults;
+}"""
+
+MAGENTA = r"""() => [...document.querySelectorAll("body, body *")].filter((n) => {
+  const style = getComputedStyle(n);
+  return [style.color, style.backgroundColor, style.borderTopColor, style.fill, style.stroke].includes("rgb(201, 24, 123)");
+}).length"""
+
+#: The colors of a chart at lab times (µs), y CSS px down from its top: read as drawn.
+COLORS = r"""([id, y, times]) => {
+  const canvas = document.getElementById(id), dense = canvas.width / canvas.clientWidth, c = canvas.getContext("2d");
+  const now = Date.now() * 1000;
+  return times.map((t) => {
+    const x = canvas.clientWidth * (1 - (now - t) / 60e6);
+    const [r, g, b, a] = c.getImageData(Math.round(x * dense), Math.round(y * dense), 1, 1).data;
+    return a < 128 ? "#030711" : "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  });
+}"""
+
+
+@pytest.fixture(scope="module")
+def browser():
+    try:
+        from playwright import sync_api as sync
+    except ImportError as no:
+        if os.environ.get("WLXS_REQUIRE_BROWSER"):
+            pytest.fail(f"no Playwright: {no}")
+        pytest.skip("no Playwright: pip install -e '.[dev]'")
+    with sync.sync_playwright() as playwright:
+        tries = []
+        for how in ({"channel": "chrome"}, {}):
+            try:
+                found = playwright.chromium.launch(**how)
+                break
+            except sync.Error as no:
+                tries.append(str(no).splitlines()[0])
+        else:
+            if os.environ.get("WLXS_REQUIRE_BROWSER"):
+                pytest.fail(f"no browser: {tries}")
+            pytest.skip("no browser: python -m playwright install chromium")
+        yield found
+        found.close()
+
+
+@pytest.fixture(scope="module")
+def session():
+    return mock.make()
+
+
+def off(why=0):
+    return m.PageState(2 if why else 0, why, 0, ())
+
+
+def on(since_us=0, *sources):
+    return m.PageState(1, 0, since_us, tuple(m.PageSource(*s) for s in sources))
+
+
+FACTORS = (("body_left", "sessions", 2.4), ("body_left", "today", 1.9))
+
+
+class Stage:
+    """The server, fed by a test: `begin` gives the page program the last minute and goes on, a step each 50 ms."""
+
+    def __init__(self, session):
+        self.session = session
+        self.settings = load_settings(mock.FIXTURES / "page.toml")
+        self.server = mock.MockServer(replace(self.settings, port=0), Store(self.settings))
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}/"
+        self.names = [s.name for s in session.table.signals]
+        self.feeder = None
+
+    def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3),
+              kept=None, table=None, **console):
+        """Times `t` are seconds from now, the past below 0.
+
+        `states(t)` gives a step's three states; `signals(t)` {name: (state, why, value)}; `missing(t)` leaves a step out;
+        `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at."""
+        self.end()
+        # Not on the second, and a step's number says nothing about lab time.
+        self.zero = time.time_ns() // 1000
+        run = next(RUNS)
+        self.table = replace(table or self.session.table, run=run)
+        number = m.table_id(self.table)
+        calm = (off(), off(), off(5))
+        store = self.server.store
+
+        def step(k: int) -> None:
+            t = k / 20
+            if missing(t) or (until is not None and t >= until):
+                return
+            said = signals(t) if signals else {}
+            rows = []
+            for entry in self.table.signals:
+                level = entry.line == "level"
+                state, why, value = said.get(entry.name, (0, 0, -60.0 if level else 0.9))
+                rows.append(m.PageSignal(state, why, value, -40.0 if level else 0.5))
+            at = self.zero + k * 50_000 if lab else 0
+            store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows),
+                                                     tuple(states(t)) if states else calm)))
+
+        store.add_message(m.pack_table(self.table))
+        for k in range(round(first * 20), 0):
+            step(k)
+        if kept:
+            for k in range(round(kept[0] * 10), round(kept[1] * 10)):
+                for slot in slots:
+                    store.add_picture(self.picture(slot, 1000 + k, self.zero + k * 100_000))
+        say = {"session_start_us": self.zero - 90 * 60 * 10**6, "before": [],
+               "before_to_us": self.zero + round(first * 1e6),
+               "not_drinking": {"judged_from_us": self.zero - 80 * 60 * 10**6, "spans": []},
+               "eyes": {"judging": False, "drowsy": []}, "usual": "both", "own_model": True,
+               "recording": {"pictures_lost_percent": 0.0, "points_age_ms": 11, "cameras": 4, "hours_left": 61,
+                             "files_waiting": 3, "not_measured_percent": {n: 0.0 for n in self.names}}, **console}
+        self.server.console = lambda: say
+        self.server.rewards = lambda: {"rewards": [{"lab_us": self.at(t)} for t in (-50, -35, -22)]}
+        stop = self.stop = threading.Event()
+
+        def feed() -> None:
+            for k in itertools.count():
+                if stop.wait(max(0.0, (self.zero + (k + 1) * 50_000 - time.time_ns() / 1000) / 1e6)):
+                    return
+                step(k)
+                if k % 4 == 0:
+                    for slot in slots:
+                        store.add_picture(self.picture(slot, 100_000 + k, self.zero + k * 50_000 if lab else 0))
+
+        self.feeder = threading.Thread(target=feed, daemon=True)
+        self.feeder.start()
+        return self
+
+    def at(self, t: float) -> int:
+        return self.zero + round(t * 1e6)
+
+    def picture(self, slot: int, number: int, lab_us: int) -> Picture:
+        if slot not in self.pictures:
+            self.pictures[slot] = self.session.picture(slot, 40, 0)
+        if len(self.table.cameras[slot].keypoints) != len(self.pictures[slot].keypoints):
+            raise AssertionError("another table's points")
+        return replace(self.pictures[slot], set=number, lab_us=lab_us)
+
+    pictures: dict = {}
+
+    def end(self) -> None:
+        if self.feeder:
+            self.stop.set()
+            self.feeder.join(5)
+            self.feeder = None
+
+
+@pytest.fixture(scope="module")
+def shared(session):
+    stage = Stage(session)
+    yield stage
+    stage.end()
+    stage.server.stop()
+
+
+@pytest.fixture
+def stage(shared):
+    shared.server.settings = shared.settings
+    yield shared
+    shared.end()
+
+
+@pytest.fixture
+def show(browser, stage):
+    """Opens the page on what the stage plays. Anything the page complains of, or asks of elsewhere, fails the test."""
+    opened, wrong, asked = [], [], []
+
+    def open_page(size=WIDTHS[0], wait=True):
+        page = browser.new_page(viewport={"width": size[0], "height": size[1]})
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda e: wrong.append(str(e)))
+        page.on("console", lambda line: wrong.append(line.text) if "Content Security" in line.text else None)
+        page.on("request", lambda request: asked.append(request.url))
+        page.goto(stage.url)
+        opened.append(page)
+        if wait:
+            until(page, "document.querySelectorAll('#labels .lab').length > 0")
+            until(page, "document.fonts.status === 'loaded'")
+            # Asked for once the stream is open and again for the table: the second answer is this table's.
+            until(page, "performance.getEntriesByType('resource').filter((r) => r.name.endsWith('/steps')).length >= 2")
+            page.wait_for_timeout(120)
+        return page
+
+    yield open_page
+    for page in opened:
+        page.close()
+    assert not wrong
+    assert all(url.startswith((stage.url, "blob:" + stage.url)) for url in asked), "nothing from another place"
+
+
+def named(color: str) -> str:
+    """The page's color this is, give or take what drawing on a graphics card rounds; a blend at an edge stays itself."""
+    def parts(c):
+        return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+
+    for known in (CALM, DROWSY, RESTLESS, DRY, AWAY, PAPER, AMBER_SOFT, TEAL, GROUND, NAVY):
+        if max(abs(a - b) for a, b in zip(parts(color), parts(known))) <= 2:
+            return known
+    return color
+
+
+def colors(page, chart: str, y: float, *times: int) -> list[str]:
+    return [named(c) for c in page.evaluate(COLORS, [chart, y, list(times)])]
+
+
+def comes(page, get, want, seconds: float = 8.0) -> None:
+    """`get()` is `want` before long: what the page shows follows what it is told by up to a second."""
+    deadline = time.monotonic() + seconds
+    while (got := get()) != want and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    assert got == want
+
+
+def bar(page, stage, name: str) -> float:
+    """How far down the rows' chart the bar of signal `name` is, px."""
+    return page.evaluate("""(i) => { const top = document.getElementById("rows").getBoundingClientRect().top;
+        const row = document.querySelectorAll("#labels .lab")[i].getBoundingClientRect(); return row.top - top + 15.5; }""",
+                         stage.names.index(name))
+
+
+def until(page, what: str, arg=None, seconds: float = 8.0) -> None:
+    """Waits for a condition in the page. Playwright's own wait evaluates a string there, which the page's policy
+    (rightly) refuses."""
+    deadline = time.monotonic() + seconds
+    while not page.evaluate(what, arg):
+        assert time.monotonic() < deadline, f"not within {seconds} s: {what}; the page says {text(page, '#words')!r}"
+        page.wait_for_timeout(30)
+
+
+def chips(page) -> list[str]:
+    return page.locator("#chips .chip").all_inner_texts()
+
+
+def wait_chips(page, *names: str) -> None:
+    until(page, "(want) => [...document.querySelectorAll('#chips .chip')].map((c) => c.textContent).join() === want",
+          ",".join(names))
+    assert page.locator("#side-chips .chip").all_text_contents() == list(names)
+
+
+def text(page, selector: str) -> str:
+    return page.locator(selector).text_content()
+
+
+# ---- The look ---------------------------------------------------------------------------------------------------------
+
+
+def two_states(stage):
+    return stage.begin(states=lambda t: (off(), on(stage_since(stage, -20), *FACTORS) if t >= -20 else off(),
+                                         on(stage_since(stage, -8)) if t >= -8 else off()), kept=(-20, 0))
+
+
+def stage_since(stage, t):
+    return stage.at(t)
+
+
+def four_states(stage):
+    return stage.begin(states=lambda t: (on(stage.at(-30)), on(stage.at(-30), *FACTORS, ("shaking", "today", 3.2)),
+                                         on(stage.at(-30))) if t >= -30 else (off(), off(), off()),
+                       not_drinking={"judged_from_us": 1, "spans": [{"from_us": time.time_ns() // 1000 - 20 * 10**6,
+                                                                     "to_us": 2**52}]})
+
+
+def lost_camera(stage):
+    body = ("hand_up_left", "moving", "in_chair")
+    dead = {n: (2, 1, None) for n in body} | {n: (2, 4, None) for n in ("voice", "loud_noise")}
+    return stage.begin(signals=lambda t: dead if t > -25 else {"hand_at_lever": (2, 7, 0.2)} if -40 < t < -35 else {},
+                       states=lambda t: (off(), off(1) if t > -25 else off(), off(5)), slots=(0, 1, 3))
+
+
+def three_s_gap(stage):
+    return stage.begin(missing=lambda t: -30 <= t < -27 or -12 <= t < -11, kept=(-20, 0))
+
+
+def silence(stage):
+    return stage.begin(until=-10.0, slots=())
+
+
+def lab_unknown(stage):
+    return stage.begin(lab=False)
+
+
+def learning(stage):
+    return stage.begin(states=lambda t: (off(), off(9), off(5)), usual="none", own_model=False,
+                       not_drinking={"judged_from_us": 0, "spans": []})
+
+
+def simulated(stage):
+    """The made-up session itself, at a lost camera and a dead microphone."""
+    stage.end()
+    stage.stop = threading.Event()
+    stage.feeder = threading.Thread(target=mock.play, daemon=True,
+                                    args=(stage.session, stage.server, next(RUNS), 110.0, 2, stage.stop))
+    stage.feeder.start()
+
+
+def look_back(page):
+    page.locator("#rows").click(position={"x": 700, "y": 60})
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "[...document.querySelectorAll('#four .under .num')].every((n) => n.textContent)")
+
+
+def none_kept(page):
+    page.locator("#rows").click(position={"x": 100, "y": 60})
+    until(page, "document.querySelectorAll('#four .nothing:not([hidden])').length === 4")
+
+
+SCENES = {
+    "live": (lambda stage: stage.begin(kept=(-20, 0)), None), "two": (two_states, None), "four": (four_states, None),
+    "camera": (lost_camera, None), "gap": (three_s_gap, None), "back": (two_states, look_back),
+    "none-kept": (two_states, none_kept), "silence": (silence, None), "lab-unknown": (lab_unknown, None),
+    "learning": (learning, None), "simulated": (simulated, None),
+}
+
+
+@pytest.mark.parametrize("scene", SCENES)
+def test_nothing_overlaps_is_cut_or_crowded(stage, show, scene):
+    begin, then = SCENES[scene]
+    begin(stage)
+    page = show()
+    if scene != "silence":
+        until(page, "/ h$/.test(document.getElementById('hours').textContent)")
+        until(page, "document.querySelectorAll('#faces .cam img:not([hidden])').length === 2")
+    if then:
+        then(page)
+        page.mouse.move(5, 5)  # what the mouse points at is explained on top of the chart
+    if scene == "camera":
+        assert "No picture" in text(page, "#four")
+    for width, height in WIDTHS:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(120)  # two drawings
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+        assert page.evaluate(FAULTS) == []
+        assert page.evaluate(MAGENTA) <= 1
+        if where := os.environ.get("WLXS_SCREENSHOTS"):
+            page.screenshot(path=Path(where) / f"{scene}-{width}.png")
+    missing = page.evaluate("[...document.fonts].filter((f) => f.status === 'error').map((f) => f.family)")
+    assert not missing and page.evaluate("document.fonts.check('600 12px \"IBM Plex Sans Condensed\"')")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(3, 7, 17)"
+    assert "Mock-up: simulated animal" in text(page, ".topbar")
+
+
+@pytest.mark.parametrize("html, fault", [
+    ('<p style="position:absolute;left:10px;top:10px">one</p><p style="position:absolute;left:20px;top:14px">two</p>', "over each other"),
+    ('<div style="width:40px;overflow:hidden;white-space:nowrap">much too long for it</div>', "sticks out"),
+    ('<button style="width:30px;white-space:nowrap;padding:0">too long</button>', "sticks out"),
+    ('<div style="display:flex"><span>one</span><b style="display:block">two</b></div>', "too close"),
+    ('<input class="field" style="width:30px" value="123456789">', "cut"),
+    ('<p style="white-space:nowrap;margin-left:1250px">off the page at the right</p>', "outside the page"),
+    ('<canvas style="position:absolute;left:0;top:0"></canvas><p>under a chart</p>', "over each other"),
+])
+def test_the_browser_test_can_fail(browser, tmp_path, html, fault):
+    path = tmp_path / "bad.html"
+    path.write_text(f"<!doctype html><meta charset=utf-8><body>{html}", encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1280, "height": 860})
+    page.goto(path.as_uri())
+    found = page.evaluate(FAULTS)
+    page.close()
+    assert any(fault in one for one in found), found
+
+
+def test_only_the_labs_colors():
+    """The navies that were retired, and the browser's own, are not near."""
+    allowed = {"#030711", "#0b111d", "#0f1725", "#131f32", "#faf8f3", "#c9187b", "#12a5a1", "#67b2ea", "#6f809a",
+               "#452d81", "#55606f",  # wl-style BRAND.md
+               "#8ea0bc", "#0f3a44", "#5cba80", "#133427", "#e6a646", "#382a12", "#f07166", "#3c1b1a"}  # the console
+    for name in ("console.css", *OURS):
+        words = (FOLDER / name).read_text(encoding="utf-8")
+        assert {color.lower() for color in re.findall(r"#[0-9a-fA-F]{6}\b", words)} <= allowed, name
+        assert not re.search(r"opacity|rgba?\(|globalAlpha|: navy\b", words), name
+
+
+def test_the_page_is_plain_and_takes_no_markup_from_data():
+    html, script = ((FOLDER / n).read_text(encoding="utf-8") for n in ("behavior.html", "behavior.js"))
+    assert html.startswith('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n')
+    assert "Mock-up: simulated animal" in html
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", script)
+    assert not re.search(r"https?://", html) and re.findall(r"https?://\S+", script) == ['http://www.w3.org/2000/svg";']
+
+
+def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show):
+    for scene in (two_states, lost_camera):
+        scene(stage)
+        page = show()
+        if scene is two_states:
+            until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+            look_back(page)
+        assert page.locator("#labels .lab").count() == 12
+        until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length >= 3")
+        assert page.evaluate("document.getElementById('cameras').getBoundingClientRect().bottom") <= 860
+        rows = page.evaluate("[...document.querySelectorAll('#labels .lab')].map((n) => n.getBoundingClientRect().height)")
+        assert set(rows) == {19}
+
+
+def test_more_than_16_signals_scroll_in_their_box(stage, show):
+    more = tuple(m.SignalEntry(f"extra_{i}", "confidence") for i in range(8))
+    stage.begin(table=replace(stage.session.table, signals=stage.session.table.signals + more))
+    page = show()
+    box = page.evaluate("(() => { const s = document.getElementById('scroll'); return [s.clientHeight, s.scrollHeight]; })()")
+    assert 16 * 19 <= box[0] < 16 * 19 + 20 and box[1] >= 20 * 19
+    assert "extra_7" in page.locator("#labels .lab").all_text_contents(), "a signal with no label shows its own name"
+    widths = page.evaluate("['rows', 'state'].map((id) => document.getElementById(id).clientWidth)")
+    assert widths[0] == widths[1], "one time axis"
+
+
+# ---- The states -------------------------------------------------------------------------------------------------------
+
+
+def test_each_state_has_its_color_and_its_name(stage, show):
+    spans = {"drowsy": (-50, -45), "restless": (-40, -35), "away": (-20, -15)}
+
+    def states(t):
+        held = [a <= t < b for a, b in spans.values()]
+        return tuple(on(stage.at(a)) if h else off() for h, (a, _) in zip(held, spans.values()))
+
+    dry = {"judged_from_us": 1, "spans": []}
+    stage.begin(states=states, not_drinking=dry)
+    dry["spans"].append({"from_us": stage.at(-30), "to_us": stage.at(-25)})
+    page = show()
+    until(page, "document.getElementById('session-axis').textContent.length > 8")
+    middles = [stage.at(t) for t in (-55, -47.5, -37.5, -27.5, -17.5, -5)]
+    comes(page, lambda: colors(page, "state", 7, *middles), [CALM, DROWSY, RESTLESS, DRY, AWAY, CALM])
+    assert colors(page, "state", 1, middles[1]) == [PAPER], "drowsy is outlined"
+    assert page.locator("#key span").all_text_contents() == ["Calm", "Drowsy", "Restless", "Not drinking", "Looking away",
+                                                             "Not measured"]
+    box = page.locator("#state").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * (1 - 37.5 / 60), box["y"] + 7)
+    assert text(page, "#tip").startswith("Restless, ")
+    wait_chips(page, "Calm")
+    for i, name in enumerate(("Drowsy", "Restless", "Looking away")):
+        held = on(stage.at(-30), *(FACTORS if i == 1 else ()))
+        stage.begin(states=lambda t: tuple(held if k == i else off() for k in range(3)))
+        page = show()
+        wait_chips(page, name)
+        until(page, "document.getElementById('words').textContent.includes(', since ')")
+        if i == 1:
+            assert "moving 2.4 × its usual, 1.9 × the start of today, since " in text(page, "#words")
+
+
+def test_two_states_are_striped(stage, show):
+    two_states(stage)
+    page = show()
+    wait_chips(page, "Restless", "Looking away")
+    row = colors(page, "state", 7, *(stage.at(-6 + k * 0.05) for k in range(100)))
+    known = [c for c in row if c in (RESTLESS, AWAY)]
+    turns = sum(a != b for a, b in zip(known, known[1:]))
+    # 5 s are 71 px; stripes 7 px wide at 45 degrees turn every 9.9 px along the row.
+    assert set(known) == {RESTLESS, AWAY} and 6 <= turns <= 8 and len(known) > 75
+    four_states(stage)
+    page = show()
+    wait_chips(page, "Drowsy", "Restless", "Not drinking", "Looking away")
+    row = colors(page, "state", 7, *(stage.at(-15 + k * 0.05) for k in range(200)))
+    assert {DROWSY, RESTLESS, DRY, AWAY} <= set(row)
+
+
+def test_a_short_state_does_not_vanish_from_the_whole_session(stage, show):
+    zero = time.time_ns() // 1000
+    stage.begin(before=[{"from_us": zero - 45 * 60 * 10**6, "to_us": zero - 45 * 60 * 10**6 + 10**6, "states": ["drowsy"]}])
+    page = show()
+    found = """() => { const canvas = document.getElementById("session"), c = canvas.getContext("2d");
+      const row = c.getImageData(0, 7, canvas.width, 1).data; let n = 0;
+      for (let i = 0; i < row.length; i += 4) n += Math.abs(row[i] - 0x45) < 3 && Math.abs(row[i + 1] - 0x2d) < 3;
+      return n; }"""
+    until(page, f"({found})() >= 2")
+
+
+# ---- Not measured -----------------------------------------------------------------------------------------------------
+
+
+def test_a_1_s_gap_is_dotted_and_a_3_s_gap_is_amber(stage, show):
+    lone = {"voice": (2, 4, None)}
+    stage.begin(missing=lambda t: -40 <= t < -39 or -30 <= t < -27,
+                signals=lambda t: lone if -20 <= t < -19 or -15 <= t < -12 else {})
+    page = show()
+    for name, one, three in (("moving", -40, -30), ("voice", -40, -30), ("voice", -20, -15)):
+        y = bar(page, stage, name)
+        short = colors(page, "rows", y, *(stage.at(one + 0.15 + k * 0.05) for k in range(15)))
+        assert set(short) == {NAVY, AWAY}, "dots on a break in the ground"
+        long = colors(page, "rows", y, *(stage.at(three + 0.2 + k * 0.2) for k in range(13)))
+        assert set(long) == {AMBER_SOFT}, "from its start"
+        edge = set(colors(page, "rows", y - 2.5, *(stage.at(three + 0.2 + k * 0.05) for k in range(52))))
+        assert AMBER in edge, "dashed amber"
+    assert colors(page, "rows", bar(page, stage, "voice"), stage.at(-25)) == [GROUND]
+    assert colors(page, "state", 7, stage.at(-39.5), stage.at(-29.5), stage.at(-27.5), stage.at(-19.5)) == [
+        CALM, AMBER_SOFT, AMBER_SOFT, CALM]
+    assert "All signals" in text(page, "#gaps") or "no data" in text(page, "#gaps")
+
+
+def test_a_gap_says_the_reason_that_held_longest(stage, show):
+    stage.begin(missing=lambda t: -30 <= t < -27, signals=lambda t: {"voice": (2, 4, None)} if -27 <= t < -26.8 else {})
+    page = show()
+    until(page, "document.getElementById('gaps').textContent.includes('All signals no data')")
+
+
+def test_what_the_mouse_points_at_is_said_as_it_moves_on(stage, show):
+    stage.begin(signals=lambda t: {"moving": (1, 0, 0.9)} if t < -10 else {})
+    page = show()
+    box = page.locator("#rows").bounding_box()
+    x = box["width"] * (1 - (time.time_ns() / 1000 - stage.at(-12)) / 60e6)
+    page.mouse.move(box["x"] + x, box["y"] + bar(page, stage, "moving"))
+    assert text(page, "#tip").startswith("Moving: on")
+    until(page, "document.getElementById('tip').textContent.startsWith('Moving: off')")
+
+
+def test_a_short_lick_is_drawn(stage, show):
+    stage.begin(signals=lambda t: {"tongue_out": (1, 0, 0.9)} if abs(t + 20) < 0.01 else {})
+    page = show()
+    row = colors(page, "rows", bar(page, stage, "tongue_out"), *(stage.at(-20.3 + k * 0.03) for k in range(20)))
+    assert TEAL in row
+
+
+def test_a_lost_camera_is_never_calm_or_off(stage, show):
+    lost_camera(stage)
+    page = show()
+    wait_chips(page, "Not measured")
+    assert "no picture from the camera" in text(page, "#words") and "No state holds" not in text(page, "#words")
+    times = [stage.at(t) for t in (-23, -12, -2)]
+    assert colors(page, "state", 7, *times) == [AMBER_SOFT] * 3
+    for name in ("hand_up_left", "moving", "in_chair", "voice"):
+        assert colors(page, "rows", bar(page, stage, name), *times) == [AMBER_SOFT] * 3
+    assert "no picture from the camera" in text(page, "#gaps") and "no sound input" in text(page, "#gaps")
+    assert "No picture" in text(page, "#four .view:nth-child(3)")
+
+
+def test_a_camera_that_stops_does_not_leave_its_last_picture_as_live(stage, show):
+    stage.begin()
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    stage.end()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 0")
+    assert "since" in text(page, "#four")
+
+
+def test_silence_becomes_not_measured(stage, show):
+    stage.begin()
+    page = show()
+    wait_chips(page, "Calm")
+    stage.end()  # the camera program stops, and nothing says so
+    stopped = time.time_ns() // 1000
+    until(page, "document.querySelector('#chips .chip').textContent === 'Not measured'")
+    assert 1.4e6 < time.time_ns() // 1000 - stopped < 7e6, "at gap_s, not before and not much after"
+    page.wait_for_timeout(300)
+    assert colors(page, "state", 7, stopped + 900_000) == [AMBER_SOFT]
+    assert colors(page, "rows", bar(page, stage, "moving"), stopped + 900_000) == [AMBER_SOFT]
+    assert "Nothing received from the camera computer since" in text(page, "#words")
+    assert "All signals no data" in text(page, "#gaps") and "old" in text(page, "#age")
+    assert text(page, "#recorded") == text(page, "#lost") == text(page, "#hours") == "not known"
+
+    # A page opened after a stall: /steps holds an old, calm minute, and it is not now.
+    stage.begin(until=-20.0, slots=())
+    late = show()
+    wait_chips(late, "Not measured")
+    assert colors(late, "state", 7, stage.at(-40), stage.at(-19), stage.at(-1)) == [CALM, AMBER_SOFT, AMBER_SOFT]
+    assert colors(late, "rows", bar(late, stage, "moving"), stage.at(-40), stage.at(-1)) == [GROUND, AMBER_SOFT]
+    # The same with lab time unknown: nothing says how old the steps are, so none of them is shown as now.
+    stage.begin(until=-1.0, lab=False, slots=())
+    lost = show()
+    wait_chips(lost, "Not measured")
+    now = time.time_ns() // 1000
+    assert colors(lost, "state", 7, now - 50 * 10**6, now - 2 * 10**6) == [AMBER_SOFT] * 2
+
+
+def test_with_no_server_or_no_table_nothing_is_calm(browser, stage):
+    page = browser.new_page()
+    page.route("**/live", lambda route: route.abort())
+    page.goto(stage.url)
+    page.wait_for_timeout(200)
+    assert chips(page) == ["NOT MEASURED"]
+    page.close()
+
+
+def test_looking_away_not_set_up_does_not_turn_the_strip_amber(stage, show):
+    stage.begin(states=lambda t: (off(), off(), off(5)), not_drinking={"judged_from_us": 0, "spans": []})
+    page = show()
+    wait_chips(page, "Calm")
+    assert colors(page, "state", 7, stage.at(-50), stage.at(-5)) == [CALM, CALM]
+    until(page, "document.getElementById('words').textContent.includes('no reward yet')")
+    assert "Looking away: not set up yet" in text(page, "#words")
+    stage.begin(states=lambda t: (off(), off(9), off(5)))
+    page = show()
+    until(page, "document.getElementById('words').textContent.includes('learning its usual')")
+    wait_chips(page, "Not measured")
+    assert colors(page, "state", 7, stage.at(-50), stage.at(-5)) == [AMBER_SOFT] * 2
+
+
+# ---- Pictures, and looking back ---------------------------------------------------------------------------------------
+
+
+def test_a_past_picture_says_not_live_and_its_time(stage, show):
+    two_states(stage)
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    assert text(page, "#cameras-title") == "Cameras, live" and not page.locator("#back-row").is_visible()
+    box = page.locator("#rows").bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.8, box["y"] + 50)
+    assert page.locator("#back-row .pill").text_content() == "Not live" and page.locator("#back-row").is_visible()
+    until(page, "[...document.querySelectorAll('#four .under .num')].every((n) => n.textContent)")
+    assert re.fullmatch(r"Cameras, 1[23] s ago", text(page, "#cameras-title")), text(page, "#cameras-title")
+    times = page.locator("#four .under .num").all_text_contents()
+    # The picture's own time, which is a kept one's: on a tenth from `zero`, within 150 ms of the moment asked for.
+    asked = time.time_ns() / 1000 - 12 * 10**6
+    clocks = {time.strftime("%H:%M:%S", time.localtime((asked + d * 10**5) / 1e6)) for d in range(-25, 25)}
+    assert len(set(times)) == 1 and times[0][:-2] in clocks and re.fullmatch(r"\d\d:\d\d:\d\d\.\d", times[0]), times
+    assert page.evaluate("getComputedStyle(document.getElementById('cameras')).borderTopColor") == "rgb(250, 248, 243)"
+    assert PAPER in colors(page, "rows", 40, *(time.time_ns() // 1000 - 12 * 10**6 + d * 20_000 for d in range(-60, 60)))
+    assert re.fullmatch(r"1[23] s ago", text(page, "#ago"))
+    before = text(page, "#four .under .num >> nth=0")
+    page.click("#earlier")
+    until(page, "(was) => { const t = document.querySelector('#four .under .num').textContent; return t && t !== was; }", before)
+    page.click("#later")
+    # Enlarged, it says so too.
+    page.locator("#four .cam").first.click()
+    assert re.fullmatch(r"Face left, \d+ s ago, not live", text(page, "#big-title"))
+    until(page, "document.querySelector('#big .under .num').textContent")
+    page.keyboard.press("Escape")
+    assert chips(page) == ["RESTLESS", "LOOKING AWAY"], "the states stay live"
+    assert page.locator("#faces .under .num").all_text_contents() == ["", ""], "and so does the side column"
+
+
+def test_back_to_live_by_button_and_by_itself(stage, show):
+    stage.server.settings = replace(stage.settings, live_after_s=1.5)
+    stage.begin(kept=(-20, 0))
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    look_back(page)
+    page.click("#to-live")
+    assert text(page, "#cameras-title") == "Cameras, live" and not page.locator("#back-row").is_visible()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    assert page.locator("#four .under .num").all_text_contents() == [""] * 4
+    look_back(page)
+    began = time.monotonic()
+    page.click("#earlier")  # a click starts the time over
+    until(page, "document.getElementById('cameras-title').textContent === 'Cameras, live'")
+    assert 1.2 < time.monotonic() - began < 6
+    assert not page.locator("#back-row").is_visible()
+
+
+def test_a_moment_not_kept_says_so(stage, show):
+    two_states(stage)  # pictures are kept for the last 20 s
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    none_kept(page)
+    assert page.locator("#four .nothing").all_text_contents() == ["No pictures kept"] * 4
+    assert page.locator("#back-row").is_visible()
+
+
+def test_an_unsure_point_is_hollow(stage, show):
+    stage.begin()
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    camera = stage.session.table.cameras[0]
+    picture = stage.picture(0, 0, 0)
+    dots = page.locator("#four .view:first-child circle")
+    classes = dots.evaluate_all("(all) => all.map((d) => d.getAttribute('class'))")
+    floors = [stage.settings.display_floor if f is None else f for f in camera.floors]
+    want = ["unsure" if likely < floor else "" for (_, _, likely), floor in zip(picture.keypoints, floors)]
+    assert classes == want and "unsure" in want and "" in want
+    assert None in camera.floors, "a point no signal reads uses the display's floor"
+    fills = dots.evaluate_all("(all) => all.map((d) => getComputedStyle(d).fill)")
+    assert {f for f, c in zip(fills, classes) if c} == {"none"} and "none" not in {f for f, c in zip(fills, classes) if not c}
+    x, y = (float(dots.first.get_attribute(k)) for k in ("cx", "cy"))
+    assert (x, y) == pytest.approx([v * picture.scale for v in picture.keypoints[0][:2]])
+
+
+# ---- Rewards ----------------------------------------------------------------------------------------------------------
+
+
+def reward_line(page, stage, t):
+    """Whether a dotted line stands at `t`, in the space between two groups of rows."""
+    return PAPER in colors(page, "rows", 42, *(stage.at(t) + d * 20_000 for d in range(-10, 11)))
+
+
+def test_rewards_are_lines_through_the_rows(stage, show):
+    stage.begin()
+    page = show()
+    until(page, "[...document.querySelectorAll('#marks span')].filter((n) => !n.hidden).length === 3")
+    assert reward_line(page, stage, -35) and not reward_line(page, stage, -30)
+
+
+def test_unknown_lab_time_draws_no_reward_lines_and_says_so(stage, show):
+    lab_unknown(stage)
+    page = show()
+    wait_chips(page, "Calm")  # the steps come, so the states are known
+    until(page, "document.getElementById('gaps').textContent.includes('Lab time unknown: no reward lines')")
+    assert page.locator("#marks span:not([hidden])").count() == 0
+    assert not any(reward_line(page, stage, t) for t in (-50, -35, -22))
+    # The other side's: the rewards' lab time.
+    stage.begin()
+    page = show()
+    stage.server.rewards = lambda: {"rewards": [{"lab_us": 0}]}
+    until(page, "document.getElementById('gaps').textContent.includes('The rewards’ lab time unknown: no reward lines')")
+    assert page.locator("#marks span:not([hidden])").count() == 0
+
+
+# ---- The made-up session ----------------------------------------------------------------------------------------------
+
+
+def test_the_session_has_what_the_page_must_show(session):
+    held = [{n for n, s in zip(m.STATES, step.states) if s.state == 1} for step in session.steps]
+    assert {frozenset(h) for h in held} >= {frozenset(), frozenset({"drowsy"}), frozenset({"restless"}),
+                                            frozenset({"looking_away"}), frozenset({"restless", "looking_away"})}
+    whys = {n: {s.signals[i].why for s in session.steps} for i, n in enumerate(e.name for e in session.table.signals)}
+    assert 1 in whys["moving"] and 4 in whys["voice"] and 7 in whys["hand_up_left"]
+    assert all(any(s.signals[i].state == 1 for s in session.steps) for i in range(12)), "every signal is on at some time"
+    numbers = [s.step for s in session.steps]
+    assert sorted(b - a - 1 for a, b in zip(numbers, numbers[1:]) if b - a > 1) == [20, 60], "gaps of 1 s and 3 s"
+    dry = session.console_at(130, 0)["not_drinking"]["spans"][0]
+    licks = [s.lab_us for s in session.steps if s.signals[0].state == 1]
+    assert dry["from_us"] < dry["to_us"] and not any(dry["from_us"] <= at < dry["to_us"] for at in licks)
+
+
+def test_the_folder_plays(session, tmp_path, monkeypatch):
+    few = replace(session, steps=session.steps[:40], points=session.points[:40])
+    monkeypatch.setattr(mock, "make", lambda: few)
+    assert mock.main([str(tmp_path / "out")]) == 0
+    store = Store(load_settings(mock.FIXTURES / "page.toml"))
+    for item in FolderSource(tmp_path / "out", float("inf")):
+        (store.add_picture if isinstance(item, Picture) else store.add_message)(item)
+    assert (store.bad_messages, store.bad_pictures, store.steps_without_table) == (0, 0, 0)
+    assert len(store.steps(0)) == 40 and store.pictures_held() == 40
+    rewards = json.loads((tmp_path / "out" / "rewards.json").read_text())["rewards"]
+    assert len(rewards) == len(mock.REWARDS) and rewards[0]["lab_us"] == mock.FOLDER_LAB_US + 8 * 10**6
+
+
+def test_serve_prints_its_address_and_stops_on_ctrl_c():
+    from urllib.request import urlopen
+
+    program = subprocess.Popen([sys.executable, str(ROOT / "tools" / "make_page_session.py"), "--serve", "--from", "0"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               # A shell's background job (`pytest &`) ignores Ctrl-C, and so would its children.
+                               preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    try:
+        url = re.search(r"http://127\.0\.0\.1:\d+/", program.stdout.readline())[0]
+        assert b"Mock-up: simulated animal" in urlopen(url, timeout=5).read()
+        assert json.loads(urlopen(url + "mock/rewards.json", timeout=5).read())["rewards"]
+        program.send_signal(signal.SIGINT)
+        assert program.wait(10) == 0 and program.stderr.read() == ""
+    finally:
+        program.kill()
+        program.communicate()
+
+
+def test_the_minute_before_the_first_step_is_not_called_calm(session, stage, show):
+    stage.begin(first=-10.0)
+    say = stage.server.console()
+    told = session.console_at(5, stage.at(-10))
+    say.update({k: told[k] for k in ("session_start_us", "before", "before_to_us")})
+    page = show()
+    comes(page, lambda: colors(page, "state", 7, stage.at(-45), stage.at(-15), stage.at(-3)), [AMBER_SOFT, AMBER_SOFT, CALM])
+
+
+def test_a_new_round_starts_the_store_over(session, stage):
+    few = replace(session, steps=session.steps[:10], points=session.points[:4])
+    stop = threading.Event()
+    for run in (1, 2):
+        mock.play(few, stage.server, next(RUNS), 1.0, 10, stop)
+    assert len(stage.server.store.steps(0)) == 10

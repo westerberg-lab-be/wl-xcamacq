@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Behavior</title>
+<!-- What the page may reach: its own files, and the page program by script alone. Pictures are fetched and shown as blob:. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src blob:">
+<link rel="stylesheet" href="console.css">
+<link rel="stylesheet" href="behavior.css">
+<script src="behavior.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+<header class="topbar glass">
+<span class="logo"><svg viewBox="0 0 395.67 147.54" role="img" aria-label="wl.works"><circle cx="130.40" cy="34.98" r="11" fill="currentColor"/><circle cx="97.40" cy="11.00" r="11" fill="currentColor"/><circle cx="56.60" cy="11.00" r="11" fill="currentColor"/><circle cx="23.60" cy="34.98" r="11" fill="#C9187B"/><circle cx="11.00" cy="73.77" r="11" fill="currentColor"/><circle cx="23.60" cy="112.56" r="11" fill="currentColor"/><rect x="45.6" y="125.54" width="22" height="22" fill="currentColor"/><circle cx="97.40" cy="136.54" r="11" fill="currentColor"/><text x="71" y="112.77" font-family="Newsreader, Georgia, serif" font-size="72" font-weight="700" letter-spacing="-1.44" fill="currentColor">w<tspan font-style="italic">l</tspan><tspan class="works">.works</tspan></text></svg><span class="app">xcon</span></span>
+<span class="pill ok">Session running</span>
+<span class="bn"><span class="k">Animal</span><b>simulated</b></span>
+<span class="spacer"></span>
+<span class="pill neutral">Mock-up: simulated animal</span>
+</header>
+<nav class="tabs"><a class="tab" href="#" aria-current="page">Behavior</a></nav>
+<div class="shell">
+<main class="main">
+
+<section class="panel glass" aria-label="State">
+<div class="top"><div class="now" id="chips"></div><div class="legend" id="key"></div></div>
+<p class="sub words" id="words"></p>
+<div class="chartbox">
+<span class="lab lit">Whole session</span><canvas id="session" class="strip" role="img" aria-label="the state over the whole session"></canvas>
+<span></span><div class="axis" id="session-axis"><span class="start"></span><span class="mid"></span><span class="end">now</span></div>
+</div>
+</section>
+
+<section class="panel glass" aria-label="The last minute">
+<div class="top"><h2>The last minute</h2><p class="sub gaps" id="gaps"></p>
+<div class="legend">
+<span><i class="sw on"></i>On</span>
+<span><svg viewBox="0 0 16 16"><path class="ln conf" d="M0 10L5 5L10 9L16 4"/></svg>Confidence</span>
+<span><svg viewBox="0 0 16 16"><path class="ln loud" d="M0 10L5 5L10 9L16 4"/></svg>Loudness</span>
+<span><svg viewBox="0 0 16 16"><path class="ln thr" d="M0 8H16"/></svg>Threshold</span>
+</div></div>
+<div class="chartbox" id="minute">
+<span></span><div class="marks" id="marks"></div>
+<span class="lab lit">State</span><canvas id="state" class="strip pick" role="img" aria-label="the state over the last minute"></canvas>
+<div class="scroll" id="scroll"><div class="labels" id="labels"></div><canvas id="rows" class="pick" role="img" aria-label="each signal over the last minute"></canvas></div>
+<span></span><div class="axis" id="axis"><span class="start">1 min ago</span><span class="mid">30 s</span><span class="end">now</span><b id="ago" hidden></b></div>
+</div>
+</section>
+
+<section class="panel glass" id="cameras" aria-label="Cameras">
+<div class="top"><h2 id="cameras-title">Cameras, live</h2>
+<span class="sub" id="live-hint">hollow points: unsure · click one to enlarge</span>
+<span class="row" id="back-row" hidden><span class="pill neutral">Not live</span><button class="btn small" id="earlier"><i class="tri left"></i>Earlier</button><button class="btn small" id="later">Later<i class="tri right"></i></button><button class="btn small primary" id="to-live">Back to live</button></span>
+</div>
+<div class="four" id="four"></div>
+</section>
+
+<section class="panel glass" aria-label="Recording">
+<div class="top"><h2>Recording</h2><span class="sub">not measured: the share of the session, for each signal</span></div>
+<div class="recording"><div class="store"><div class="kv"><span>Video the drives still hold</span><span class="num" id="hours"></span></div>
+<div class="kv"><span>Files waiting for the lab’s storage</span><span class="num" id="files"></span></div></div>
+<div class="shares" id="shares"></div></div>
+</section>
+</main>
+
+<aside class="aside">
+<section class="panel glass" aria-label="Eyes"><div class="top"><h2>Eyes</h2><span class="sub">drawn, made up</span></div>
+<div class="eyebox"><div class="top"><h3>Left eye</h3><span class="pill ok">Precise</span></div><svg class="eye" viewBox="0 0 480 220" role="img" aria-label="the left eye"><rect class="skin" width="480" height="220"/><ellipse class="iris" cx="240" cy="110" rx="170" ry="88"/><ellipse class="pupil dark" cx="240" cy="110" rx="70" ry="58" stroke-width="4"/><circle class="p1" cx="234" cy="138" r="13" stroke-width="4"/></svg></div>
+<div class="eyebox"><div class="top"><h3>Right eye</h3><span class="pill ok">Precise</span></div><svg class="eye" viewBox="0 0 480 220" role="img" aria-label="the right eye"><rect class="skin" width="480" height="220"/><ellipse class="iris" cx="240" cy="110" rx="170" ry="88"/><ellipse class="pupil dark" cx="240" cy="110" rx="70" ry="58" stroke-width="4"/><circle class="p1" cx="234" cy="138" r="13" stroke-width="4"/></svg></div>
+</section>
+<section class="panel glass" aria-label="Behavior"><h2>Behavior</h2>
+<div class="now small" id="side-chips"></div>
+<div class="faces" id="faces"></div>
+<div class="kv"><span>Pictures lost, last 10 s</span><span class="num" id="lost"></span></div>
+<div class="kv"><span>Newest points</span><span class="num" id="age"></span></div>
+<div class="kv"><span>Recording</span><span class="num" id="recorded"></span></div>
+<div class="kv"><span>Its usual</span><span id="usual"></span></div>
+<p class="sub warned" id="model" hidden>Not this animal’s own model</p>
+</section>
+</aside>
+</div>
+</div>
+<div id="tip" hidden></div>
+<dialog id="big"><div class="top"><h2 id="big-title"></h2><button class="btn small" id="big-close">Close</button></div><div id="big-view"></div></dialog>
+</body>
+</html>

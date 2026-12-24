@@ -108,12 +108,50 @@ third_party:
     why: >-
       The behavior page's own program on the camera computer: makes its small
       pictures JPEG. Never in the camera program.
+  - name: playwright
+    constraint: ">=1.66"
+    why: >-
+      Tests only: opens the behavior page's mock-up in an installed Chrome, or
+      its own Chromium, and checks its text, colors and layout.
   - name: pytest
     constraint: ">=8"
     why: The Python tests. Tests only.
   - name: coverage
     constraint: ">=7.10"
     why: Tells the mutation tool which tests reach each function. Tests only.
+
+tools:
+  - name: console-look
+    at: docs/mockups/console.css
+    topics: [console, style, mockup]
+    what: >-
+      The lab console's colors, type and parts as one style sheet, unchanged
+      from wl-xgaze. The behavior page's own rules are in behavior.css.
+    forked_from:
+      package: wl-xgaze
+      at: docs/mockups/console.css
+      commit: 0562380815bb8ed77d992a3e3d902364e93b6ded
+  - name: console-fonts
+    at: docs/mockups/fonts
+    topics: [console, style, fonts]
+    what: >-
+      The console's fonts as files, with their licenses, so that a page asks
+      nothing of the internet. Unchanged from wl-xgaze.
+    forked_from:
+      package: wl-xgaze
+      at: docs/mockups/fonts
+      commit: 0562380815bb8ed77d992a3e3d902364e93b6ded
+  - name: page-layout-test
+    at: tests/test_mockups.py
+    topics: [console, mockup, testing]
+    what: >-
+      Finds text that overlaps, is cut or is crowded on a page in a real
+      browser. The check is wl-xgaze's, adapted; the rest of the file tests
+      this package's behavior page.
+    forked_from:
+      package: wl-xgaze
+      at: tests/test_mockups.py
+      commit: 0562380815bb8ed77d992a3e3d902364e93b6ded
 
 requires: []
 

@@ -18,6 +18,8 @@ both again (below).
   (`docs/contracts/states.md`, `include/xspectator/states.hpp`, `wl_xspectator/statesref.py`, `tests/test_states.py`).
 - **Done on `build-1`: the behavior page plan's Task 4, the page program** (`wl_xspectator/page/`,
   `page/example.toml`, `docs/contracts/page-server.md`): serves rows and pictures, live and past, fed from a folder.
+- **Done on `build-1`: the behavior page plan's Task 5, the page to click through** (`docs/mockups/behavior.html`): run
+  `.venv/bin/python tools/make_page_session.py --serve` and open the address it prints. A simulated animal.
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files

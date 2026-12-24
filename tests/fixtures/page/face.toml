@@ -1,0 +1,15 @@
+# TEST DATA, NOT A CAMERA: a face camera of the mock-up's made-up session (tools/make_page_session.py), 20 pictures a
+# second so that one set falls in each 50 ms step. Every number is made up.
+name = "mock-up face"
+width_px = 1920
+height_px = 1200
+rate_hz = 20.0
+exposure_ms = 2.0
+bits = 8
+pixel_format = "mono8"
+pixel_um = 9.0
+read_noise_e = 4.7
+well_e = 19557.0
+dn_per_e = 0.1
+qe_940 = 0.13
+barcode_line = 2

@@ -1,0 +1,52 @@
+# TEST DATA: the states file (docs/contracts/states.md) of the mock-up's made-up session (tools/make_page_session.py).
+# The session is three minutes, so the holds, the sessions' share and today's start are far shorter than a session's
+# would be (60 s and 10 minutes are the design's ASSUMED ones). Every number is made up.
+
+[drowsy]
+ratio = 0.08
+hold_s = 5.0
+
+[[drowsy.lids]]
+camera = "face_left"
+upper = "lid_l"
+lower = "eye_l"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[[drowsy.lids]]
+camera = "face_left"
+upper = "lid_r"
+lower = "eye_r"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[[drowsy.lids]]
+camera = "face_right"
+upper = "lid_l"
+lower = "eye_l"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[restless]
+hold_s = 5.0
+k = 3.0
+spread_least = 0.3
+today_min = 0.5
+sessions = 5
+shaking = true
+
+[[restless.movement]]
+name = "body_left"
+camera = "body_left"
+keypoints = ["hand_l", "hand_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 200.0
+floor = 0.5
+
+[[restless.movement]]
+name = "body_right"
+camera = "body_right"
+keypoints = ["hand_l", "hand_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 200.0
+floor = 0.5

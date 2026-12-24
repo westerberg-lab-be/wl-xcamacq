@@ -21,6 +21,7 @@ dev = [
   "cmake>=3.28", # the C++ build, where the system has none
   "ninja",       # the C++ build, where the system has none
   "pillow>=12",  # the page program's tests; the same library as the extra `page`
+  "playwright>=1.66", # opens the behavior page's mock-up in a browser and checks what it shows (tests/test_mockups.py)
 ]
 
 # The behavior page's own program (`python -m wl_xspectator.page`), on the camera computer.

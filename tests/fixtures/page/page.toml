@@ -1,0 +1,63 @@
+# TEST DATA: the page program's config for the mock-up's made-up session (tools/make_page_session.py). The settings are
+# page/example.toml's, ASSUMED there; the names are the sketch's. The contract: docs/contracts/page-server.md.
+
+bind = "127.0.0.1"                        # the address it listens on: this computer only
+port = 8710                               # ASSUMED; 0 picks a free one
+host_names = ["127.0.0.1", "localhost"]   # a request whose Host is none of these is refused (without the port)
+allow_origins = []                        # pages of other origins that may read it, e.g. "http://localhost:8000"; no "*"
+
+keep_s = 300                              # ASSUMED: how far back the pictures reach, s (5 min)
+keep_per_s = 10                           # ASSUMED: pictures kept a second, a camera
+past_within_ms = 150                      # ASSUMED: how near a moment a kept picture must be to be shown as it
+gap_s = 2                                 # ASSUMED: a longer gap is drawn as not measured
+live_after_s = 60                         # ASSUMED: looking back, the page goes live again after this
+jpeg_quality = 75                         # ASSUMED: 1 to 100
+display_floor = 0.6                       # ASSUMED: under this a point no signal reads is drawn hollow
+
+[signal.tongue_out]
+label = "Tongue out"
+group = "Face"
+
+[signal.mouth_open]
+label = "Mouth open"
+group = "Face"
+
+[signal.hand_up_left]
+label = "Left hand raised"
+group = "Body"
+
+[signal.hand_up_right]
+label = "Right hand raised"
+group = "Body"
+
+[signal.hand_at_lever]
+label = "Hand at lever"
+group = "Body"
+
+[signal.moving]
+label = "Moving"
+group = "Body"
+
+[signal.in_chair]
+label = "In the chair"
+group = "Body"
+
+[signal.licking_heard]
+label = "Licking heard"
+group = "Sound"
+
+[signal.chewing_heard]
+label = "Chewing heard"
+group = "Sound"
+
+[signal.voice]
+label = "Voice"
+group = "Sound"
+
+[signal.loud_noise]
+label = "Loud noise"
+group = "Sound"
+
+[signal.shaking]
+label = "Shaking"
+group = "Sound"

@@ -1,0 +1,25 @@
+# TEST DATA: the rig of the mock-up's made-up session (tools/make_page_session.py). See tests/fixtures/rig/small.toml.
+
+[[camera]]
+slot = 0
+role = "face_left"
+file = "face.toml"
+serial = ""
+
+[[camera]]
+slot = 1
+role = "face_right"
+file = "face.toml"
+serial = ""
+
+[[camera]]
+slot = 2
+role = "body_left"
+file = "body.toml"
+serial = ""
+
+[[camera]]
+slot = 3
+role = "body_right"
+file = "body.toml"
+serial = ""

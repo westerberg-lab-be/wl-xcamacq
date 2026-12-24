@@ -20,6 +20,8 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-19 | NVIDIA's closed libraries (CUDA, TensorRT, the video encoder) for the GPU build, off by default; DeepLabCut in the offline export tool, once its license is read and recorded | "Allow both" |
 | 2026-12-23 | **Tentative, nothing ordered:** four Basler a2A2464-115g5mBAS a rig, on the network. This replaces "the behavior cameras follow Teledyne FLIR" (2026-12-19) | "the network one for bhv" |
 | 2026-12-23 | The code that calls the camera maker's library (pylon) stays in a private lab repository; this one keeps only the way in | "Keep that part private" |
+| 2026-12-24 | The plan for the way in and the pylon part is approved: a named socket for camera back ends in the public camera interface, built after `xcore`; one pylon part for the behavior and arcade cameras | "Approve" |
+| 2026-12-24 | The eye cameras' part, which calls the maker's other library, is private too; both live in one private repository, `wl-xpylon` | "Yes, private too"; "Yes, wl-xpylon" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

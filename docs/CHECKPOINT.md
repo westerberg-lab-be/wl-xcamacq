@@ -64,6 +64,8 @@ On an NVIDIA machine, `-DXSPECTATOR_GPU=ON` (CUDA's toolkit and TensorRT's devel
 TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
 
 ## What is next
+0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xeyes'
+   XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. The plan's order from here: Task 1 (`xcore`) waits for
    wl-xeyes' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
@@ -76,8 +78,6 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 
 ## Open with the PI
 - XA-006, the design's changes for the Basler cameras. Its lamps flash with the exposure: WELFARE.
-- XA-007, the way in for camera back ends, and a private repository for the part that calls the maker's library. The plan's
-  order: wl-xeyes' XY-095, then Task 1 (`xcore`), then the way in, then the private part.
 - ONNX Runtime bundles Eigen under MPL-2.0, a file-level copyleft (`docs/dependencies.md`): whether the dependency
   policy needs his yes for that has not been put to him.
 - The asks in `docs/asks/` wait on their repositories' owners.

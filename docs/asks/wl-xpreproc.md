@@ -24,3 +24,29 @@ does it count as an acquisition system of its own there, needing its own `DONE` 
 the message arrives, which is after the frame. The exact frame time is in this system's own file under the same onset
 number (§5). **Do you want the delay in the code stream instead (an escape), or will you read the frame times from our
 file?**
+
+## 2. What wl-xpreproc answered, 2026-12-24
+
+From its session, not yet from its own documents; what it says was decided there is its report.
+
+- **No sidecar.** It proposes that we do not write `behavior_camera_sidecar.json` at all: `live.json` says everything it
+  held. This replaces §1's amendment. We agree.
+- **The original video is kept forever on tape**; the smaller re-encode stays on the storage server for viewing. The
+  original leaves the storage server only when its tape copy is verified and offline pose has run.
+
+What it asks of our files (the plan's Task 9), all agreed:
+1. The draft contracts and a golden session, at version 0, **before version 1 is frozen**. We say when that is near.
+2. For each frame: the barcode line's state, the camera's own timestamp and frame number, and the computer's arrival
+   time, each naming its clock. If a camera cannot report the line's state with each image, we ask before choosing
+   another way.
+3. For each video file: first and last frame, start and end on the computer's wall clock with that clock's state, and a
+   checksum.
+4. Two markers, never edited: `DONE`, once a session is copied and checked, and one once offline pose has finished.
+   Open: the second one's name, and who writes it, since offline pose does not run in this program.
+5. Each onset's number in `signals.jsonl` matches the strobed code it belongs to. wl-xcon strobes, so this needs its
+   side too.
+6. A row that says who did something has `by`, with a `kind` (member, box or system) and a name. **No name in a
+   free-text sentence.**
+
+**The size it plans with: 0.09 TB an hour** for the four cameras, which is the design's ASSUMED 50 Mb/s a camera (§3.5).
+It is told again when the picture size and the bitrate are decided.

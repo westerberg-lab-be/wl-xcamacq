@@ -1,0 +1,228 @@
+// The page message in C++ (docs/contracts/page-message.md): what C++ writes from its own copy of the fixtures of
+// tools/make_golden_page.py is, byte for byte, what Python wrote into tests/golden/page-v1/.
+
+#include "xspectator/page_message.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace xspectator::page;
+using xspectator::message::State;
+using xspectator::message::Why;
+
+namespace {
+
+constexpr std::uint32_t kRun = 0x5EED0001;
+constexpr std::int64_t kLabUs = 1'766'102'400'000'000;
+constexpr std::int64_t kStepNumber = kLabUs / (kStepMs * 1000);
+
+constexpr auto kOff = static_cast<std::uint8_t>(State::off);
+constexpr auto kOn = static_cast<std::uint8_t>(State::on);
+constexpr auto kNot = static_cast<std::uint8_t>(State::not_measured);
+constexpr auto kNone = static_cast<std::uint8_t>(Why::none);
+constexpr auto kNotCalibrated = static_cast<std::uint8_t>(Why::not_calibrated);
+
+PageTable example_table() {
+  PageTable t;
+  t.run = kRun;
+  for (const char* name : {"hand_up_l", "hand_up_r", "hand_at_lever", "mouth_open", "licking", "face_to_screen",
+                           "present", "moving"})
+    t.signals.push_back({name, LineKind::confidence});
+  t.signals.push_back({"voice", LineKind::level});
+  t.signals.push_back({"either", LineKind::none});
+  t.cameras[0] = {"face_l", {"eye_l", "eye_r", "nose"}, {0.6, 0.6, std::nullopt}};
+  t.cameras[1] = {"face_r", {"eye_l", "mouth_top"}, {0.9, 0.123456789}};
+  t.cameras[2] = {"body_l", {"hand_l"}, {std::nullopt}};
+  t.cameras[3] = {"body_r", {}, {}};
+  return t;
+}
+
+PageTable escapes_table() {
+  PageTable t;
+  t.run = 0xFFFFFFFFu;
+  t.signals.push_back({"signäl", LineKind::level});
+  t.cameras[0] = {"face \"l\"", {"back\\slash", "a/b", "café", "→ arrow", "smile \U0001F600"},
+                  std::vector<std::optional<double>>(5)};
+  t.cameras[1] = {"côté", {"手"}, {0.5}};
+  t.cameras[2] = {"body_l", {}, {}};
+  t.cameras[3] = {"body_r", {}, {}};
+  return t;
+}
+
+PageTable table_numbers() {
+  PageTable t;
+  t.run = kRun;
+  for (int i = 0; i < 64; ++i)
+    t.signals.push_back({"signal_" + std::string(i < 10 ? "0" : "") + std::to_string(i), LineKind::none});
+  const char* roles[] = {"face_l", "face_r", "body_l", "body_r"};
+  for (std::size_t k = 0; k < 4; ++k) t.cameras[k].role = roles[k];
+  return t;
+}
+
+PageState off() { return {kOff, kNone, 0, {}}; }
+PageState looking_away() { return {kNot, kNotCalibrated, 0, {}}; }
+
+PageStep step_of(const PageTable& t, std::vector<PageSignal> signals, std::vector<PageState> states,
+                 std::int64_t lab_us = kLabUs) {
+  return {t.run, table_id(t), kStepNumber, lab_us, std::move(signals), std::move(states)};
+}
+
+std::vector<PageSignal> rows() {
+  std::vector<PageSignal> out;
+  for (int i = 0; i < 10; ++i) out.push_back({i % 3 == 0 ? kOn : kOff, kNone, (i + 1) / 11.0, 0.6});
+  out[8] = {kOn, kNone, -23.456789, -30.0};
+  return out;
+}
+
+PageStep example_step() {
+  auto r = rows();
+  r[0] = {kOn, kNone, 0.9, 0.6};
+  return step_of(example_table(), r, {off(), off(), looking_away()});
+}
+
+PageStep every_why() {
+  std::vector<PageSignal> r;
+  for (std::uint8_t why = 0; why <= kWhyLearning; ++why)
+    r.push_back({why == 0 ? kOn : kNot, why, std::nullopt, 0.6});
+  return step_of(example_table(), r,
+                 {{kNot, kWhyNoData, kLabUs - 3'000'000, {}}, {kNot, kWhyLearning, 0, {}}, looking_away()});
+}
+
+PageStep two_states() {
+  const PageState drowsy{kOn, kNone, kLabUs - 61'000'000,
+                         {{"face_l", std::nullopt, std::nullopt}, {"face_r", std::nullopt, std::nullopt}}};
+  const PageState restless{kOn, kNone, kLabUs - 2'000'000,
+                           {{"body_l", Against::sessions, 2.4}, {"shaking", Against::today, 10.0 / 3.0}}};
+  return step_of(example_table(), rows(), {drowsy, restless, looking_away()});
+}
+
+PageStep lab_unknown() {
+  const PageState restless{kOn, kNone, 0, {{"body_l", Against::today, 5.0}}};
+  return step_of(example_table(), rows(), {off(), restless, looking_away()}, 0);
+}
+
+PageStep nulls() {
+  const std::vector<PageSignal> r(10, PageSignal{kOff, kNone, std::nullopt, std::nullopt});
+  const PageState drowsy{kOn, kNone, 0, {{"the \"left\" é", std::nullopt, std::nullopt}}};
+  return step_of(example_table(), r, {drowsy, off(), looking_away()});
+}
+
+// As numbers() in tools/make_golden_page.py, bit for bit: splitmix64, then the cases of rounding.
+std::vector<double> numbers() {
+  const double scales[] = {0.001, 1.0, 100.0, 100000.0, 10000000000.0};
+  std::vector<double> out;
+  std::uint64_t seed = 0;
+  for (int i = 0; i < 128; ++i) {
+    seed += 0x9E3779B97F4A7C15u;
+    std::uint64_t z = seed;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu;
+    z ^= z >> 31;
+    const double value = static_cast<double>(z >> 11) / 9007199254740992.0 * scales[i % 5];
+    out.push_back(i % 2 ? -value : value);
+  }
+  const double special[] = {0.00005, -0.00005, -0.00006, -0.00001, -0.0, 0.0001, 5.0, 99999.99995,
+                            10000000000.5, -99999999999.0, 0.10000000149011612};
+  std::size_t i = 0;
+  for (const double v : special) out[i++] = v;
+  return out;
+}
+
+PageStep numbers_step() {
+  const auto v = numbers();
+  std::vector<PageSignal> r;
+  for (std::size_t i = 0; i < 64; ++i) r.push_back({kOff, kNone, v[2 * i], v[2 * i + 1]});
+  return step_of(table_numbers(), r, {off(), off(), looking_away()});
+}
+
+std::string golden(const std::string& name) {
+  std::ifstream in(fs::path(XSPECTATOR_TESTS) / "golden" / "page-v1" / (name + ".json"), std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+}  // namespace
+
+TEST(PageMessage, WritesTheGoldenFiles) {
+  const std::map<std::string, std::string> made{
+      {"table_example", pack(example_table())},  {"table_escapes", pack(escapes_table())},
+      {"table_numbers", pack(table_numbers())},  {"step_example", pack(example_step())},
+      {"step_every_why", pack(every_why())},     {"step_two_states", pack(two_states())},
+      {"step_lab_unknown", pack(lab_unknown())}, {"step_nulls", pack(nulls())},
+      {"step_numbers", pack(numbers_step())}};
+  std::size_t files = 0;
+  for (const auto& entry : fs::directory_iterator(fs::path(XSPECTATOR_TESTS) / "golden" / "page-v1")) {
+    ASSERT_TRUE(made.contains(entry.path().stem().string())) << entry.path();
+    ++files;
+  }
+  ASSERT_EQ(files, made.size());
+  for (const auto& [name, bytes] : made) EXPECT_EQ(bytes, golden(name)) << name;
+}
+
+TEST(PageMessage, RefusesWhatAReaderWould) {
+  constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const auto refused_step = [](auto&& change) {
+    PageStep s = example_step();
+    change(s);
+    return pack(s).empty();
+  };
+  EXPECT_FALSE(refused_step([](PageStep&) {}));
+  for (const double bad : {kNan, inf, -inf, 1e11, -1e300}) {
+    EXPECT_TRUE(refused_step([bad](PageStep& s) { s.signals[0].value = bad; })) << bad;
+    EXPECT_TRUE(refused_step([bad](PageStep& s) { s.signals[0].threshold = bad; })) << bad;
+    EXPECT_TRUE(refused_step([bad](PageStep& s) { s.states[0] = {kOn, kNone, 0, {{"x", Against::today, bad}}}; }));
+    PageTable t = example_table();
+    t.cameras[0].floors[0] = bad;
+    EXPECT_TRUE(pack(t).empty()) << bad;
+    EXPECT_EQ(table_id(t), 0u);
+  }
+  // State 2 if and only if why is not 0; both in range.
+  for (const auto& [state, why] : {std::pair{0, 1}, {1, 8}, {2, 0}, {3, 0}, {2, 10}}) {
+    const auto s8 = static_cast<std::uint8_t>(state), w8 = static_cast<std::uint8_t>(why);
+    EXPECT_TRUE(refused_step([&](PageStep& s) { s.signals[0] = {s8, w8, {}, {}}; })) << state << why;
+    EXPECT_TRUE(refused_step([&](PageStep& s) { s.states[1] = {s8, w8, 0, {}}; })) << state << why;
+  }
+  const PageSource x{"x", std::nullopt, std::nullopt};
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states.pop_back(); }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states.clear(); }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.signals.resize(65); }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.table_id = 0; }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.step = -1; }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.lab_us = kMaxInteger + 1; }));
+  EXPECT_FALSE(refused_step([](PageStep& s) { s.lab_us = kMaxInteger; }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states[0].since_lab_us = 5; }));  // off
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states[0].since_lab_us = -1; }));
+  EXPECT_TRUE(refused_step([&](PageStep& s) { s.states[0].sources = {x}; }));  // not on
+  EXPECT_TRUE(refused_step([&](PageStep& s) { s.states[0] = {kOn, kNone, 0, std::vector<PageSource>(17, x)}; }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states[0] = {kOn, kNone, 0, {{"", {}, {}}}}; }));
+  EXPECT_TRUE(refused_step(
+      [](PageStep& s) { s.states[0] = {kOn, kNone, 0, {{"x", static_cast<Against>(2), {}}}}; }));
+
+  const auto refused_table = [](auto&& change) {
+    PageTable t = example_table();
+    change(t);
+    return pack(t).empty() && table_id(t) == 0;
+  };
+  EXPECT_FALSE(refused_table([](PageTable&) {}));
+  for (const char* name : {"", "seventeen__bytes_", "a\tb", "a\x7f", "\xff", "\xc0\xaf", "\xed\xa0\x80"})
+    EXPECT_TRUE(refused_table([name](PageTable& t) { t.signals[0].name = name; })) << name;
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.signals[1].name = t.signals[0].name; }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.signals.resize(65, {"s", LineKind::none}); }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.signals[0].line = static_cast<LineKind>(3); }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[1].role = "face_l"; }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[0].floors.pop_back(); }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[0].keypoints[1] = "eye_l"; }));
+  EXPECT_TRUE(refused_table([](PageTable& t) {
+    t.cameras[3].keypoints.clear();
+    for (int i = 0; i < 49; ++i) t.cameras[3].keypoints.push_back("k" + std::to_string(i));
+    t.cameras[3].floors.resize(49);
+  }));
+}

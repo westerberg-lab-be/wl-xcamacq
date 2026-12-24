@@ -1,0 +1,82 @@
+#pragma once
+
+// The page message (docs/contracts/page-message.md): C++ writes it; wl_xspectator/pagemsg.py is the reference reading.
+// The golden files in tests/golden/page-v1/ hold the two to the same bytes. Off the path from image to signal: it
+// allocates.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "xspectator/message.hpp"
+
+namespace xspectator::page {
+
+inline constexpr int kVersion = 1;
+inline constexpr int kStepMs = 50;
+inline constexpr std::array<const char*, 3> kStates{"drowsy", "restless", "looking_away"};  // a step's states' order
+inline constexpr std::size_t kMaxSources = 16;                      // a state's `from`
+inline constexpr std::int64_t kMaxInteger = (std::int64_t{1} << 53) - 1;  // a browser's number keeps every digit
+inline constexpr double kNumberLimit = 1e11;  // a number whose rounded size reaches this is refused
+
+// The whys past the signals contract's (message::Why, 0 to 7).
+inline constexpr std::uint8_t kWhyNoData = 8;
+inline constexpr std::uint8_t kWhyLearning = 9;  // learning its usual
+
+enum class LineKind : std::uint8_t { confidence = 0, level = 1, none = 2 };
+enum class Against : std::uint8_t { sessions = 0, today = 1 };
+
+struct SignalEntry {
+  std::string name;
+  LineKind line = LineKind::none;
+};
+
+struct PageCamera {
+  std::string role;
+  std::vector<std::string> keypoints;
+  std::vector<std::optional<double>> floors;  // one a keypoint; none for null
+};
+
+struct PageTable {
+  std::uint32_t run = 0;
+  std::vector<SignalEntry> signals;
+  std::array<PageCamera, message::kSlots> cameras;
+};
+
+struct PageSignal {
+  std::uint8_t state = 0, why = 0;  // message::State; message::Why, kWhyNoData or kWhyLearning
+  std::optional<double> value, threshold;
+};
+
+struct PageSource {
+  std::string source;
+  std::optional<Against> against;
+  std::optional<double> factor;
+};
+
+struct PageState {
+  std::uint8_t state = 0, why = 0;
+  std::int64_t since_lab_us = 0;
+  std::vector<PageSource> sources;  // the key "from"
+};
+
+struct PageStep {
+  std::uint32_t run = 0;
+  std::uint32_t table_id = 0;
+  std::int64_t step = 0;
+  std::int64_t lab_us = 0;
+  std::vector<PageSignal> signals;  // the table's order
+  std::vector<PageState> states;    // kStates' order: three, or `pack` refuses
+};
+
+/// CRC-32 of the table's JSON with `table_id` absent, 1 where that is 0; 0 if the table breaks a rule.
+std::uint32_t table_id(const PageTable& table);
+
+/// The message's bytes; empty if anything breaks a rule of the contract (a NaN included: "none" is std::nullopt).
+std::string pack(const PageTable& table);
+std::string pack(const PageStep& step);
+
+}  // namespace xspectator::page

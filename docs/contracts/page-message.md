@@ -1,0 +1,99 @@
+# The page message (version 1)
+
+What the behavior page is drawn from (the page's design, `docs/superpowers/specs/2026-12-24-behavior-page-design.md`,
+§4): for each 50 ms step, each named signal's state with its confidence or level and its threshold, and the three
+states judged here. The camera program writes it; the page program and wl-xcon read it. The signals message
+(`signals-message.md`) is unchanged by it.
+
+- **Who owns it:** this repository, until wl-xcon adopts it; a change is then made there first.
+- **Its readings:** Python `wl_xspectator/pagemsg.py` (the reference: `pack_table`, `pack_step`, `unpack`,
+  `check_step`) and C++ `include/xspectator/page_message.hpp` (writes only). Both are held to the golden files in
+  `tests/golden/page-v1/`, which `tools/make_golden_page.py` writes and `--check` compares.
+- **Every name and number in the golden files is a fixture.**
+
+## One form
+
+A message is one JSON object. Its transport is not fixed here; one message is one unit of it.
+
+- ASCII: every character outside ASCII, and every `"` and `\`, is escaped as in the signals message's table (hex
+  digits lowercase, a character above U+FFFF as its two UTF-16 halves). A `/` is not escaped.
+- No whitespace between tokens, and no newline at the end.
+- The keys in the order shown below, and no others.
+- **Whole numbers** (`v`, `run`, `table_id`, `step_ms`, `step`, `lab_us`, `since_lab_us`, `state`, `why`) are plain
+  decimal integers. None passes 2^53 - 1, so a browser reads each without losing a digit. Times are in microseconds
+  for that reason: nanoseconds since 1970 would lose some.
+- **Every other number** (a floor, a value, a threshold, a factor) is `floor(v * 1e4 + 0.5) / 1e4`, computed in
+  double precision with the multiply and the add rounded separately (never fused), then written in the shortest form
+  that reads back the same double, **always with a decimal point and never with an exponent**: 5 is `5.0`, -30 is
+  `-30.0`, 0.00005 is `0.0001`, -0.00005 is `0.0`, and zero is never `-0.0`. `v` must be finite and the result's
+  size under 1e11; otherwise the message is refused. "None" is `null`, never NaN.
+
+A writer refuses what a reader would. Python raises `PageFormatError`; C++ `pack` gives an empty string. A reader
+refuses a message that is not in this form: what it read, written again, must be the bytes it received.
+
+## The table
+
+Sent when the program opens, at every change and once a second.
+
+    {"v":1,"kind":"table","run":R,"table_id":T,"step_ms":50,
+     "signals":[{"name":"licking","line":"confidence"}, ...],
+     "states":["drowsy","restless","looking_away"],
+     "cameras":[{"role":"face_l","keypoints":["eye_l", ...],"floors":[0.6, ...]}, ... ×4]}
+
+| Key | Meaning |
+|---|---|
+| `run` | 0 to 2^32 - 1, drawn when the program starts; a new one is a new run |
+| `table_id` | below |
+| `step_ms` | 50 |
+| `signals` | at most 64, in the order of a step's rows. `line`: `"confidence"`, `"level"` or `"none"` |
+| `states` | exactly these three, in the order of a step's states |
+| `cameras` | exactly four. At most 48 keypoints each; `floors` has one entry a keypoint: the highest floor of the signals that read it, `null` for none |
+
+**Names** (a signal's, a keypoint's, a role, a source's) are 1 to 16 bytes of UTF-8 with no control character
+(U+0000 to U+001F, U+007F). No two signals, no two roles and no two keypoints of one camera have the same name.
+
+**`table_id`** is the CRC-32 the signals message uses (zlib's), of **this message's bytes with `"table_id":T,` taken
+out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC is 0 the id is 1, so an id is never
+0. `run` is in those bytes, so the id changes with the run. A reader refuses a table whose id is not this.
+
+## The step
+
+    {"v":1,"kind":"step","run":R,"table_id":T,"step":N,"lab_us":U,
+     "signals":[[state,why,value,threshold], ...],
+     "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"body_l","against":"today","factor":2.4}]},
+               ... ×3]}
+
+| Key | Meaning |
+|---|---|
+| `run`, `table_id` | the table it is laid out by; `table_id` 1 to 2^32 - 1 |
+| `step` | `floor(mid_rig_ns / 50 000 000)`, the rig's clock; 0 or more |
+| `lab_us` | the step's start in lab time, µs since 1970 UTC; 0 unknown |
+| `signals` | one row for each of the table's signals, in its order: always four entries |
+| `states` | exactly three: drowsy, restless, looking_away |
+
+- **`state`** is the signals contract's: 0 off, 1 on, 2 not measured.
+- **`why`** is its 0 to 7 (0 none, 1 camera, 2 lamp, 3 model, 4 sound input, 5 not calibrated, 6 not set,
+  7 likelihood), plus **8 no data** and **9 learning its usual**.
+- **State 2 if and only if `why` is not 0**, for signals and states.
+- **`value`** is the confidence or the level, and **`threshold`** what it is held against; `null` for none.
+- **`since_lab_us`** is 0 when the state is off, or began at an unknown lab time.
+- **`from`** names what made a state hold: an empty list unless the state is on; at most 16 entries. `source` is a
+  source's name, `against` is `"sessions"`, `"today"` or `null`, `factor` a number or `null`. In both languages the
+  field is called `sources`.
+
+**A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
+number of rows than its signals, uses nothing of the step (`check_step`); `unpack` alone cannot know this.
+
+## The golden files (`tests/golden/page-v1/`)
+
+| File | What |
+|---|---|
+| `table_example.json` | 10 signals, one of each kind of line; floors with `null` among them; a camera with no keypoints |
+| `table_escapes.json` | names JSON must escape; a slash, which it must not; the largest `run` |
+| `table_numbers.json` | 64 signals |
+| `step_example.json` | nothing holds; looking away not calibrated |
+| `step_every_why.json` | one signal for each why |
+| `step_two_states.json` | drowsy and restless at once, with their sources |
+| `step_lab_unknown.json` | `lab_us` and `since_lab_us` 0 |
+| `step_nulls.json` | no value, threshold, comparison or factor; a source's name that is escaped |
+| `step_numbers.json` | numbers of many sizes and the cases of rounding, under `table_numbers.json` |

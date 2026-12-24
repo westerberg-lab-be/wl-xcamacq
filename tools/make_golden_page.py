@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Writes the page message's golden files, `tests/golden/page-v1/`, from `wl_xspectator.pagemsg`.
+
+    python3 tools/make_golden_page.py            # write them
+    python3 tools/make_golden_page.py --check    # say what differs from what the code makes now; exit 1 if anything
+
+Every name and number below is a **fixture**. `tests/cpp/page_message_test.cpp` builds the same messages from its own
+copy of them, so a change here is made there too.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from wl_xspectator import pagemsg as p  # noqa: E402
+
+FOLDER = ROOT / "tests" / "golden" / "page-v1"
+RUN = 0x5EED0001
+LAB_US = 1_766_102_400_000_000  # a lab-clock-like number; nothing is measured here
+STEP = LAB_US // (p.STEP_MS * 1000)
+
+SIGNALS = (
+    ("hand_up_l", "confidence"), ("hand_up_r", "confidence"), ("hand_at_lever", "confidence"),
+    ("mouth_open", "confidence"), ("licking", "confidence"), ("face_to_screen", "confidence"),
+    ("present", "confidence"), ("moving", "confidence"), ("voice", "level"), ("either", "none"),
+)
+
+
+def example_table() -> p.PageTable:
+    cameras = (
+        p.PageCamera("face_l", ("eye_l", "eye_r", "nose"), (0.6, 0.6, None)),
+        p.PageCamera("face_r", ("eye_l", "mouth_top"), (0.9, 0.123456789)),
+        p.PageCamera("body_l", ("hand_l",), (None,)),
+        p.PageCamera("body_r", (), ()),
+    )
+    return p.PageTable(RUN, tuple(p.SignalEntry(*s) for s in SIGNALS), cameras)
+
+
+def escapes_table() -> p.PageTable:
+    """Names that JSON must escape: a quote, a backslash, a slash (which it must not), two- three- and four-byte
+    UTF-8."""
+    cameras = (
+        p.PageCamera('face "l"', ("back\\slash", "a/b", "café", "→ arrow", "smile \U0001F600"), (None,) * 5),
+        p.PageCamera("côté", ("手",), (0.5,)),
+        p.PageCamera("body_l", (), ()),
+        p.PageCamera("body_r", (), ()),
+    )
+    return p.PageTable(2**32 - 1, (p.SignalEntry("signäl", "level"),), cameras)
+
+
+def table_numbers() -> p.PageTable:
+    """As many signals as a table holds, for `step_numbers`."""
+    cameras = tuple(p.PageCamera(role, (), ()) for role in ("face_l", "face_r", "body_l", "body_r"))
+    return p.PageTable(RUN, tuple(p.SignalEntry(f"signal_{i:02d}", "none") for i in range(p.MAX_SIGNALS)), cameras)
+
+
+def _off() -> p.PageState:
+    return p.PageState(p.State.OFF, p.Why.NONE, 0, ())
+
+
+def _looking_away() -> p.PageState:
+    return p.PageState(p.State.NOT_MEASURED, p.Why.NOT_CALIBRATED, 0, ())
+
+
+def _step(table: p.PageTable, signals, states, lab_us: int = LAB_US) -> p.PageStep:
+    return p.PageStep(table.run, p.table_id(table), STEP, lab_us, tuple(signals), tuple(states))
+
+
+def _rows() -> list[p.PageSignal]:
+    rows = []
+    for i in range(len(SIGNALS)):
+        state = p.State.ON if i % 3 == 0 else p.State.OFF
+        rows.append(p.PageSignal(state, p.Why.NONE, (i + 1) / 11, 0.6))
+    rows[8] = p.PageSignal(p.State.ON, p.Why.NONE, -23.456789, -30)
+    return rows
+
+
+def example_step() -> p.PageStep:
+    rows = _rows()
+    rows[0] = p.PageSignal(p.State.ON, p.Why.NONE, 0.9, 0.6)
+    return _step(example_table(), rows, (_off(), _off(), _looking_away()))
+
+
+def _every_why() -> p.PageStep:
+    rows = [p.PageSignal(p.State.ON if why == p.Why.NONE else p.State.NOT_MEASURED, why, None, 0.6) for why in p.Why]
+    states = (
+        p.PageState(p.State.NOT_MEASURED, p.Why.NO_DATA, LAB_US - 3_000_000, ()),
+        p.PageState(p.State.NOT_MEASURED, p.Why.LEARNING, 0, ()),
+        _looking_away(),
+    )
+    return _step(example_table(), rows, states)
+
+
+def _two_states() -> p.PageStep:
+    drowsy = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 61_000_000,
+                         (p.PageSource("face_l", None, None), p.PageSource("face_r", None, None)))
+    restless = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 2_000_000, (
+        p.PageSource("body_l", "sessions", 2.4), p.PageSource("shaking", "today", 10 / 3),
+    ))
+    return _step(example_table(), _rows(), (drowsy, restless, _looking_away()))
+
+
+def _lab_unknown() -> p.PageStep:
+    restless = p.PageState(p.State.ON, p.Why.NONE, 0, (p.PageSource("body_l", "today", 5),))
+    return _step(example_table(), _rows(), (_off(), restless, _looking_away()), lab_us=0)
+
+
+def _nulls() -> p.PageStep:
+    rows = [p.PageSignal(p.State.OFF, p.Why.NONE, None, None) for _ in SIGNALS]
+    drowsy = p.PageState(p.State.ON, p.Why.NONE, 0, (p.PageSource('the "left" é', None, None),))
+    return _step(example_table(), rows, (drowsy, _off(), _looking_away()))
+
+
+def numbers() -> list[float]:
+    """128 doubles over many magnitudes (splitmix64, so that C++ makes the same ones), and after them the cases of
+    rounding: halves, a signed zero and a float's own value. -0.00005 is 0.0 by the rule, and -0.0001 where a
+    compiler fuses the multiply and the add."""
+    scales = (0.001, 1.0, 100.0, 100000.0, 10000000000.0)
+    out, seed = [], 0
+    for i in range(128):
+        seed = (seed + 0x9E3779B97F4A7C15) % 2**64
+        z = seed
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) % 2**64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) % 2**64
+        z ^= z >> 31
+        value = (z >> 11) / 2**53 * scales[i % 5]
+        out.append(-value if i % 2 else value)
+    special = [0.00005, -0.00005, -0.00006, -0.00001, -0.0, 0.0001, 5.0, 99999.99995,
+               10000000000.5, -99999999999.0, 0.10000000149011612]
+    out[: len(special)] = special
+    return out
+
+
+def _numbers_step() -> p.PageStep:
+    values = numbers()
+    rows = [p.PageSignal(p.State.OFF, p.Why.NONE, values[2 * i], values[2 * i + 1]) for i in range(p.MAX_SIGNALS)]
+    return _step(table_numbers(), rows, (_off(), _off(), _looking_away()))
+
+
+def goldens() -> dict[str, bytes]:
+    """Every golden file's name and bytes, as the code makes them now."""
+    tables = {"table_example": example_table(), "table_escapes": escapes_table(), "table_numbers": table_numbers()}
+    steps = {
+        "step_example": example_step(), "step_every_why": _every_why(), "step_two_states": _two_states(),
+        "step_lab_unknown": _lab_unknown(), "step_nulls": _nulls(), "step_numbers": _numbers_step(),
+    }
+    return {**{k: p.pack_table(v) for k, v in tables.items()}, **{k: p.pack_step(v) for k, v in steps.items()}}
+
+
+def check(folder: Path = FOLDER) -> list[str]:
+    """What differs between `folder` and what the code makes now: an empty list if nothing."""
+    made = goldens()
+    found = {path.stem: path.read_bytes() for path in folder.glob("*.json")}
+    problems = [f"{name}.json is missing" for name in made if name not in found]
+    problems += [f"{name}.json is not the code's" for name in made if name in found and found[name] != made[name]]
+    problems += [f"{name}.json is not made by this tool" for name in found if name not in made]
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--check", action="store_true", help="compare, write nothing")
+    args = parser.parse_args(argv)
+    if args.check:
+        problems = check()
+        for problem in problems:
+            print(problem)
+        return 1 if problems else 0
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    for name, data in goldens().items():
+        (FOLDER / f"{name}.json").write_bytes(data)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

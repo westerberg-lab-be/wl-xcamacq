@@ -19,6 +19,7 @@ Closing one removes its line in the commit that does the work.
 **Next free ID: XA-013.**
 
 ## Waiting on the PI
+- **XA-014** Which signed-in people may see the animals' pictures (every lab member, or a named group), and how long a sign-in for them lasts (proposed: 10 minutes, renewed while the page is open). — 2026-12-24, [the page plan's Task 6](superpowers/plans/2026-12-24-behavior-page.md) — ask when wl.works has answered wl-xcon
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 

@@ -65,10 +65,10 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 ## What is next
 - **The behavior page's design is approved** (XA-011): `docs/superpowers/specs/2026-12-24-behavior-page-design.md`. Next
   is its plan, which changes the build plan's Tasks 12 and 13.
-0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze'
+0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. The plan's order from here: Task 1 (`xcore`) waits for
-   wl-xgaze' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
+   wl-xgaze's XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
    the `FetchContent` and Python pins of wl-xgaze, `requires: wl-xgaze`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.

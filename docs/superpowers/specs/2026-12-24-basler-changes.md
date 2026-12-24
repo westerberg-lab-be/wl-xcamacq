@@ -1,6 +1,6 @@
 # What the Basler cameras change in the design
 
-Status: **DRAFT, 2026-12-24, not yet seen by the PI.** It changes §3.1 to §3.3, §3.5 and §12 of
+Status: **DRAFT, 2026-12-24.** The PI decided its two open points that day (§8); the rest is unreviewed. It changes §3.1 to §3.3, §3.5 and §12 of
 `2026-12-16-wl-xcamacq-design.md`; everything else there stands. **Nothing is ordered.** The camera is the PI's
 **tentative** choice of 2026-12-23. No number here is a measurement of our system.
 
@@ -15,18 +15,29 @@ Four **Basler a2A2464-115g5mBAS** a rig: mono, 2448 x 2048 pixels of 3.45 µm, g
 - **Each needs its own 12 to 24 V**, about 5.2 W; it takes no power over the network cable (MAKER). Four draw about
   21 W, more than the 18 W the eye box design counted.
 
-## 2. Picture size: about 2.3 megapixels, in a shape we choose
+## 2. Picture size, and a setting for the body cameras
 | Picture, 8 bits, 100/s | On the wire (COMPUTED) | Through a 2.5G port |
 |---|---|---|
 | 1920 x 1200 | 1.9 Gb/s | fits |
 | 1200 x 1920, upright | 1.9 Gb/s | fits |
 | 2448 x 2048, the whole sensor | 4.0 Gb/s | does not: about 60/s at most |
+| 2448 x 2048 at 50/s | 2.0 Gb/s | fits, about a fifth to spare |
 
-- **Face views: 1920 x 1200. Body views: 1200 x 1920, upright.** §3.1 asks for the whole body down to the feet. Lying,
-  the picture is about 39 cm high with an 8.5 mm lens at 80 cm; upright it is about 62 cm high and 39 cm wide (COMPUTED;
-  the distance is ASSUMED). The camera does not have to be turned: the sensor has the rows.
-- **If 39 cm is too narrow for the arms,** the choices are the whole sensor at about 60/s, or a larger switch. The mock-up
-  tells.
+- **Face views: 1920 x 1200 at 100/s.**
+- **Body views: a setting with two values (the PI, 2026-12-24).**
+
+  | Setting | Picture | Rate | View at 80 cm, 8.5 mm lens (COMPUTED; the distance is ASSUMED) |
+  |---|---|---|---|
+  | **upright** | 1200 x 1920 | 100/s | 39 cm wide, 62 cm high: down to the feet, as §3.1 asks |
+  | **full frame** | 2448 x 2048 | 50/s | 79 cm wide, 66 cm high: outstretched arms too |
+
+- The camera does not have to be turned for the upright picture: the sensor has the rows.
+- **Why 50 and not 60:** triggers are divided from the eye box's 1000 pulses a second, which 60 does not divide. At 50 the body
+  cameras take exactly every second trigger of the face cameras.
+- **What the setting changes:** the eye box gives the body cameras every 20th pulse in place of every 10th (at 500/s, every 10th
+  in place of every 5th). In every other set the body frames are then **not due**, which is neither lost nor late: grouping,
+  pose, the signals message and the files must each say so. Body signals come half as often.
+- It is set before a session and written in its files, never changed during one **[call]**.
 - Pose shrinks the picture anyway: on the one card timed, four cameras at 100/s fit only at 640 x 400
   (`docs/measurements/linux-nvidia/2026-12-24-pose-summary.md`). The recorded video keeps the full size.
 
@@ -53,7 +64,7 @@ The camera attaches these to each picture (MAKER; UNVERIFIED on a real one):
 **Wiring:** the trigger on the isolated input, which needs more than 5 mA; the barcode on one of the two other lines, which
 take 0 to 24 V and read high above 2.0 V (MAKER). The eye box drives both.
 
-**A finer time, if the eye box can log it** (wl-sync's idea, 2026-12-24): each behavior trigger is every 10th eye pulse, and
+**A finer time, if the eye box can log it** (wl-sync's idea, 2026-12-24): each behavior trigger falls on a known eye pulse, and
 the sync box stamps each left-eye exposure. If the eye box logs which pulse each behavior trigger was, a picture's time
 comes from that, and the barcode checks it. It holds only while the left eye camera runs. Asked of the eye tracker.
 
@@ -61,20 +72,30 @@ comes from that, and the barcode checks it. It holds only while the left eye cam
 - **Lenses:** 8.5 mm for the body at 80 cm, 16 mm for the face at 40 cm; both distances are ASSUMED. A 940 nm filter on each.
 - **Exposure: 1 ms, not 2.** Reaching macaques move the wrist at about 0.9 to 1.2 m/s (doi 10.3389/fpsyg.2013.00114): 3 to 4
   pixels of blur in the body view at 1 ms, twice that at 2 ms (COMPUTED).
-- **Two lamps, one a side**, each four LEDs at 940 nm, 1.5 A, **flashed with the exposure**: 1 ms, 100 times a second.
-- **Why they must flash, and cannot fail on:** worst case at the animal's eyes, with the eye lamp's planned 70 W/m²
+- **Two lamps, one a side**, each four LEDs at 940 nm, with a setting of two values (the PI, 2026-12-24):
+  **flash, the default**: 1.5 A for the 1 ms of each exposure, 100 times a second; or **steady**, at a lower current.
+- With the body cameras at 50/s the lamps still flash at 100/s, for the face cameras.
+- **Why the electronics must hold both modes:** worst case at the animal's eyes, with the eye lamp's planned 70 W/m²
   (COMPUTED; the limit is about 90, from §3.2):
 
   | Behavior lamps | They add | Sum with the eye lamp |
   |---|---|---|
-  | flashing as planned | 4 W/m² | 74 |
-  | stuck on, held to 15 % by the electronics | 6 W/m² | 76 |
-  | stuck on, no such limit | 40 W/m² | **110, over** |
+  | flash, as planned | 4 W/m² | 74 |
+  | flash, stuck on, held to 15 % by the electronics | 6 W/m² | 76 |
+  | steady, at its limit | 16 W/m² | 86 |
+  | steady at the flash current, no limit | 40 W/m² | **110, over** |
 
-- **So a limit in the electronics is part of the lamp, not an option.** It holds the lamp's on-time to 15 % whatever its input
-  does, with no program in the way.
-- **WELFARE.** This changes §3.2's "on while a session runs" and the eye box design, which leaves flashing out. The lamps are
-  the eye tracker's welfare item 2: the PI decides the change, and approves the measured light before any animal.
+- **So the limits are part of the lamp, with no program in the way.** At the flash current, the on-time is held to 15 %, whatever
+  the input does. In steady, the current is held to what gives 16 W/m² in all, about 0.6 A a lamp (COMPUTED, taking light as
+  proportional to current).
+- **The setting itself must not be able to do harm:** no single fault, a wrong or broken mode signal included, may give steady
+  light at the flash current. With no mode signal the lamp is in flash, or dark.
+- In steady, a picture gets about two fifths of the flash light at the same exposure (COMPUTED). At 86 of 90, steady leaves little
+  room: the measurement at the animal's eyes is made in both modes.
+- The mode is set before a session, never changed during one, and written in its files **[call]**.
+- **WELFARE.** This changes §3.2's "on while a session runs" and the eye box design, which leaves flashing out.
+  The PI decided the two modes and steady's level **as a design** on 2026-12-24. The lamps are
+  the eye tracker's welfare item 2: the PI sees them as built, and approves the measured light before any animal.
 
 ## 6. The program
 The maker's library is closed, and the PI decided on 2026-12-23 to keep the code that calls it private. This repository keeps
@@ -90,6 +111,7 @@ separately.
 | The face lens keeps only about 17 mm sharp at f/4 (COMPUTED) | the mock-up, and the first pictures |
 | No report was found of this camera working or failing | one camera first |
 
-## 8. For the PI, once the mock-up is planned
-1. The lamps flash with the exposure, with the limit in the electronics (welfare).
-2. The body views upright, 39 cm wide and 62 cm high.
+## 8. What the PI decided, 2026-12-24
+1. The lamps: "switch between flash triggered and steady", flash by default. Steady: "Brighter steady light", up to 16 W/m² at the
+   eyes, 86 with the eye lamp.
+2. The body views: "switch option between 100 fps upright and 60 fps full frame"; then, for the full frame, "50 a second".

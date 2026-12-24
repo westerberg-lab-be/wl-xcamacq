@@ -22,6 +22,8 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-23 | The code that calls the camera maker's library (pylon) stays in a private lab repository; this one keeps only the way in | "Keep that part private" |
 | 2026-12-24 | The plan for the way in and the pylon part is approved: a named socket for camera back ends in the public camera interface, built after `xcore`; one pylon part for the behavior and arcade cameras | "Approve" |
 | 2026-12-24 | The eye cameras' part, which calls the maker's other library, is private too; both live in one private repository, `wl-xpylon` | "Yes, private too"; "Yes, wl-xpylon" |
+| 2026-12-24 | WELFARE, as a design: the behavior lamps have two modes, flash with the exposure (the default) and steady. Steady adds at most 16 W/m² at the eyes, 86 with the eye lamp (computed); the electronics hold a limit in each mode. The measured light still needs his approval before any animal | "switch between flash triggered and steady", default flash; "Brighter steady light" |
+| 2026-12-24 | The body cameras have two settings: upright 1200 x 1920 at 100/s, or the full frame at 50/s | "switch option between 100 fps upright and 60 fps full frame"; then "50 a second" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

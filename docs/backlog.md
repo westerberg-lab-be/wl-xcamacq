@@ -3,20 +3,22 @@
 What is open, one line each: `- **XA-NNN** <title> — <date>, <link> — waits on: <what, or nothing>`.
 Closing one removes its line in the commit that does the work.
 
-**Next free ID: XA-010.**
+**Next free ID: XA-011.**
 
 ## Waiting on another repository
 - **XA-001** Ask wl-xtasks for a block of event codes for the named signals; each code is assigned as a signal is added and shown to the PI (the PI, 2026-12-19). — 2026-12-19, [decisions.md](decisions.md) — waits on: wl-xtasks' answer ([asks/wl-xtasks.md](asks/wl-xtasks.md))
 - **XA-003** Run `tools/export_onnx.py` on a trained DeepLabCut 3 model and compare with DeepLabCut's keypoints: it has run once, on an untrained ResNet-50 from DeepLabCut's default config, where the two agreed within 0.014 px (the plan's Task 4). — 2026-12-19, [model-folder.md](contracts/model-folder.md) — waits on: wl-xeval's first trained model ([asks/wl-xeval.md](asks/wl-xeval.md))
 - **XA-007** Build the pylon part, on simulated cameras first, in the private repository `wl-xpylon` (its `docs/way-in.md`). — 2026-12-24, [decisions.md](decisions.md) — waits on: wl-xeyes' XY-095, then `xcore` (the plan's Task 1), then the way in
+- **XA-010** Body cameras at half the face cameras' rate: "not due" told apart from lost and late in grouping, pose, the signals message and the files. — 2026-12-24, [the draft's §2](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the plan's Task 3b; the message part before wl-xcon builds its reader
 
 ## Waiting on a machine
 - **XA-004** Time pose again on rig 1's RTX 5070 Ti before the cameras are ordered (design §9), with `tools/measure_pose.py`, and look first that its card has all 16 PCIe lanes. On a lab RTX 4080 SUPER (4 lanes), 2026-12-24, four cameras at 100/s fit only at 640 x 400 with a ResNet-50 in FP16. — 2026-12-24, [the record](measurements/linux-nvidia/2026-12-24-pose-summary.md) — waits on: rig 1
 - **XA-005** Find each keypoint's peak on the GPU instead of copying the heatmaps back: XA-004's record shows the copy and the CPU's peak finding take 23.5 of an HRNet-w32's 29.3 ms at 640 x 416, on 4 PCIe lanes. Needed for any HRNet at 100/s. — 2026-12-24, [the record](measurements/linux-nvidia/2026-12-24-pose-summary.md) — waits on: an NVIDIA machine to test it on
 
 ## Waiting on the PI
-- **XA-006** The design's changes for the Basler cameras: the PI's review. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
+- **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 
 ## Waiting on hardware
 - **XA-008** Four cameras through the booth's switch for four hours with no picture lost, before a second rig's switches are bought. — 2026-12-24, [the draft's §3](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the cameras and one switch
-- **XA-009** Design the behavior lamps' limit in the electronics: on-time held to 15 % with no program in the way. WELFARE. — 2026-12-24, [the draft's §5](superpowers/specs/2026-12-24-basler-changes.md) — waits on: XA-006
+- **XA-009** Design the behavior lamps' limits in the electronics: 15 % on-time at the flash current, a lower current in steady, and no single fault that gives steady light at the flash current. WELFARE. — 2026-12-24, [the draft's §5](superpowers/specs/2026-12-24-basler-changes.md) — waits on: nothing; the PI sees the design
+

@@ -3,7 +3,7 @@
 What is open, one line each: `- **XA-NNN** <title> — <date>, <link> — waits on: <what, or nothing>`.
 Closing one removes its line in the commit that does the work.
 
-**Next free ID: XA-006.**
+**Next free ID: XA-010.**
 
 ## Waiting on another repository
 - **XA-001** Ask wl-xtasks for a block of event codes for the named signals; each code is assigned as a signal is added and shown to the PI (the PI, 2026-12-19). — 2026-12-19, [decisions.md](decisions.md) — waits on: wl-xtasks' answer ([asks/wl-xtasks.md](asks/wl-xtasks.md))
@@ -12,3 +12,11 @@ Closing one removes its line in the commit that does the work.
 ## Waiting on a machine
 - **XA-004** Time pose again on rig 1's RTX 5070 Ti before the cameras are ordered (design §9), with `tools/measure_pose.py`, and look first that its card has all 16 PCIe lanes. On a lab RTX 4080 SUPER (4 lanes), 2026-12-24, four cameras at 100/s fit only at 640 x 400 with a ResNet-50 in FP16. — 2026-12-24, [the record](measurements/linux-nvidia/2026-12-24-pose-summary.md) — waits on: rig 1
 - **XA-005** Find each keypoint's peak on the GPU instead of copying the heatmaps back: XA-004's record shows the copy and the CPU's peak finding take 23.5 of an HRNet-w32's 29.3 ms at 640 x 416, on 4 PCIe lanes. Needed for any HRNet at 100/s. — 2026-12-24, [the record](measurements/linux-nvidia/2026-12-24-pose-summary.md) — waits on: an NVIDIA machine to test it on
+
+## Waiting on the PI
+- **XA-006** The design's changes for the Basler cameras: the PI's review. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
+- **XA-007** The way in for camera back ends, and the private part that calls the maker's library: the PI's yes to the plan and to a private repository. — 2026-12-24, [decisions.md](decisions.md) — waits on: the eye tracker's and the arcade's answers, then the PI
+
+## Waiting on hardware
+- **XA-008** Four cameras through the booth's switch for four hours with no picture lost, before a second rig's switches are bought. — 2026-12-24, [the draft's §3](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the cameras and one switch
+- **XA-009** Design the behavior lamps' limit in the electronics: on-time held to 15 % with no program in the way. WELFARE. — 2026-12-24, [the draft's §5](superpowers/specs/2026-12-24-basler-changes.md) — waits on: XA-006

@@ -18,6 +18,8 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-19 | The split waits until wl-xeyes' restart fix (XY-076) is reviewed and merged, so the code moves once | "Wait for XY-076" |
 | 2026-12-19 | Pose and encoding are timed first on a lab workstation with an NVIDIA RTX 40-series card (the model as the PI named it, confirmed on the machine before the record is written); indicative only, repeated on rig 1's camera PC | Named in the dialog |
 | 2026-12-19 | NVIDIA's closed libraries (CUDA, TensorRT, the video encoder) for the GPU build, off by default; DeepLabCut in the offline export tool, once its license is read and recorded | "Allow both" |
+| 2026-12-23 | **Tentative, nothing ordered:** four Basler a2A2464-115g5mBAS a rig, on the network. This replaces "the behavior cameras follow Teledyne FLIR" (2026-12-19) | "the network one for bhv" |
+| 2026-12-23 | The code that calls the camera maker's library (pylon) stays in a private lab repository; this one keeps only the way in | "Keep that part private" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

@@ -94,9 +94,9 @@ holds the design and the reasoning.
 - **wl-xeyes keeps a clean room** (its `CLEANROOM.md`). Whoever changes the shared layer keeps it too:
   never open, fetch, search or quote OpenIris or OpenIrisDPI material.
 
-## No camera is chosen
-- Nothing is ordered, and agents never order. The cameras follow the eye-camera maker, Teledyne FLIR
-  since the PI chose a Blackfly S pair for the eyes (2026-12-19); the model is still the PI's to choose.
+## No camera is ordered
+- Agents never order. The PI's choice is **tentative** (2026-12-23): Basler a2A2464-115g5mBAS, four a rig, on the
+  network. The code that calls the maker's library stays in a private lab repository, never here (the PI, 2026-12-23).
 - **No number that belongs to a camera appears in the code or its defaults.** It comes from the
   camera's file. Every camera sits behind wl-xeyes' one `camera` interface.
 

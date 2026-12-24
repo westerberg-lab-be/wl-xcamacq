@@ -2,11 +2,14 @@
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
 //   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
+//                     [--steps FILE [--lab FILE]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
-// on its own line. A test tool, never in a session.
+// on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
+// its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown). A test tool,
+// never in a session.
 
 #include <cmath>
 #include <cstdint>
@@ -20,6 +23,7 @@
 #include <vector>
 
 #include "xspectator/daq.hpp"
+#include "xspectator/lines.hpp"
 #include "xspectator/message.hpp"
 #include "xspectator/signals.hpp"
 #include "xspectator/sound.hpp"
@@ -88,6 +92,23 @@ int run(std::map<std::string, std::string>& args) {
   std::vector<message::Keypoint> k(keypoints);
   std::vector<float> f(features);
   std::vector<message::SignalState> states(count);
+  Lines lines(set);
+  Steps steps(count, std::int64_t{page::kStepMs} * 1'000'000);
+  std::vector<Line> drawn(count);
+  const auto page_table = page::page_table(set, *table, 1);
+  const std::uint32_t page_id = page::table_id(page_table);
+  std::ofstream messages;
+  std::vector<std::byte> lab;
+  if (args.count("--steps")) {
+    messages.open(args["--steps"], std::ios::binary);
+    const std::string packed = page::pack(page_table);
+    if (packed.empty()) throw std::runtime_error("the page's table breaks a rule");
+    messages << packed << '\n';
+  }
+  if (args.count("--lab")) {
+    lab = bytes_of(args["--lab"]);
+    if (lab.size() != sets.size() / record * 8) throw std::runtime_error("the lab file is not one time a set");
+  }
   std::optional<daq::Block> pending;
   bool card_over = false;
   const std::int64_t window_ns = daq::ns_of_ms(set.sound.window_ms);
@@ -121,6 +142,23 @@ int run(std::map<std::string, std::string>& args) {
       }
     }
     signals.step(number, k, std::span<const std::uint8_t, 4>(status), f, states);
+    if (messages.is_open()) {
+      lines.step(k, std::span<const std::uint8_t, 4>(status), f, drawn);
+      message::RecordView view;
+      view.set = number;
+      view.mid_rig_ns = start + (end - start) / 2;
+      if (!lab.empty()) std::memcpy(&view.mid_lab_ns, lab.data() + at / record * 8, 8);
+      view.signals = states;
+      if (auto step = steps.add(view, drawn)) {
+        step->run = page_table.run;
+        step->table_id = page_id;
+        step->states.assign(page::kStates.size(), {static_cast<std::uint8_t>(message::State::not_measured),
+                                                  page::kWhyNoData, 0, {}});
+        const std::string packed = page::pack(*step);
+        if (packed.empty()) throw std::runtime_error("a step breaks a rule of the page message");
+        messages << packed << '\n';
+      }
+    }
     for (float v : f) put(out, v);
     put<std::uint8_t>(out, by_arrival ? 1 : 0);
     for (const auto& s : states) {

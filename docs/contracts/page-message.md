@@ -84,6 +84,43 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 **A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
 number of rows than its signals, uses nothing of the step (`check_step`); `unpack` alone cannot know this.
 
+## Lines: the confidence or level of a set
+
+C++ `include/xspectator/lines.hpp` (`Lines`, `page_table`); Python `wl_xspectator/linesref.py`, the reference and the
+judge. `tests/test_lines.py` requires the same bytes from both.
+
+| Kind (signals contract) | `value` | `threshold` | Table's `line` |
+|---|---|---|---|
+| `inside`, `seen`, `apart`, `moving` | the lowest likelihood of the keypoints read, the reference pair included | `floor` | `confidence` |
+| `present` | the k-th highest likelihood, k = ceil(share × n), at least 1 | `floor` | `confidence` |
+| `sound` | the feature | `above` | `level` |
+| `any`, `all` | of the member chosen, below | that member's | `level` if every member's is, else `confidence` |
+
+- A camera whose slot's status is not 0, a pair (not calibrated), inputs of the wrong size, or a value that is not
+  finite give no value; the threshold stays. In `present`, a likelihood that is NaN counts as the lowest.
+- A floor's threshold is the least f32 at or above it, so an f32 likelihood is under it exactly when it is under the
+  floor. Rounding to four decimals for the message comes after, and can hide a difference under 0.0001.
+- **`any`, `all`:** of the members whose line is a confidence and that have a value now, the one with the least
+  `value - threshold`, the first in `of` on a tie. A member that is itself an `any` or `all` stands for its own chosen
+  member. With confidence members and none with a value: no value, and the first such member's threshold; a sound's
+  level is never drawn on a confidence line. With only sounds: the first member's level.
+- **The table's floors:** a keypoint's is the highest `floor` of the signals that read it (an `apart`'s or `moving`'s
+  reference pair included), `null` for none. A signal on a pair reads no camera's keypoint.
+
+## Steps: the sets of 50 ms
+
+`Steps` gathers sets by `step = floor(mid_rig_ns / 50 000 000)` and gives a step once a set of a later one arrives, so
+the last step before the sets stop is not given. Its caller fills `run`, `table_id` and `states`.
+
+- **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8) for every
+  signal and state: a reader shows it so, and never carries the step before it across.
+- **A signal's state** is on if any of its sets was on; else not measured, with the lowest `why`, if any was; else off.
+- **`value`** is the step's lowest confidence or highest level, among the sets that have one, with that set's
+  `threshold` (the first such set on a tie). With none, `value` is `null` and `threshold` the first set's that has one.
+- **`lab_us`** is from the step's first set that knows lab time: `mid_lab_ns` less that set's time into the step, in
+  whole µs rounded down; 0 where no set knows it.
+- A set of an earlier step than the one being gathered is left out, so a number is never sent twice.
+
 ## The golden files (`tests/golden/page-v1/`)
 
 | File | What |

@@ -11,12 +11,12 @@ from __future__ import annotations
 import math
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
-from wl_xspectator import message, rig, signalsref, simrig, simsound
+from wl_xspectator import message, pagemsg, rig, signalsref, simrig, simsound
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = Path(os.environ.get("XSPECTATOR_BUILD", ROOT / "build"))
@@ -121,13 +121,25 @@ def _out_dtype(features: int, signals: int) -> np.dtype:
                      ("signals", [("state", "u1"), ("why", "u1"), ("changes", "<u2")], (signals,))])
 
 
+STEPS_RUN = 1  # the run the replay's page messages carry
+
+
+def filled(step: pagemsg.PageStep, table: pagemsg.PageTable) -> pagemsg.PageStep:
+    """`Steps`' step as `xspectator_replay` sends it: the table's run and id, and three states not measured, no data
+    (the states' judge is not part of the replay)."""
+    unknown = pagemsg.PageState(pagemsg.State.NOT_MEASURED, pagemsg.Why.NO_DATA, 0, ())
+    return replace(step, run=table.run, table_id=pagemsg.table_id(table), states=(unknown,) * len(pagemsg.STATES))
+
+
 def table_message(table: message.Table) -> bytes:
     return message.pack_table(message.Header(message.Kind.TABLE, 1, message.table_id(table), 0), table)
 
 
 def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, inputs: Inputs,
-        daq_file: Path | None = None, lag_ms: float = 0.0) -> Said:
-    """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal file."""
+        daq_file: Path | None = None, lag_ms: float = 0.0, steps_file: Path | None = None, lab_ns=None) -> Said:
+    """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal file.
+    `steps_file` takes the page messages; `lab_ns` is each set's middle in lab time (0 unknown, and all 0 if left
+    out)."""
     assert REPLAY.exists(), f"{REPLAY} is not built: build the C++ first (CHECKPOINT.md)"
     folder.mkdir(parents=True, exist_ok=True)
     k, f = inputs.keypoints.shape[1], inputs.features.shape[1]
@@ -140,6 +152,11 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
                repr(float(rate_hz)), "--sets", str(folder / "sets.bin"), "--out", str(folder / "out.bin")]
     if daq_file is not None:
         command += ["--daq", str(daq_file), "--lag-ms", repr(float(lag_ms))]
+    if steps_file is not None:
+        command += ["--steps", str(steps_file)]
+    if lab_ns is not None:
+        (folder / "lab.bin").write_bytes(np.asarray(lab_ns, "<i8").tobytes())
+        command += ["--lab", str(folder / "lab.bin")]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode == 2:
         raise Refused(done.stderr.splitlines()[0] if done.stderr else "", done.stderr)

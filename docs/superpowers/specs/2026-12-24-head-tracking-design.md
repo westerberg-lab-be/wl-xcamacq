@@ -1,6 +1,6 @@
 # Head tracking without a head post: design
 
-**Status:** draft for the PI's approval, 2026-12-24. Nothing is built or ordered from it before that.
+**Status:** approved by the PI, 2026-12-24. Nothing is ordered from it, and it allows no head-free animal (§3).
 **Changes** the design of 2026-12-16 in §3.1 (a fifth camera), §3.2 (lamps), §4.4 (new signals), §4.5 (looking away) and §8
 (calibration), and the Basler draft of 2026-12-24.
 
@@ -53,6 +53,7 @@ The infrared limit so far holds for eyes at one place. A free head can come clos
 - **Nothing here switches a lamp. The PI approves the measured light, as built, before any head-free animal.** This document
   approves nothing for an animal.
 - **The eye cameras keep running in the dark, their pictures not saved [call]:** their exposures give our pictures the finer time.
+  New work for wl-xgaze: today its tracker would report the eyes as lost and the lamp as dim.
 
 ## 4. From pictures to a head
 1. **Points.** The model finds each face point in the front and side pictures, as now.

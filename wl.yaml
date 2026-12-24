@@ -1,7 +1,7 @@
 # wl-xspectator, created 2026-12-19 on the PI's approval of its design that day,
 # as wl-xcamacq; named wl-xspectator since 2026-12-23.
 # First named wl-camacq, on 2026-11-20 for camera frame capture; narrowed to the
-# behavior cameras on 2026-12-12 when the eye cameras became wl-xeyes'.
+# behavior cameras on 2026-12-12 when the eye cameras became wl-xgaze'.
 schema: 1
 slug: wl-xspectator
 class: application
@@ -13,7 +13,7 @@ summary: >-
   The lab's behavior-sensing system. On the rig's camera PC it runs the
   behavior cameras, tracks face, hands and mouth live with trained pose models
   on the GPU, turns them into named signals for wl-xcon, and records the video
-  and measurements for wl-xpreproc. It is to share wl-xeyes' lower layer as a
+  and measurements for wl-xpreproc. It is to share wl-xgaze' lower layer as a
   library: planned, not built yet.
 
 status:
@@ -37,7 +37,7 @@ third_party:
       on every push and with its clang++ as well in the full check.
   - name: cmake
     constraint: ">=3.28"
-    why: Builds the C++ side. 3.28 is Ubuntu 24.04's, as in wl-xeyes.
+    why: Builds the C++ side. 3.28 is Ubuntu 24.04's, as in wl-xgaze.
   - name: googletest
     constraint: ">=1.18"
     why: The C++ tests. Fetched by hash when not installed; never shipped.
@@ -45,12 +45,12 @@ third_party:
     constraint: "==3.12.0"
     why: >-
       Reads and writes the signals message's table in C++. Fetched by hash
-      under wl-xeyes' declaration; its headers only.
+      under wl-xgaze' declaration; its headers only.
   - name: tomlplusplus
     constraint: "==3.5.1"
     why: >-
       Reads the signal file and the acquisition card's file in C++. Fetched
-      by hash under wl-xeyes' declaration; its headers only.
+      by hash under wl-xgaze' declaration; its headers only.
   - name: onnxruntime
     constraint: "==1.32.0"
     why: >-
@@ -96,7 +96,7 @@ third_party:
   - name: python
     constraint: ">=3.11"
     why: >-
-      The reference readers, tests and tools. The floor wl-xeyes has. Nothing
+      The reference readers, tests and tools. The floor wl-xgaze has. Nothing
       in Python runs in a session's live path.
   - name: numpy
     constraint: ">=2"

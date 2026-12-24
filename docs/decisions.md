@@ -1,7 +1,7 @@
 # Decisions
 
 What the PI decided for wl-xspectator (named wl-xcamacq until 2026-12-23), with the date and how it was
-asked. Quoted words are his choices in the question dialog. A later decision overrides an earlier one. The
+asked. The eye tracker, wl-xeyes in the entries up to 2026-12-24, is now wl-xgaze. Quoted words are his choices in the question dialog. A later decision overrides an earlier one. The
 design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reasoning.
 
 | Date | Decision | Asked as |

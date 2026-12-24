@@ -11,10 +11,10 @@ both again (below).
 (2026-12-23) is the Basler a2A2464-115g5mBAS, four a rig, on the network; what it changes in the design is a draft, `docs/superpowers/specs/2026-12-24-basler-changes.md` (XA-006).
 
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
-  copied from wl-xeyes) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
+  copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files
   (`tests/golden/message-v1/`, `tools/make_golden.py`), the CRC-32 (`include/xspectator/crc32.hpp`) and the counting
-  `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xpreproc and wl-xeyes
+  `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xpreproc and wl-xgaze
   are in `docs/asks/`; XA-002 is closed by them.
 - **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xspectator/pose.hpp`), turns four frames into
   keypoints in full-sensor pixels. `CpuPose` runs the model on ONNX Runtime 1.32.0 (the stand-in; the GPU's is Task
@@ -63,12 +63,14 @@ On an NVIDIA machine, `-DXSPECTATOR_GPU=ON` (CUDA's toolkit and TensorRT's devel
 TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
 
 ## What is next
-0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xeyes'
+- **The behavior page's design waits for the PI** (XA-011): `docs/superpowers/specs/2026-12-24-behavior-page-design.md`. Approved,
+  it goes to a plan and to `docs/asks/wl-xcon.md`; wl-xcon builds nothing before that.
+0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze'
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. The plan's order from here: Task 1 (`xcore`) waits for
-   wl-xeyes' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
+   wl-xgaze' XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
-   the `FetchContent` and Python pins of wl-xeyes, `requires: wl-xeyes`). It reads the same camera and rig files, golden
+   the `FetchContent` and Python pins of wl-xgaze, `requires: wl-xgaze`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.
 2. The full check (`ci.yml`, started by hand) has not run: nothing is pushed. It runs once, before the merge ask.
 3. Pose time again on rig 1's RTX 5070 Ti, before the cameras are ordered (XA-004).

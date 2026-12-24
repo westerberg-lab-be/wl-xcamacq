@@ -7,7 +7,7 @@ cameras, tracks body parts (face, hands, mouth) live with trained pose models on
 named signals (for example, a hand on the touch bar or the mouth at the spout) and sends those to the
 experiment controller, wl-xcon. It records the video and the measurements for offline analysis.
 
-It shares the lower layer of wl-xeyes, the lab's eye tracker, as a library: cameras, timing, recording
+It shares the lower layer of wl-xgaze, the lab's eye tracker, as a library: cameras, timing, recording
 and the console's link.
 
 **Status:** design approved 2026-12-19; the build has begun: the message to wl-xcon is fixed byte by byte

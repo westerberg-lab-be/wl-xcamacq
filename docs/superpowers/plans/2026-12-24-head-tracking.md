@@ -5,7 +5,7 @@
 > The PI's process rule governs (2026-11-07): **a fresh builder per task, no per-task review, one whole-build review at
 > the end.** A builder sees its own task, everything above Task 1, the spec, and earlier tasks' Interfaces.
 
-**Status: written 2026-12-24, waits for the PI's approval. Nothing built.**
+**Status: approved by the PI 2026-12-24, Tasks 1 to 9 to build now; Task 10's row only after the yes to its sketch.**
 
 **Goal:** from simulated pictures of a head that moves freely, its position and angles with an honest error, and the named
 signals a task can use, in messages wl-xcon can build its reader on.

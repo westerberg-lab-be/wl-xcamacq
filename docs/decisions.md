@@ -46,6 +46,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | The head tracking design is approved, my calls in it included | "Approve" |
 | 2026-12-24 | The behavior page is right as clicked through; the console's session builds its page to match | "Yes, like this" |
 | 2026-12-24 | The behavior cameras' live and past pictures are shown only after a sign-in, inside the lab too (closes XA-012) | "Only after a sign-in" |
+| 2026-12-24 | Build head tracking by its plan, Tasks 1 to 9, in simulation; OpenCV for the calibration tool only | "Yes, build steps 1 to 9" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

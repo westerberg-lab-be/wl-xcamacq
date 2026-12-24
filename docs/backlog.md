@@ -20,5 +20,5 @@ Closing one removes its line in the commit that does the work.
 
 ## Waiting on hardware
 - **XA-008** Four cameras through the booth's switch for four hours with no picture lost, before a second rig's switches are bought. — 2026-12-24, [the draft's §3](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the cameras and one switch
-- **XA-009** Design the behavior lamps' limits in the electronics: 15 % on-time at the flash current, a lower current in steady, and no single fault that gives steady light at the flash current. WELFARE. — 2026-12-24, [the draft's §5](superpowers/specs/2026-12-24-basler-changes.md) — waits on: nothing; the PI sees the design
+- **XA-009** Design the behavior lamps' limits in the electronics: 15 % on-time at the flash current, a lower current in steady, and no single fault that gives steady light at the flash current. WELFARE. — 2026-12-24, [the draft's §5](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the choice of lamp, on hold since 2026-12-24 until the camera maker says whether it can supply a bar light at 940 nm (its listed ones are 850 nm, the eye lamp's band); then the PI sees the design
 

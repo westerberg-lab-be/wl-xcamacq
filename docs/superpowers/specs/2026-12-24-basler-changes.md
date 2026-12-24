@@ -69,6 +69,9 @@ the sync box stamps each left-eye exposure. If the eye box logs which pulse each
 comes from that, and the barcode checks it. It holds only while the left eye camera runs. Asked of the eye tracker.
 
 ## 5. Lenses, filters, lamps (paper only; a cardboard mock-up comes first)
+- **The lamp itself is on hold (the PI, 2026-12-24)** until Basler says whether it can supply a bar light at 940 nm; its manual lists
+  infrared bars at 850 nm only, the eye lamp's own band. The PI's idea for the place: one bar on the left and one on the right edge
+  of the monitor. The light figures below are for LED modules at 60 cm and must be worked out again for any other lamp or place.
 - **Lenses:** 8.5 mm for the body at 80 cm, 16 mm for the face at 40 cm; both distances are ASSUMED. A 940 nm filter on each.
 - **Exposure: 1 ms, not 2.** Reaching macaques move the wrist at about 0.9 to 1.2 m/s (doi 10.3389/fpsyg.2013.00114): 3 to 4
   pixels of blur in the body view at 1 ms, twice that at 2 ms (COMPUTED).

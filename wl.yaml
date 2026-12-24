@@ -103,6 +103,11 @@ third_party:
     why: >-
       The tests' random buffers; the simulated rig and the reference judges
       from the plan's Task 3 on. Never in a session.
+  - name: pillow
+    constraint: ">=12"
+    why: >-
+      The behavior page's own program on the camera computer: makes its small
+      pictures JPEG. Never in the camera program.
   - name: pytest
     constraint: ">=8"
     why: The Python tests. Tests only.

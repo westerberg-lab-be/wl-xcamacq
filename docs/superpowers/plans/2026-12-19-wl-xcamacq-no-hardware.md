@@ -779,6 +779,9 @@ destination: the original stays, an event says so, the next try works); `test_no
 
 ### Task 12: Control, pictures, models, mounts and the lamp check, and mock-ups (§3.2, §4.3, §5, §6, §8, §10 step 8)
 
+> **Changed on 2026-12-24** by `docs/superpowers/plans/2026-12-24-behavior-page.md`: the mock-ups of "always" and "session" are
+> its Task 5.
+
 **Files:** create `include/xcamacq/control.hpp`, `src/control.cpp`, `include/xcamacq/preview.hpp`, `src/preview.cpp`,
 `include/xcamacq/mounts.hpp`, `src/mounts.cpp`, `docs/contracts/control.md`, `tests/golden/control-v1/`,
 `tools/make_golden_control.py`, `tools/make_mockups.py`, `docs/mockups/*.html`; tests `tests/test_control.py`,
@@ -816,6 +819,9 @@ between trials while a camera is lost, the pages).
 **Commit:** `Answer the console: commands, pictures, models, mounts, the lamp check, and mock-ups`
 
 ### Task 13: The state warnings (§4.5)
+
+> **Changed on 2026-12-24** by `docs/superpowers/plans/2026-12-24-behavior-page.md`: `drowsy`, `agitated` and `looking_away` are
+> its Task 3; `pose_slow` and `not_own_model` stay here.
 
 **Files:** create `include/xcamacq/warnings.hpp`, `src/warnings.cpp`, `docs/contracts/warnings.md`,
 `tests/fixtures/warnings/example.toml`; tests `tests/test_warnings.py`.

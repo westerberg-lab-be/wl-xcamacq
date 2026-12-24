@@ -185,7 +185,7 @@ Pillow; packages), `wl.yaml`, `docs/dependencies.md` (Pillow's license read from
   px) and `scale` picture px per sensor px; `Store(settings)` with `add_message(bytes)`, `add_picture(Picture)`, `table()`,
   `steps(since: int)`, `newest()`, `past(lab_us)`; `Source`, an iterator of messages and pictures, and `FolderSource(path,
   speed)`; `write_folder(path, messages, pictures)`.
-- `python -m wl_xspectator.page --config FILE --folder DIR`. The config: `bind`, `port`, `allow_origin`, `keep_s`, `keep_per_s`,
+- `python -m wl_xspectator.page --config FILE --folder DIR`. The config: `bind`, `port`, `host_names`, `allow_origins`, `keep_s`, `keep_per_s`,
   `past_within_ms`, `gap_s`, `live_after_s`, `jpeg_quality`, `display_floor`, and `[signal.<name>] label, group`. All
   required but the labels; a label for no signal is refused.
 
@@ -197,14 +197,17 @@ Pillow; packages), `wl.yaml`, `docs/dependencies.md` (Pillow's license read from
 | `/picture/<slot>/<set>.jpg` | that picture, or 404 |
 | `/past?lab_us=N` | per slot the nearest kept picture's notice, or null when none lies within `past_within_ms` |
 
-  Any other method is 405, any other path 404. `Access-Control-Allow-Origin` is `allow_origin` exactly, never `*`.
+  Any other method is 405, any other path 404. `Access-Control-Allow-Origin` is the asking origin when it is one of
+  `allow_origins`, else absent, never `*`. A request whose `Host` is not one of `host_names` is 421 (wl-xcon's condition).
+- The page fetches pictures by script and draws them as `blob:`, so wl-xcon's page needs to allow this address only in
+  `connect-src`.
 - Memory is bounded: `keep_s × keep_per_s` pictures a camera, as JPEG; the oldest goes first. Each browser has a bounded
   queue; when full its picture notices go first, then it is disconnected, and reconnecting refills it from `/steps`.
 
 - [ ] **Tests first:** `test_past_gives_the_nearest_picture_and_its_true_time`; `test_a_moment_not_kept_is_null_not_the_nearest`;
   `test_memory_stops_growing`; `test_a_page_opened_late_gets_the_last_minute`; `test_a_new_run_starts_the_store_over`;
   `test_a_stuck_browser_costs_the_others_nothing`; `test_nothing_but_get` (POST, PUT, DELETE: 405);
-  `test_only_the_named_origin`; `test_every_setting_is_required_by_name`; `test_a_bad_message_is_counted_and_the_rest_go_on`.
+  `test_only_the_named_origins`; `test_only_its_own_host_name`; `test_every_setting_is_required_by_name`; `test_a_bad_message_is_counted_and_the_rest_go_on`.
 - [ ] **Implement, suites pass, `wl-check` clean.** **Commit:** `Serve the behavior page its rows and pictures, live and past`
 
 ### Task 5: The page to click through (§2, §7)
@@ -239,10 +242,17 @@ wl-xgaze's `docs/mockups/`, declared under `tools:` in `wl.yaml` with `forked_fr
 
 ### Task 6: Into the camera program (waits)
 
-**Waits on** the build plan's Tasks 1 (`xcore`), 8 (the program) and 12 (`Preview`), and on wl-xcon's answer: which network
-reaches the camera computer, and who may open the page.
+**Waits on** the build plan's Tasks 1 (`xcore`), 8 (the program) and 12 (`Preview`), and on:
+- **the PI: who may see the pictures** (XA-012). Anyone on the lab network can read the console without a sign-in today;
+  live and past pictures of an animal are more than numbers. With a sign-in, the page sends the console's own token and
+  this program checks it offline, as wl-xcon's `wl_xcon/signin.py` does; the page at the rig computer has no token and
+  needs its own rule.
+- **a name and a certificate** for the camera computer (wl-xcon's XC-151). The console opens over plain http at the rig
+  and over https elsewhere, and a browser refuses plain-http data inside an https page. The network is the lab's,
+  through the camera computer's own port; nothing is relayed through the task computer (wl-xcon, 2026-12-24).
 
-**Files:** create `include/xspectator/page_thread.hpp`, `src/page_thread.cpp`, `tests/test_page_session.py`; modify the
+**Files:** create `include/xspectator/page_thread.hpp`, `src/page_thread.cpp`, `tests/test_page_session.py`; modify
+`wl_xspectator/page/server.py` (https, and the PI's rule on who may look), the
 program's main, `src/preview.cpp`, `wl_xspectator/page/source.py` (`LinkSource`, over xcore's preview publisher).
 
 **Interfaces:** `PageThread` reads the records the path published, runs `Lines`, `Steps` and `States`, and publishes

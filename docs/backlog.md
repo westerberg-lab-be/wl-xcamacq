@@ -3,7 +3,7 @@
 What is open, one line each: `- **XA-NNN** <title> — <date>, <link> — waits on: <what, or nothing>`.
 Closing one removes its line in the commit that does the work.
 
-**Next free ID: XA-012.**
+**Next free ID: XA-013.**
 
 ## Waiting on another repository
 - **XA-001** Ask wl-xtasks for a block of event codes for the named signals; each code is assigned as a signal is added and shown to the PI (the PI, 2026-12-19). — 2026-12-19, [decisions.md](decisions.md) — waits on: wl-xtasks' answer ([asks/wl-xtasks.md](asks/wl-xtasks.md))
@@ -19,6 +19,7 @@ Closing one removes its line in the commit that does the work.
 - **XA-011** Build the behavior page's part here, by its plan; the design is approved. — 2026-12-24, [the design](superpowers/specs/2026-12-24-behavior-page-design.md) — building by [the plan](superpowers/plans/2026-12-24-behavior-page.md) — waits on: nothing for Tasks 1 to 5; Task 6 on the build plan's Tasks 1, 8 and 12
 
 ## Waiting on the PI
+- **XA-012** Who may see the behavior cameras' live and past pictures in a browser: anyone on the lab network, as the console's numbers today, or only after a sign-in. — 2026-12-24, [the plan's Task 6](superpowers/plans/2026-12-24-behavior-page.md) — waits on: the PI, asked with the page to click through
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 
 ## Waiting on hardware

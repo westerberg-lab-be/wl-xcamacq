@@ -60,8 +60,8 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 
     {"v":1,"kind":"step","run":R,"table_id":T,"step":N,"lab_us":U,
      "signals":[[state,why,value,threshold], ...],
-     "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"body_l","against":"today","factor":2.4}]},
-               ... ×3]}
+     "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"shaking","against":"today","factor":2.4}],
+                "out":[{"source":"body_l","why":1}],"usual":["past","today"]}, ... ×3]}
 
 | Key | Meaning |
 |---|---|
@@ -80,6 +80,13 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 - **`from`** names what made a state hold: an empty list unless the state is on; at most 16 entries. `source` is a
   source's name, `against` is `"sessions"`, `"today"` or `null`, `factor` a number or `null`. In both languages the
   field is called `sources`.
+- **`out`** names the state's sources that are **not measured** now and so take no part in it, each with its `why` (1 to
+  9): at most 16, each once, and none that `from` names. A state can be off or on with some of its sources out; a
+  reader says so, and never shows such an "off" as if all had judged.
+- **`usual`** says which usuals the state is judged against now: `"past"` (the last sessions, `sessions` in `from`),
+  `"today"`, both in that order, or none (`[]`). It is empty for a state that is not measured, or that has no usual.
+  `["today"]` alone is a page's "not enough history".
+- `looking_away` has neither yet: both lists are empty.
 - **How the states are judged,** and which set's state a step carries: `states.md`.
 
 **A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
@@ -113,7 +120,7 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 `Steps` gathers sets by `step = floor(mid_rig_ns / 50 000 000)` and gives a step once a set of a later one arrives, so
 the last step before the sets stop is not given. Its caller fills `run`, `table_id` and `states`.
 
-- **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8) for every
+- **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8, with `out` and `usual` empty) for every
   signal and state: a reader shows it so, and never carries the step before it across.
 - **A signal's state** is on if any of its sets was on; else not measured, with the lowest `why`, if any was; else off.
 - **`value`** is the step's lowest confidence or highest level, among the sets that have one, with that set's
@@ -134,4 +141,5 @@ the last step before the sets stop is not given. Its caller fills `run`, `table_
 | `step_two_states.json` | drowsy and restless at once, with their sources |
 | `step_lab_unknown.json` | `lab_us` and `since_lab_us` 0 |
 | `step_nulls.json` | no value, threshold, comparison or factor; a source's name that is escaped |
+| `step_out_and_usual.json` | states judged with some sources out, one against today alone |
 | `step_numbers.json` | numbers of many sizes and the cases of rounding, under `table_numbers.json` |

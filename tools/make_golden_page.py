@@ -90,7 +90,8 @@ def _every_why() -> p.PageStep:
     rows = [p.PageSignal(p.State.ON if why == p.Why.NONE else p.State.NOT_MEASURED, why, None, 0.6) for why in p.Why]
     states = (
         p.PageState(p.State.NOT_MEASURED, p.Why.NO_DATA, LAB_US - 3_000_000, ()),
-        p.PageState(p.State.NOT_MEASURED, p.Why.LEARNING, 0, ()),
+        p.PageState(p.State.NOT_MEASURED, p.Why.LEARNING, 0, (),
+                    (p.PageOut("body_l", p.Why.LEARNING), p.PageOut("shaking", p.Why.SOUND_INPUT))),
         _looking_away(),
     )
     return _step(example_table(), rows, states)
@@ -101,13 +102,22 @@ def _two_states() -> p.PageStep:
                          (p.PageSource("face_l", None, None), p.PageSource("face_r", None, None)))
     restless = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 2_000_000, (
         p.PageSource("body_l", "sessions", 2.4), p.PageSource("shaking", "today", 10 / 3),
-    ))
+    ), (), ("past", "today"))
     return _step(example_table(), _rows(), (drowsy, restless, _looking_away()))
 
 
 def _lab_unknown() -> p.PageStep:
     restless = p.PageState(p.State.ON, p.Why.NONE, 0, (p.PageSource("body_l", "today", 5),))
     return _step(example_table(), _rows(), (_off(), restless, _looking_away()), lab_us=0)
+
+
+def _out_and_usual() -> p.PageStep:
+    """Judged without some of its sources: a face camera whose points are unsure; a body camera lost and one whose
+    usual is not known yet, the shaking judged by today alone."""
+    drowsy = p.PageState(p.State.OFF, p.Why.NONE, 0, (), (p.PageOut("face_r", p.Why.LIKELIHOOD),))
+    restless = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 2_000_000, (p.PageSource("shaking", "today", 1.9),),
+                           (p.PageOut("body_l", p.Why.CAMERA), p.PageOut("body_r", p.Why.LEARNING)), ("today",))
+    return _step(example_table(), _rows(), (drowsy, restless, _looking_away()))
 
 
 def _nulls() -> p.PageStep:
@@ -148,6 +158,7 @@ def goldens() -> dict[str, bytes]:
     steps = {
         "step_example": example_step(), "step_every_why": _every_why(), "step_two_states": _two_states(),
         "step_lab_unknown": _lab_unknown(), "step_nulls": _nulls(), "step_numbers": _numbers_step(),
+        "step_out_and_usual": _out_and_usual(),
     }
     return {**{k: p.pack_table(v) for k, v in tables.items()}, **{k: p.pack_step(v) for k, v in steps.items()}}
 

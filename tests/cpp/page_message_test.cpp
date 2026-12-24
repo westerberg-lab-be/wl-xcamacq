@@ -93,20 +93,30 @@ PageStep every_why() {
   for (std::uint8_t why = 0; why <= kWhyLearning; ++why)
     r.push_back({why == 0 ? kOn : kNot, why, std::nullopt, 0.6});
   return step_of(example_table(), r,
-                 {{kNot, kWhyNoData, kLabUs - 3'000'000, {}}, {kNot, kWhyLearning, 0, {}}, looking_away()});
+                 {{kNot, kWhyNoData, kLabUs - 3'000'000, {}},
+                  {kNot, kWhyLearning, 0, {}, {{"body_l", kWhyLearning}, {"shaking", 4}}},
+                  looking_away()});
 }
 
 PageStep two_states() {
   const PageState drowsy{kOn, kNone, kLabUs - 61'000'000,
                          {{"face_l", std::nullopt, std::nullopt}, {"face_r", std::nullopt, std::nullopt}}};
   const PageState restless{kOn, kNone, kLabUs - 2'000'000,
-                           {{"body_l", Against::sessions, 2.4}, {"shaking", Against::today, 10.0 / 3.0}}};
+                           {{"body_l", Against::sessions, 2.4}, {"shaking", Against::today, 10.0 / 3.0}},
+                           {}, true, true};
   return step_of(example_table(), rows(), {drowsy, restless, looking_away()});
 }
 
 PageStep lab_unknown() {
   const PageState restless{kOn, kNone, 0, {{"body_l", Against::today, 5.0}}};
   return step_of(example_table(), rows(), {off(), restless, looking_away()}, 0);
+}
+
+PageStep out_and_usual() {
+  const PageState drowsy{kOff, kNone, 0, {}, {{"face_r", 7}}};
+  const PageState restless{kOn, kNone, kLabUs - 2'000'000, {{"shaking", Against::today, 1.9}},
+                           {{"body_l", 1}, {"body_r", kWhyLearning}}, false, true};
+  return step_of(example_table(), rows(), {drowsy, restless, looking_away()});
 }
 
 PageStep nulls() {
@@ -156,7 +166,7 @@ TEST(PageMessage, WritesTheGoldenFiles) {
       {"table_numbers", pack(table_numbers())},  {"step_example", pack(example_step())},
       {"step_every_why", pack(every_why())},     {"step_two_states", pack(two_states())},
       {"step_lab_unknown", pack(lab_unknown())}, {"step_nulls", pack(nulls())},
-      {"step_numbers", pack(numbers_step())}};
+      {"step_numbers", pack(numbers_step())},    {"step_out_and_usual", pack(out_and_usual())}};
   std::size_t files = 0;
   for (const auto& entry : fs::directory_iterator(fs::path(XSPECTATOR_TESTS) / "golden" / "page-v1")) {
     ASSERT_TRUE(made.contains(entry.path().stem().string())) << entry.path();
@@ -205,6 +215,24 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
   EXPECT_TRUE(refused_step([](PageStep& s) { s.states[0] = {kOn, kNone, 0, {{"", {}, {}}}}; }));
   EXPECT_TRUE(refused_step(
       [](PageStep& s) { s.states[0] = {kOn, kNone, 0, {{"x", static_cast<Against>(2), {}}}}; }));
+
+  const auto refused_out = [&](std::uint8_t state, std::vector<PageSource> from, std::vector<PageOut> out) {
+    return refused_step([&](PageStep& s) {
+      s.states[0] = {state, state == kNot ? kNotCalibrated : kNone, 0, std::move(from), std::move(out)};
+    });
+  };
+  EXPECT_FALSE(refused_out(kOn, {x}, {{"y", 9}, {"z", 1}}));
+  EXPECT_FALSE(refused_out(kNot, {}, {{"y", 1}}));
+  EXPECT_TRUE(refused_out(kOff, {}, {{"y", 0}}));
+  EXPECT_TRUE(refused_out(kOff, {}, {{"y", 10}}));
+  EXPECT_TRUE(refused_out(kOff, {}, {{"", 1}}));
+  EXPECT_TRUE(refused_out(kOff, {}, {{"y", 1}, {"y", 2}}));
+  EXPECT_TRUE(refused_out(kOn, {x}, {{"x", 1}}));  // what is out made nothing hold
+  std::vector<PageOut> many;
+  for (int i = 0; i < 17; ++i) many.push_back({"y" + std::to_string(i), 1});
+  EXPECT_TRUE(refused_out(kOff, {}, many));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states[2].usual_past = true; }));  // not measured
+  EXPECT_FALSE(refused_step([](PageStep& s) { s.states[0].usual_today = true; }));
 
   const auto refused_table = [](auto&& change) {
     PageTable t = example_table();

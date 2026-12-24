@@ -334,7 +334,7 @@ def make() -> Session:
             points3d=(), signals=tuple(said), sound=tuple(features.tolist())))
         drawn.append(lines.step(points[s], status, features))
 
-    state_set = statesref.load_states(FIXTURES / "states.toml", table)
+    state_set = statesref.load_states(FIXTURES / "states.toml", table, signal_set.sound)
     # The animal's usual: five sessions like this one's first, quiet minute.
     quiet = statesref.States(state_set, statesref.Usual(), rate)
     for record in records[:round(45 * rate)]:

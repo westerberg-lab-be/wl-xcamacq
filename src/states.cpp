@@ -40,7 +40,7 @@ double middle(std::span<const double> sorted) noexcept {
 
 StateNow not_measured(std::uint8_t why) { return {static_cast<std::uint8_t>(State::not_measured), why, 0, {}}; }
 
-/// Sets a state with no sources, keeping their storage.
+/// Sets a state that nothing holds, keeping its storage; what is out stands.
 void say(StateNow& now, State state, std::uint8_t why, std::int64_t since) noexcept {
   now.state = static_cast<std::uint8_t>(state);
   now.why = why;
@@ -127,7 +127,9 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
 
   now_ = {not_measured(page::kWhyNoData), not_measured(page::kWhyNoData), not_measured(kNotCalibrated)};
   now_[0].sources.reserve(set_.lids.size());
+  now_[0].out.reserve(set_.lids.size());
   now_[1].sources.reserve(sources_.size() * 2);
+  now_[1].out.reserve(sources_.size());
 }
 
 /// `scratch_` must have room for `minutes`. None for a median of 0: neither a limit nor a factor can be made of it.
@@ -258,6 +260,7 @@ States::Value States::shaking(const message::RecordView& record) const noexcept 
 void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us) noexcept {
   StateNow& now = now_[0];
   now.sources.clear();
+  now.out.clear();
   std::uint8_t lowest = 0;
   bool any = false, closed = true;
   for (const Lids& eye : set_.lids) {
@@ -268,6 +271,11 @@ void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us
     if (!w && !(reference > 0)) w = kLikelihood;
     if (w) {
       lowest = lowest ? std::min(lowest, w) : w;
+      const auto it = std::find_if(now.out.begin(), now.out.end(), [&](const auto& o) { return o.source == eye.camera; });
+      if (it == now.out.end())
+        now.out.push_back({eye.camera, w});
+      else
+        it->why = std::min(it->why, w);
       continue;
     }
     any = true;
@@ -275,6 +283,10 @@ void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us
     if (std::none_of(now.sources.begin(), now.sources.end(), [&](const auto& s) { return s.source == eye.camera; }))
       now.sources.push_back({eye.camera, std::nullopt, std::nullopt});
   }
+  // A camera with one eye measured judges: it is not out.
+  std::erase_if(now.out, [&](const page::PageOut& o) {
+    return std::any_of(now.sources.begin(), now.sources.end(), [&](const auto& s) { return s.source == o.source; });
+  });
   const std::uint64_t set = record.set;
   if (last_eye_ && set - *last_eye_ > drowsy_hold_) {
     drowsy_ = false;
@@ -306,30 +318,37 @@ void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us
 void States::judge_restless(std::int64_t lab_us) noexcept {
   StateNow& now = now_[1];
   now.sources.clear();
+  now.out.clear();
+  now.usual_past = now.usual_today = false;
   const std::uint64_t elapsed = std::min(last_ - *first_ + 1, hold_);
-  bool judged = false, any_in = false, any_usual = false;
-  std::uint8_t lowest = 0;  // of the sources that are out
+  bool any_in = false, any_usual = false;
+  std::uint8_t lowest = 0;  // of the sources lost
   for (const Source& source : sources_) {
     if (source.window.measured() * 2 < elapsed) {
       const std::uint8_t w = source.window.lowest_why(elapsed);
       lowest = lowest ? std::min(lowest, w) : w;
+      now.out.push_back({source.name, w});
       continue;
     }
     any_in = true;
-    any_usual = any_usual || source.sessions || source.today;
-    if (elapsed < hold_) continue;
+    const bool usual_known = source.sessions || source.today;
+    any_usual = any_usual || usual_known;
+    if (elapsed < hold_ || !usual_known) {
+      now.out.push_back({source.name, usual_known ? page::kWhyNoData : page::kWhyLearning});
+      continue;
+    }
+    now.usual_past = now.usual_past || source.sessions;
+    now.usual_today = now.usual_today || source.today;
     const double value = source.window.median();
     const auto against = [&](const std::optional<Limit>& usual, page::Against which) {
-      if (!usual) return;
-      judged = true;
-      if (!(value > usual->limit)) return;
+      if (!usual || !(value > usual->limit)) return;
       const double factor = value / usual->median;
       now.sources.push_back({source.name, which, factor < kMaxFactor ? std::optional(factor) : std::nullopt});
     };
     against(source.sessions, page::Against::sessions);
     against(source.today, page::Against::today);
   }
-  const bool on = !now.sources.empty();
+  const bool on = !now.sources.empty(), judged = now.usual_past || now.usual_today;
   if (on && !restless_) restless_since_ = lab_us;
   restless_ = on;
   now.state = static_cast<std::uint8_t>(!judged ? State::not_measured : on ? State::on : State::off);

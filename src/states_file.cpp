@@ -30,6 +30,7 @@ using Json = nlohmann::json;
 using Ordered = nlohmann::ordered_json;  // an object's keys in the file's order
 
 constexpr const char* kShaking = "shaking";
+constexpr std::size_t kMaxAnimalBytes = 64;
 
 bool is_number(const auto& v) { return v.is_number() && std::isfinite(v.template get<double>()); }
 
@@ -123,8 +124,22 @@ class Reader {
 
 [[noreturn]] void refuse(const std::string& path, const std::string& why) { throw UsualError(path + ": " + why); }
 
-/// Every session of the file; none if there is no file.
-Usual read_usual(const std::string& path) {
+bool is_animal(const std::string& id) {
+  if (id.empty() || id.size() > kMaxAnimalBytes ||
+      std::any_of(id.begin(), id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; }))
+    return false;
+  try {
+    return !Json(id).dump().empty();
+  } catch (const Json::exception&) {  // not UTF-8
+    return false;
+  }
+}
+
+/// Every session of `animal`'s file; none if there is no file.
+Usual read_usual(const std::string& path, const std::string& animal) {
+  if (!is_animal(animal))
+    refuse(path, "the animal's id asked for is not 1 to " + std::to_string(kMaxAnimalBytes) +
+                     " bytes of UTF-8 without control characters");
   std::error_code error;
   const auto status = std::filesystem::symlink_status(path, error);
   if (status.type() == std::filesystem::file_type::not_found) return {};
@@ -138,8 +153,13 @@ Usual read_usual(const std::string& path) {
   const auto holds = [](const Ordered& v, const char* a, const char* b) {
     return v.is_object() && v.size() == 2 && v.contains(a) && v.contains(b);
   };
-  need(holds(document, "v", "sessions"), "does not hold v and sessions alone");
+  need(document.is_object() && document.size() == 3 && document.contains("v") && document.contains("animal") &&
+           document.contains("sessions"),
+       "does not hold v, animal and sessions alone");
   need(document["v"].is_number_integer() && document["v"] == 1, "v is not 1");
+  need(document["animal"].is_string() && is_animal(document["animal"].get<std::string>()), "animal is not an id");
+  need(document["animal"] == animal,
+       "is of the animal '" + document["animal"].get<std::string>() + "', not of '" + animal + "'");
   need(document["sessions"].is_array(), "sessions is not a list");
   Usual usual;
   for (const Ordered& session : document["sessions"]) {
@@ -174,7 +194,7 @@ bool is_day(const std::string& text) noexcept {
   return ok;
 }
 
-StateSet load_states(const std::string& path, const message::Table& table) {
+StateSet load_states(const std::string& path, const message::Table& table, const SoundSettings& sound) {
   const Reader r(path, table);
   Json document;
   try {
@@ -231,7 +251,8 @@ StateSet load_states(const std::string& path, const message::Table& table) {
     set.shaking = static_cast<std::size_t>(it - table.sound.begin());
   }
   const std::string hold_line = "hold_s " + hex(set.restless_hold_s) + "\n";
-  set.shaking_settings = sha256_hex("shaking 1\n" + hold_line);
+  set.shaking_settings = sha256_hex("shaking 1\n" + hold_line + "shaking_high_pass_hz " +
+                                    hex(sound.shaking_high_pass_hz) + "\nwindow_ms " + hex(sound.window_ms) + "\n");
   for (const Json& entry : r.entries(restless, "restless", "movement")) {
     const std::string where = "restless.movement." + std::to_string(set.movement.size());
     r.check_keys(entry, where, {"name", "camera", "keypoints", "reference", "window_ms", "floor"});
@@ -263,16 +284,16 @@ StateSet load_states(const std::string& path, const message::Table& table) {
   return set;
 }
 
-Usual load_usual(const std::string& path, const StateSet& set) {
-  Usual usual = read_usual(path);
+Usual load_usual(const std::string& path, const StateSet& set, const std::string& animal) {
+  Usual usual = read_usual(path, animal);
   const std::size_t more = usual.sessions.size() - std::min(usual.sessions.size(), set.sessions);
   usual.sessions.erase(usual.sessions.begin(), usual.sessions.begin() + static_cast<std::ptrdiff_t>(more));
   return usual;
 }
 
-void save_usual(const std::string& path, const Usual& usual) {
-  read_usual(path);  // throws rather than let a broken file be replaced
-  Ordered document = {{"v", 1}, {"sessions", Ordered::array()}};
+void save_usual(const std::string& path, const Usual& usual, const std::string& animal) {
+  read_usual(path, animal);  // throws rather than let a broken file, or another animal's, be replaced
+  Ordered document = {{"v", 1}, {"animal", animal}, {"sessions", Ordered::array()}};
   for (const UsualSession& session : usual.sessions) {
     Ordered sources = Ordered::object();
     for (const UsualSource& source : session.sources)

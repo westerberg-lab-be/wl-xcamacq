@@ -20,6 +20,7 @@
 
 #include "xspectator/message.hpp"
 #include "xspectator/page_message.hpp"
+#include "xspectator/sound.hpp"
 
 namespace xspectator {
 
@@ -82,16 +83,17 @@ struct Usual {
   std::vector<UsualSession> sessions;  // the oldest first
 };
 
-/// Reads a states file against the table. Throws StatesError naming the key that is missing, unknown or wrong.
-StateSet load_states(const std::string& path, const message::Table& table);
+/// Reads a states file against the table; `sound` is the signal file's, which the feature `shaking` was made with.
+/// Throws StatesError naming the key that is missing, unknown or wrong.
+StateSet load_states(const std::string& path, const message::Table& table, const SoundSettings& sound);
 
-/// The last `sessions` sessions of an animal's usual.json; none if there is no file. Throws UsualError naming a file it
-/// cannot use, and leaves it as it is: judge on with an empty `Usual`.
-Usual load_usual(const std::string& path, const StateSet& set);
+/// The last `sessions` sessions of `animal`'s usual.json; none if there is no file. Throws UsualError naming a file it
+/// cannot use, another animal's included, and leaves it as it is: judge on with an empty `Usual`.
+Usual load_usual(const std::string& path, const StateSet& set, const std::string& animal);
 
 /// Writes beside `path`, then renames. Throws UsualError if it cannot, and rather than replace a file that
 /// `load_usual` would refuse.
-void save_usual(const std::string& path, const Usual& usual);
+void save_usual(const std::string& path, const Usual& usual, const std::string& animal);
 
 /// Whether `text` has the form YYYY-MM-DD.
 bool is_day(const std::string& text) noexcept;

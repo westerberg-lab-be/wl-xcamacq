@@ -20,13 +20,14 @@ STEP_MS = 50
 STATES = ("drowsy", "restless", "looking_away")  # the order of a step's states
 LINES = ("confidence", "level", "none")
 AGAINST = ("sessions", "today")
-MAX_SOURCES = 16  # a state's `from`
+USUALS = ("past", "today")  # a state's `usual`, in this order: the last sessions' and today's start
+MAX_SOURCES = 16  # a state's `from`, and its `out`
 MAX_INTEGER = 2**53 - 1  # the largest a browser's number holds with no digit lost
 NUMBER_LIMIT = 1e11  # a number whose rounded size reaches this is refused
 _U32 = 2**32 - 1
 
-__all__ = ["State", "Why", "SignalEntry", "PageCamera", "PageTable", "PageSignal", "PageSource", "PageState",
-           "PageStep", "PageFormatError", "table_id", "pack_table", "pack_step", "unpack", "check_step"]
+__all__ = ["State", "Why", "SignalEntry", "PageCamera", "PageTable", "PageSignal", "PageSource", "PageOut",
+           "PageState", "PageStep", "PageFormatError", "table_id", "pack_table", "pack_step", "unpack", "check_step"]
 
 
 class Why(IntEnum):
@@ -84,11 +85,19 @@ class PageSource:
 
 
 @dataclass(frozen=True)
+class PageOut:
+    source: str
+    why: int  # Why, never NONE
+
+
+@dataclass(frozen=True)
 class PageState:
     state: int  # State
     why: int  # Why
     since_lab_us: int
     sources: tuple[PageSource, ...]  # the key "from"
+    out: tuple[PageOut, ...] = ()  # the sources that are not measured
+    usual: tuple[str, ...] = ()  # which of USUALS it is judged against
 
 
 @dataclass(frozen=True)
@@ -116,7 +125,10 @@ def _number(value: object, what: str) -> float | None:
         return None
     if not isinstance(value, numbers.Real) or isinstance(value, bool):
         raise PageFormatError(f"{what} is not a number")
-    v = float(value)
+    try:
+        v = float(value)
+    except OverflowError:  # a whole number of hundreds of digits
+        v = math.inf
     if math.isfinite(v) and abs(v) <= NUMBER_LIMIT:
         rounded = math.floor(v * 1e4 + 0.5) / 1e4
         if abs(rounded) < NUMBER_LIMIT:
@@ -218,7 +230,19 @@ def _state_document(entry: PageState, name: str) -> dict:
             "source": source.source, "against": source.against,
             "factor": _number(source.factor, f"{name}: a factor"),
         })
-    return {"state": state, "why": why, "since_lab_us": since, "from": sources}
+    if len(entry.out) > MAX_SOURCES:
+        raise PageFormatError(f"{name}: out has {len(entry.out)}; at most {MAX_SOURCES}")
+    out = []
+    for source in entry.out:
+        _name(source.source, f"{name}: a source")
+        out.append({"source": source.source, "why": _integer(source.why, f"{name}: a source's why", 1, Why.LEARNING)})
+    named = {s.source for s in entry.sources} | {s.source for s in entry.out}
+    if len(named) != len({s.source for s in entry.sources}) + len(out):
+        raise PageFormatError(f"{name}: a source that is out is named twice")
+    usual = [u for u in USUALS if u in entry.usual]
+    if list(entry.usual) != usual or (usual and state == State.NOT_MEASURED):
+        raise PageFormatError(f"{name}: usual is {entry.usual!r}; {', '.join(USUALS)}, in order, none when not measured")
+    return {"state": state, "why": why, "since_lab_us": since, "from": sources, "out": out, "usual": usual}
 
 
 def pack_step(step: PageStep) -> bytes:
@@ -295,12 +319,17 @@ def _read_step(document: dict) -> PageStep:
         signals.append(PageSignal(*row))
     states = []
     for name, entry in zip(STATES, _list(document["states"], "states", len(STATES))):
-        state = _object(entry, ("state", "why", "since_lab_us", "from"), name)
+        state = _object(entry, ("state", "why", "since_lab_us", "from", "out", "usual"), name)
         sources = tuple(
             PageSource(**_object(s, ("source", "against", "factor"), f"{name}'s source"))
             for s in _list(state["from"], f"{name}: from")
         )
-        states.append(PageState(state["state"], state["why"], state["since_lab_us"], sources))
+        out = tuple(
+            PageOut(**_object(s, ("source", "why"), f"{name}: a source that is out"))
+            for s in _list(state["out"], f"{name}: out")
+        )
+        usual = tuple(_list(state["usual"], f"{name}: usual"))
+        states.append(PageState(state["state"], state["why"], state["since_lab_us"], sources, out, usual))
     return PageStep(
         document["run"], document["table_id"], document["step"], document["lab_us"], tuple(signals), tuple(states),
     )

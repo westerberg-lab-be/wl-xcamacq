@@ -22,7 +22,7 @@ TABLE = golden.example_table()
 STEP = golden.example_step()
 
 NAMES = ("table_example", "table_escapes", "table_numbers", "step_example", "step_every_why", "step_two_states",
-         "step_lab_unknown", "step_nulls", "step_numbers")
+         "step_lab_unknown", "step_nulls", "step_numbers", "step_out_and_usual")
 
 
 def _bytes(name: str) -> bytes:
@@ -72,6 +72,9 @@ def test_the_golden_files_hold_what_their_names_say():
     assert all(row.value is None and row.threshold is None for row in nulls.signals)
     assert any(s.against is None and s.factor is None for state in nulls.states for s in state.sources)
     assert None in p.unpack(_bytes("table_example")).cameras[0].floors
+    drowsy, restless, _ = p.unpack(_bytes("step_out_and_usual")).states
+    assert (drowsy.state, drowsy.out, drowsy.usual) == (0, (p.PageOut("face_r", 7),), ())
+    assert restless.out == (p.PageOut("body_l", 1), p.PageOut("body_r", 9)) and restless.usual == ("today",)
     for name in NAMES:
         message = p.unpack(_bytes(name))
         if isinstance(message, p.PageStep):
@@ -95,14 +98,15 @@ def test_the_bytes_are_these():
     assert p.pack_table(table) == without.replace(b'"run":7,', b'"run":7,"table_id":%d,' % ident)
     step = p.PageStep(
         7, ident, 3, 150_000, (p.PageSignal(1, 0, 5, -0.00006),),
-        (p.PageState(1, 0, 100_000, (p.PageSource("left", "today", 2.4),)), p.PageState(2, 9, 0, ()),
-         p.PageState(0, 0, 0, ())),
+        (p.PageState(1, 0, 100_000, (p.PageSource("left", "today", 2.4),), (p.PageOut("right", 1),), ("past", "today")),
+         p.PageState(2, 9, 0, (), (p.PageOut("left", 9),)), p.PageState(0, 0, 0, ())),
     )
     assert p.pack_step(step) == (
         b'{"v":1,"kind":"step","run":7,"table_id":%d,"step":3,"lab_us":150000,"signals":[[1,0,5.0,-0.0001]],'
         b'"states":[{"state":1,"why":0,"since_lab_us":100000,"from":[{"source":"left","against":"today",'
-        b'"factor":2.4}]},{"state":2,"why":9,"since_lab_us":0,"from":[]},{"state":0,"why":0,"since_lab_us":0,'
-        b'"from":[]}]}' % ident
+        b'"factor":2.4}],"out":[{"source":"right","why":1}],"usual":["past","today"]},'
+        b'{"state":2,"why":9,"since_lab_us":0,"from":[],"out":[{"source":"left","why":9}],"usual":[]},'
+        b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[]}]}' % ident
     )
 
 
@@ -166,6 +170,16 @@ def test_a_state_or_a_why_out_of_range_is_refused(row):
     (p.PageState(1, 0, 0, (p.PageSource("", None, None),)), "source"),
     (p.PageState(1, 0, 0, (p.PageSource("x" * 17, None, None),)), "source"),
     (p.PageState(1, 0, 0, (p.PageSource("x", None, None),) * 17), "from"),
+    (p.PageState(0, 0, 0, (), tuple(p.PageOut(f"x{i}", 1) for i in range(17))), "out"),
+    (p.PageState(0, 0, 0, (), (p.PageOut("", 1),)), "a source"),
+    (p.PageState(0, 0, 0, (), (p.PageOut("x", 0),)), "why"),
+    (p.PageState(0, 0, 0, (), (p.PageOut("x", 10),)), "why"),
+    (p.PageState(0, 0, 0, (), (p.PageOut("x", 1), p.PageOut("x", 2))), "twice"),
+    (p.PageState(1, 0, 0, (p.PageSource("x", "today", 2),), (p.PageOut("x", 1),)), "twice"),
+    (p.PageState(0, 0, 0, (), (), ("today", "past")), "usual"),
+    (p.PageState(0, 0, 0, (), (), ("past", "past")), "usual"),
+    (p.PageState(0, 0, 0, (), (), ("sessions",)), "usual"),
+    (p.PageState(2, 9, 0, (), (), ("past",)), "usual"),
 ])
 def test_a_state_that_breaks_a_rule_is_refused(state, match):
     with pytest.raises(p.PageFormatError, match=match):
@@ -206,6 +220,12 @@ def _changed(name: str, change) -> bytes:
     (lambda: _without("table_example", "cameras"), "missing key 'cameras'"),
     (lambda: _changed("step_example", lambda d: d.update(extra=1)), "extra key 'extra'"),
     (lambda: _changed("step_example", lambda d: d["states"][0].pop("from")), "missing key 'from'"),
+    (lambda: _changed("step_example", lambda d: d["states"][2].pop("out")), "missing key 'out'"),
+    (lambda: _changed("step_example", lambda d: d["states"][2].pop("usual")), "missing key 'usual'"),
+    (lambda: _changed("step_example", lambda d: d["states"][0].update(usual=[["past"]])), "usual"),
+    (lambda: _changed("step_example", lambda d: d["states"][0].update(out=[1])), "out"),
+    (lambda: _changed("step_example", lambda d: d["signals"][0].__setitem__(2, 10**400)), "signal 0: value"),
+    (lambda: _changed("table_example", lambda d: d["cameras"][0]["floors"].__setitem__(0, -10**400)), "a floor"),
     (lambda: _changed("table_example", lambda d: d["cameras"][0].update(model="x")), "extra key 'model'"),
     (lambda: _changed("step_example", lambda d: d.update(v=2)), "version 2"),
     (lambda: _changed("step_example", lambda d: d.update(v=True)), "version True"),

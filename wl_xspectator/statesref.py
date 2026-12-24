@@ -1,9 +1,9 @@
 """States and the animal's usual, as `docs/contracts/states.md` states them: the reference reading, and the judge that
 `include/xspectator/states.hpp` is held to.
 
-- `load_states(path, table)` reads a states file; `StatesError` names the setting that is wrong.
-- `load_usual(path, state_set)` and `save_usual(path, usual)` read and write an animal's `usual.json`;
-  `UsualError` names a file that cannot be used, which stays as it is.
+- `load_states(path, table, sound)` reads a states file; `StatesError` names the setting that is wrong.
+- `load_usual(path, state_set, animal)` and `save_usual(path, usual, animal)` read and write an animal's `usual.json`;
+  `UsualError` names a file that cannot be used, another animal's included, which stays as it is.
 - `States(state_set, usual, rate_hz)` takes each set's record (`step`), says which states hold (`now`), and gives the
   usual with the session added (`close`).
 
@@ -23,12 +23,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from wl_xspectator.message import MAX_NAME_BYTES, Record, Table
-from wl_xspectator.pagemsg import PageSource, PageState
-from wl_xspectator.signalsref import _STATUS_WHY, _distance, _median, _number, holds
+from wl_xspectator.pagemsg import PageOut, PageSource, PageState
+from wl_xspectator.signalsref import _STATUS_WHY, SoundSettings, _distance, _median, _number, holds
 
 VERSION = 1
 SHAKING = "shaking"
 MAX_MINUTES = 1440
+MAX_ANIMAL_BYTES = 64
 MAX_FACTOR = 1e10
 DB_TO_LOG = 0.11512925464970229  # ln(10) / 20
 OFF, ON, NOT_MEASURED = 0, 1, 2
@@ -158,7 +159,8 @@ class _Reader:
         return out
 
 
-def load_states(path: str | Path, table: Table) -> StateSet:
+def load_states(path: str | Path, table: Table, sound: SoundSettings) -> StateSet:
+    """`sound` is the signal file's `[sound]`: what the feature `shaking` was made with."""
     path = Path(path)
     r = _Reader(path, table)
     try:
@@ -231,7 +233,9 @@ def load_states(path: str | Path, table: Table) -> StateSet:
         movement.append(Movement(name, slot, keypoints, reference, window, floor, settings))
     return StateSet(ratio, drowsy_hold, tuple(lids), hold, k, spread, today, sessions, tuple(movement),
                     table.sound.index(SHAKING) if restless["shaking"] else None,
-                    _hash(["shaking 1", f"hold_s {_hex(hold)}"]),
+                    _hash(["shaking 1", f"hold_s {_hex(hold)}",
+                           f"shaking_high_pass_hz {_hex(sound.shaking_high_pass_hz)}",
+                           f"window_ms {_hex(sound.window_ms)}"]),
                     tuple(len(c.keypoints) for c in table.cameras), len(table.sound))
 
 
@@ -259,20 +263,33 @@ class Usual:
     sessions: tuple[UsualSession, ...] = ()  # the oldest first
 
 
-def _read_usual(path: Path) -> Usual:
-    if not os.path.lexists(path):
-        return Usual()
+def _is_animal(animal: object) -> bool:
+    try:
+        size = len(animal.encode("utf-8")) if isinstance(animal, str) else 0
+    except UnicodeEncodeError:
+        return False
+    return 1 <= size <= MAX_ANIMAL_BYTES and not any(ord(c) < 0x20 or ord(c) == 0x7F for c in animal)
 
+
+def _read_usual(path: Path, animal: str) -> Usual:
     def need(ok: bool, what: str) -> None:
         if not ok:
             raise UsualError(f"{path}: {what}")
+
+    need(_is_animal(animal),
+         f"the animal's id asked for is not 1 to {MAX_ANIMAL_BYTES} bytes of UTF-8 without control characters")
+    if not os.path.lexists(path):
+        return Usual()
 
     try:
         document = json.loads(path.read_bytes().decode())
     except (OSError, ValueError, RecursionError):
         raise UsualError(f"{path}: cannot be read as JSON") from None
-    need(isinstance(document, dict) and set(document) == {"v", "sessions"}, "does not hold v and sessions alone")
+    need(isinstance(document, dict) and set(document) == {"v", "animal", "sessions"},
+         "does not hold v, animal and sessions alone")
     need(type(document["v"]) is int and document["v"] == VERSION, f"v is not {VERSION}")
+    need(_is_animal(document["animal"]), "animal is not an id")
+    need(document["animal"] == animal, f"is of the animal '{document['animal']}', not of '{animal}'")
     need(isinstance(document["sessions"], list), "sessions is not a list")
     sessions = []
     for i, session in enumerate(document["sessions"]):
@@ -294,16 +311,18 @@ def _read_usual(path: Path) -> Usual:
     return Usual(tuple(sessions))
 
 
-def load_usual(path: str | Path, state_set: StateSet) -> Usual:
-    """The file's last `sessions` sessions; none if there is no file. Raises UsualError naming a file it cannot use."""
-    return Usual(_read_usual(Path(path)).sessions[-state_set.sessions:])
+def load_usual(path: str | Path, state_set: StateSet, animal: str) -> Usual:
+    """The file's last `sessions` sessions; none if there is no file. Raises UsualError naming a file it cannot use, or
+    one that is not `animal`'s."""
+    return Usual(_read_usual(Path(path), animal).sessions[-state_set.sessions:])
 
 
-def save_usual(path: str | Path, usual: Usual) -> None:
-    """Written beside `path` and renamed. Raises UsualError rather than replace a file that cannot be read."""
+def save_usual(path: str | Path, usual: Usual, animal: str) -> None:
+    """Written beside `path` and renamed. Raises UsualError rather than replace a file that cannot be read, or another
+    animal's."""
     path = Path(path)
-    _read_usual(path)
-    document = {"v": VERSION, "sessions": [
+    _read_usual(path, animal)
+    document = {"v": VERSION, "animal": animal, "sessions": [
         {"day": s.day, "sources": {o.name: {"settings": o.settings, "minutes": list(o.minutes)} for o in s.sources}}
         for s in usual.sessions]}
     beside = path.with_name(path.name + ".new")
@@ -456,21 +475,23 @@ class States:
         return (value, 0) if math.isfinite(level) else (None, 4)
 
     def _judge_drowsy(self, record: Record, lab_us: int) -> PageState:
-        s, below, whys = record.set, [], []
+        s, below = record.set, []
         cameras: list[str] = []
+        unseen: dict[str, int] = {}  # a camera with an eye not measured: its lowest why
         for eye in self.set.lids:
             points, why = self._read(record, eye.slot, (eye.upper, eye.lower, *eye.reference), eye.floor)
             reference = 0.0 if why else _distance(*points[2][:2], *points[3][:2])
             if why or not reference > 0:
-                whys.append(why or 7)
+                unseen[eye.camera] = min(unseen.get(eye.camera, 9), why or 7)
                 continue
             below.append(_distance(*points[0][:2], *points[1][:2]) / reference < self.set.ratio)
             if eye.camera not in cameras:
                 cameras.append(eye.camera)
+        out = tuple(PageOut(camera, why) for camera, why in unseen.items() if camera not in cameras)
         if self.last_eye is not None and s - self.last_eye > self.drowsy_hold:
             self.drowsy, self.run, self.drowsy_since = False, None, 0
         if not below:
-            return PageState(NOT_MEASURED, min(whys), 0, ())
+            return PageState(NOT_MEASURED, min(o.why for o in out), 0, (), out)
         self.last_eye = s
         closed = all(below)
         turning = closed != self.drowsy
@@ -485,31 +506,35 @@ class States:
             self.drowsy, self.run = closed, None
             self.drowsy_since = lab_us if closed else 0
         if not self.drowsy:
-            return PageState(OFF, 0, 0, ())
-        return PageState(ON, 0, self.drowsy_since, tuple(PageSource(c, None, None) for c in cameras))
+            return PageState(OFF, 0, 0, (), out)
+        return PageState(ON, 0, self.drowsy_since, tuple(PageSource(c, None, None) for c in cameras), out)
 
     def _judge_restless(self, lab_us: int) -> PageState:
         elapsed = self.last - self.first + 1
-        judged, passed, whys, known = False, [], [], []  # whys: of the sources that are out; known: the others' usual
+        passed, out, whys, known = [], [], [], []  # whys: of the sources lost; known: whether each other has a usual
+        used = set()
         for source in self.sources:
             first = max(self.first, self.last - self.hold + 1)
             values, missing = source.over(first, self.last)
             if len(values) * 2 < self.last - first + 1:
                 whys.append(min(missing))
+                out.append(PageOut(source.name, whys[-1]))
                 continue
             known.append(bool(source.usuals))
-            if elapsed < self.hold:
+            if elapsed < self.hold or not source.usuals:
+                out.append(PageOut(source.name, 8 if source.usuals else 9))
                 continue
+            used |= set(source.usuals)
             value = _median(values)
             for against in ("sessions", "today"):
                 if against in source.usuals:
-                    judged = True
                     median, limit = source.usuals[against]
                     if value > limit:
                         factor = value / median
                         passed.append(PageSource(source.name, against, factor if factor < MAX_FACTOR else None))
         self.restless_since = (self.restless_since if self.restless else lab_us) if passed else 0
         self.restless = bool(passed)
-        if not judged:
-            return PageState(NOT_MEASURED, min(whys) if not known else 8 if any(known) else 9, 0, ())
-        return PageState(ON if passed else OFF, 0, self.restless_since, tuple(passed))
+        if not used:
+            return PageState(NOT_MEASURED, min(whys) if not known else 8 if any(known) else 9, 0, (), tuple(out))
+        usual = tuple(said for against, said in (("sessions", "past"), ("today", "today")) if against in used)
+        return PageState(ON if passed else OFF, 0, self.restless_since, tuple(passed), tuple(out), usual)

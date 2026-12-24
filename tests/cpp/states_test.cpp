@@ -32,7 +32,9 @@ message::Table fixture_table() {
   return *table;
 }
 
-StateSet fixture_set() { return load_states(kFixtures + "/states/example.toml", fixture_table()); }
+const SoundSettings kSound{10, {}, {}, 5, 0.05, 20};
+
+StateSet fixture_set() { return load_states(kFixtures + "/states/example.toml", fixture_table(), kSound); }
 
 /// A record of an animal whose shaking is `db`, its keypoints still but for a sway.
 struct Animal {
@@ -78,6 +80,23 @@ TEST(States, KeepWhatTheySetAsideOverEightHours) {
   EXPECT_EQ(usual.sessions[0].sources.back().minutes.size(), 480U);
 }
 
+TEST(States, NameWhatIsOutWithNothingAsked) {
+  const StateSet set = fixture_set();
+  States states(set, {}, 10);
+  Animal animal(set);
+  animal.view.status = {1, 1, 1, 0};  // both face cameras and a body camera lost, from the start
+  CountAllocations counted;
+  for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
+  EXPECT_EQ(counted.count(), 0U);
+  const auto now = states.now();
+  EXPECT_EQ(now[0].out.size(), 2U);
+  ASSERT_EQ(now[1].out.size(), 1U);
+  EXPECT_EQ(now[1].out[0].source, set.movement[0].name);
+  EXPECT_EQ(now[1].out[0].why, 1);
+  EXPECT_TRUE(now[1].usual_today);
+  EXPECT_FALSE(now[1].usual_past);
+}
+
 TEST(States, MinutesStopAtADaysWorth) {
   StateSet set = fixture_set();
   set.restless_hold_s = 1;
@@ -108,10 +127,14 @@ TEST(States, RefuseARateAndADayThatAreNone) {
 TEST(States, SaveNeverReplacesABrokenUsual) {
   const auto path = std::filesystem::path(::testing::TempDir()) / "xspectator_broken_usual.json";
   std::ofstream(path) << "{\"v\":1,";
-  EXPECT_THROW(save_usual(path.string(), {}), UsualError);
+  EXPECT_THROW(save_usual(path.string(), {}, "animal"), UsualError);
   std::ifstream in(path);
   EXPECT_EQ(std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()), "{\"v\":1,");
   std::filesystem::remove(path);
+  for (const std::string& animal : {std::string(), std::string("a\tb"), std::string(65, 'x'), std::string("\xff")}) {
+    EXPECT_THROW(save_usual(path.string(), {}, animal), UsualError);
+    EXPECT_FALSE(std::filesystem::exists(path));
+  }
 }
 
 TEST(Sha256, IsTheStandards) {  // FIPS 180-4's examples; tests/test_states.py holds it to hashlib as well

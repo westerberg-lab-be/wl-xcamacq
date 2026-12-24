@@ -81,6 +81,15 @@ bool unique(std::vector<std::string_view> names) {
   return std::adjacent_find(names.begin(), names.end()) == names.end();
 }
 
+/// The names of a state's `from` and `out`: what is out is named once, and made nothing hold.
+bool out_named_once(const PageState& state) {
+  std::vector<std::string_view> names;
+  for (const auto& o : state.out) names.push_back(o.source);
+  return unique(names) && std::none_of(state.sources.begin(), state.sources.end(), [&](const PageSource& s) {
+           return std::find(names.begin(), names.end(), s.source) != names.end();
+         });
+}
+
 void head(Writer& w, std::string_view kind, std::uint32_t run) {
   w.raw("{\"v\":1,\"kind\":\"");
   w.raw(kind);
@@ -194,7 +203,19 @@ std::string pack(const PageStep& s) {
       w.number(source.factor);
       w.raw("}");
     });
-    w.raw("}");
+    w.require(state.out.size() <= kMaxSources && out_named_once(state));
+    w.raw(",\"out\":");
+    w.list(state.out, [&](const PageOut& source) {
+      w.raw("{\"source\":");
+      w.name(source.source);
+      w.raw(",\"why\":");
+      w.integer(source.why, 1, kWhyLearning);
+      w.raw("}");
+    });
+    w.require(state.state != kNotMeasured || !(state.usual_past || state.usual_today));
+    w.raw(state.usual_past ? state.usual_today ? ",\"usual\":[\"past\",\"today\"]}" : ",\"usual\":[\"past\"]}"
+          : state.usual_today ? ",\"usual\":[\"today\"]}"
+                              : ",\"usual\":[]}");
   });
   w.raw("}");
   return w.ok ? std::move(w.out) : std::string{};

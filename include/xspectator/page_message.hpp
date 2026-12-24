@@ -18,7 +18,7 @@ namespace xspectator::page {
 inline constexpr int kVersion = 1;
 inline constexpr int kStepMs = 50;
 inline constexpr std::array<const char*, 3> kStates{"drowsy", "restless", "looking_away"};  // a step's states' order
-inline constexpr std::size_t kMaxSources = 16;                      // a state's `from`
+inline constexpr std::size_t kMaxSources = 16;                      // a state's `from`, and its `out`
 inline constexpr std::int64_t kMaxInteger = (std::int64_t{1} << 53) - 1;  // a browser's number keeps every digit
 inline constexpr double kNumberLimit = 1e11;  // a number whose rounded size reaches this is refused
 
@@ -57,10 +57,17 @@ struct PageSource {
   std::optional<double> factor;
 };
 
+struct PageOut {
+  std::string source;
+  std::uint8_t why = 0;  // never 0 in a message
+};
+
 struct PageState {
   std::uint8_t state = 0, why = 0;
   std::int64_t since_lab_us = 0;
-  std::vector<PageSource> sources;  // the key "from"
+  std::vector<PageSource> sources{};  // the key "from"
+  std::vector<PageOut> out{};         // the sources that are not measured
+  bool usual_past = false, usual_today = false;  // the key "usual": which it is judged against
 };
 
 struct PageStep {

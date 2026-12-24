@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,7 @@ ON, OFF, NM = 1, 0, 2
 STEP_NS = 50_000_000
 EXAMPLE = rp.FIXTURES / "states" / "example.toml"
 DAY = "2026-12-24"
+ANIMAL = rp.ANIMAL
 HOLD = 100  # sets: SHORT's hold_s at the small rig's 100 a second
 TODAY = 600  # sets: SHORT's today_min
 SHORT = {"hold_s = 60.0": "hold_s = 1.0", "today_min = 10.0": "today_min = 0.1"}
@@ -47,8 +49,9 @@ def _table(run) -> message.Table:
     return signalsref.table_of(run, signalsref.signal_names(rp.SIGNALS))
 
 
-def _set(run, path: Path) -> statesref.StateSet:
-    return statesref.load_states(path, _table(run))
+def _set(run, path: Path, signal_file: Path = rp.SIGNALS) -> statesref.StateSet:
+    table = _table(run)
+    return statesref.load_states(path, table, signalsref.load(signal_file, table).sound)
 
 
 def _inputs(run, db=0.0) -> rp.Inputs:
@@ -88,25 +91,26 @@ def _usual_file(tmp_path: Path, state_set, sessions=5, shaking=(1.0,), movement=
     for m in state_set.movement if movement else ():
         sources[m.name] = {"settings": settings or m.settings, "minutes": list(movement)}
     path = tmp_path / "usual.json"
-    path.write_text(json.dumps({"v": 1, "sessions": [{"day": f"2026-12-{i + 1:02}", "sources": sources}
+    path.write_text(json.dumps({"v": 1, "animal": ANIMAL, "sessions": [{"day": f"2026-12-{i + 1:02}", "sources": sources}
                                                      for i in range(sessions)]}))
     return path
 
 
-def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | None = None, day=None, lab_ns=None):
+def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | None = None, day=None, lab_ns=None,
+          signal_file: Path = rp.SIGNALS):
     """What C++ and Python both say: each set's three states but the last set's, and what C++ wrote on stderr."""
     table = _table(run)
-    signal_set = signalsref.load(rp.SIGNALS, table)
-    state_set = statesref.load_states(states_file, table)
+    signal_set = signalsref.load(signal_file, table)
+    state_set = statesref.load_states(states_file, table, signal_set.sound)
     try:
-        usual = statesref.load_usual(usual_file, state_set) if usual_file else statesref.Usual()
+        usual = statesref.load_usual(usual_file, state_set, ANIMAL) if usual_file else statesref.Usual()
         usable = True
     except statesref.UsualError:
         usual, usable = statesref.Usual(), False
     judge = statesref.States(state_set, usual, run.rate_hz)
     steps_file = tmp_path / "steps.jsonl"
     lab = np.zeros(len(inputs.sets), np.int64) if lab_ns is None else lab_ns
-    said = rp.cpp(tmp_path, rp.SIGNALS, table, run.rate_hz, inputs, steps_file=steps_file, lab_ns=lab,
+    said = rp.cpp(tmp_path, signal_file, table, run.rate_hz, inputs, steps_file=steps_file, lab_ns=lab,
                   states_file=states_file, usual_file=usual_file, day=day)
 
     page_table = linesref.page_table(signal_set, table, rp.STEPS_RUN)
@@ -128,9 +132,17 @@ def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | Non
     for n, (a, b) in enumerate(zip(got, expected)):
         assert a == b, f"message {n}: C++ {pagemsg.unpack(a).states} against {pagemsg.unpack(b).states}"
     if day is not None and usable:
-        assert statesref.load_usual(usual_file, state_set) == judge.close(day), "the saved usuals differ"
+        assert statesref.load_usual(usual_file, state_set, ANIMAL) == judge.close(day), "the saved usuals differ"
     return [pagemsg.unpack(m).states for m in got[1:]], said.errors
 
+
+def _out(states, which: int, sets=slice(None)) -> set:
+    """What was out, as {(source, why), ...} of each of these sets."""
+    return {frozenset((o.source, o.why) for o in s[which].out) for s in states[sets]}
+
+
+def _usuals(states, sets=slice(None)) -> set:
+    return {s[1].usual for s in states[sets]}
 
 
 def _of(states, which: int, sets=slice(None)) -> set:
@@ -229,6 +241,19 @@ def test_one_open_eye_is_not_drowsy(tmp_path, slot, name):
     inputs.keypoints[:, lid, 2] = 0.1  # that eye hidden: the others judge
     states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path))
     assert _of(states, 0, slice(HOLD, None)) == {(ON, 0)}
+    # A camera with one eye seen judges; the right one has no other.
+    assert _out(states, 0) == {frozenset({("face_right", 7)} if slot == 1 else ())}
+
+
+def test_a_face_camera_out_is_named(tmp_path):
+    run = _run()
+    inputs = _inputs(run)
+    _hide(inputs, 0, slice(100, None), 3)
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path))
+    assert _of(states, 0) == {(OFF, 0)}
+    assert _out(states, 0, slice(0, 100)) == {frozenset()}
+    assert _out(states, 0, slice(100, None)) == {frozenset({("face_left", 2)})}
+    assert _out(states, 2) == {frozenset()} and {s[k].usual for s in states for k in (0, 2)} == {()}
 
 
 def test_hidden_lids_are_not_measured(tmp_path):
@@ -301,6 +326,38 @@ def test_with_one_camera_lost_the_others_judge(tmp_path):
     assert {s.source for s in states[500][1].sources} == {"body_right"}
     assert states[500][1].since_lab_us == states[390][1].since_lab_us > 0
     assert _of(states, 1, slice(700, None)) == {(OFF, 0)}
+    # It says so: calm without one camera is not calm with all.
+    assert _out(states, 1, slice(HOLD, 440)) == {frozenset()}
+    assert _out(states, 1, slice(460, None)) == {frozenset({("body_left", 1)})}
+    assert _usuals(states, slice(HOLD, None)) == {("past",)}
+
+
+def test_both_cameras_lost_and_the_shaking_calm_says_both_are_out(tmp_path):
+    run = _run()
+    inputs = _inputs(run)
+    _hide(inputs, BODY_L, slice(None))
+    _hide(inputs, BODY_R, slice(None), 3)
+    states = _judged(tmp_path, run, inputs, movement=(0.06,))
+    assert _of(states, 1, slice(HOLD, None)) == {(OFF, 0)}
+    assert _out(states, 1, slice(HOLD, None)) == {frozenset({("body_left", 1), ("body_right", 2)})}
+
+
+def test_a_source_with_no_usual_is_out_while_another_judges(tmp_path):
+    """The shaking has its five sessions; the movement, of a new model, has none yet: it is not judged."""
+    run = _run(seconds=8.0)
+    states = _judged(tmp_path, run, _inputs(run))
+    learning = frozenset({("body_left", 9), ("body_right", 9)})
+    assert _out(states, 1, slice(HOLD, TODAY - 1)) == {learning}
+    assert _usuals(states, slice(HOLD, TODAY - 1)) == {("past",)}
+    assert _out(states, 1, slice(TODAY, None)) == {frozenset()}
+    assert _usuals(states, slice(TODAY, None)) == {("past", "today")}
+
+
+def test_a_young_session_has_every_source_out(tmp_path):
+    run = _run(seconds=2.0)
+    states = _judged(tmp_path, run, _inputs(run), movement=(0.06,))
+    assert _of(states, 1, slice(5, HOLD - 1)) == {(NM, 8)} and _usuals(states, slice(5, HOLD - 1)) == {()}
+    assert _out(states, 1, slice(5, HOLD - 1)) == {frozenset((n, 8) for n in ("body_left", "body_right", "shaking"))}
 
 
 def test_all_sources_out_is_not_measured(tmp_path):
@@ -327,6 +384,7 @@ def test_a_new_animal_is_learning_then_judged_by_today(tmp_path):
     assert errors == "", "no file is a new animal, not a fault"
     assert _of(states, 1, slice(1, TODAY - 1)) == {(NM, 9)}
     assert _of(states, 1, slice(TODAY - 1, 800)) == {(OFF, 0)}
+    assert _usuals(states, slice(0, TODAY - 1)) == {()} and _usuals(states, slice(TODAY - 1, None)) == {("today",)}
     assert states[-1][1].sources == (pagemsg.PageSource("shaking", "today", pytest.approx(2.0, abs=1e-4)),)
     kept = json.loads((tmp_path / "usual.json").read_text())["sessions"]
     assert [s["day"] for s in kept] == [DAY] and len(kept[0]["sources"]["shaking"]["minutes"]) == 10
@@ -394,7 +452,7 @@ def test_a_usual_of_other_settings_is_not_used(tmp_path):
     run = _run()
     inputs = _inputs(run, _db(2.0))
     assert _of(_judged(tmp_path, run, inputs, settings="0" * 64), 1, slice(HOLD, None)) == {(NM, 9)}
-    # Every setting of a movement, and its camera's model, is in its hash; shaking has the hold alone.
+    # Every setting of a movement, and its camera's model, is in its hash; shaking has the hold and its sound's.
     path = _states_file(tmp_path)
     base = _set(run, path)
     movement = 'name = "body_left"\ncamera = "body_left"\n'
@@ -412,28 +470,73 @@ def test_a_usual_of_other_settings_is_not_used(tmp_path):
         assert other.movement[0].settings != base.movement[0].settings, new
         assert (other.shaking_settings != base.shaking_settings) == ("hold_s" in new)
     names = signalsref.signal_names(rp.SIGNALS)
-    model = statesref.load_states(path, signalsref.table_of(run, names, model="truth@2"))
+    sound = signalsref.load(rp.SIGNALS, _table(run)).sound
+    model = statesref.load_states(path, signalsref.table_of(run, names, model="truth@2"), sound)
     assert model.movement[0].settings != base.movement[0].settings
 
 
+@pytest.mark.parametrize("key, value", [("shaking_high_pass_hz", 6.0), ("window_ms", 12.0)])
+def test_a_usual_of_shaking_heard_otherwise_is_not_used(tmp_path, key, value):
+    """The sound's own settings change what the feature means, so its old minutes do not count."""
+    run = _run()
+    path = _states_file(tmp_path)
+    text, count = re.subn(rf"(?m)^{key} = \S+", f"{key} = {value}", rp.SIGNALS.read_text(), count=1)
+    assert count == 1
+    (tmp_path / "signals.toml").write_text(text)
+    base, other = _set(run, path), _set(run, path, tmp_path / "signals.toml")
+    assert other.shaking_settings != base.shaking_settings
+    assert [m.settings for m in other.movement] == [m.settings for m in base.movement]
+    usual = _usual_file(tmp_path, base)
+    states, _ = _both(tmp_path, run, _inputs(run, _db(2.0)), path, usual, signal_file=tmp_path / "signals.toml")
+    assert _of(states, 1, slice(HOLD, None)) == {(NM, 9)}
+
+
+def test_another_animals_usual_is_refused_and_kept(tmp_path):
+    run = _run(seconds=2.0)
+    path = _states_file(tmp_path)
+    state_set = _set(run, path)
+    usual = _usual_file(tmp_path, state_set)
+    text = usual.read_text().replace(ANIMAL, "another")
+    usual.write_text(text)
+    states, errors = _both(tmp_path, run, _inputs(run), path, usual, DAY)
+    assert str(usual) in errors and "another" in errors and ANIMAL in errors
+    assert _of(states, 1, slice(1, None)) == {(NM, 9)}
+    with pytest.raises(statesref.UsualError, match="usual.json.*another"):
+        statesref.load_usual(usual, state_set, ANIMAL)
+    with pytest.raises(statesref.UsualError, match="usual.json.*another"):
+        statesref.save_usual(usual, statesref.Usual(), ANIMAL)
+    assert usual.read_text() == text
+    assert len(statesref.load_usual(usual, state_set, "another").sessions) == 5
+
+
+@pytest.mark.parametrize("animal", ["", "a\tb", "x" * 65, "\ud800"])
+def test_an_animal_needs_an_id(tmp_path, animal):
+    with pytest.raises(statesref.UsualError, match="id"):
+        statesref.save_usual(tmp_path / "usual.json", statesref.Usual(), animal)
+    assert not (tmp_path / "usual.json").exists()
+
+
 @pytest.mark.parametrize("text", [
-    "{", "", "[]", '{"v":2,"sessions":[]}', '{"v":1}', '{"v":1,"sessions":[],"more":0}',
-    '{"v":1,"sessions":[{"day":"today","sources":{}}]}',
-    '{"v":1,"sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"00","minutes":[]}}}]}',
-    '{"v":1,"sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"%s","minutes":[-1]}}}]}' % ("0" * 64),
-    '{"v":1,"sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"%s","minutes":[NaN]}}}]}' % ("0" * 64),
+    "{", "", "[]", '{"v":2,"animal":"ANIMAL","sessions":[]}', '{"v":1}', '{"v":1,"sessions":[]}',
+    '{"v":1,"animal":"ANIMAL","sessions":[],"more":0}', '{"v":1,"animal":7,"sessions":[]}',
+    '{"v":1,"animal":"ANIMAL","sessions":[{"day":"today","sources":{}}]}',
+    '{"v":1,"animal":"ANIMAL","sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"00","minutes":[]}}}]}',
+    '{"v":1,"animal":"ANIMAL","sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"%s","minutes":[-1]}}}]}' % ("0" * 64),
+    '{"v":1,"animal":"ANIMAL","sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"%s","minutes":[NaN]}}}]}' % ("0" * 64),
+    '{"v":1,"animal":"ANIMAL","sessions":[{"day":"2026-12-24","sources":{"shaking":{"settings":"%s","minutes":[%s]}}}]}' % ("0" * 64, "9" * 400),
 ])
 def test_a_broken_usual_file_is_kept_and_named(tmp_path, text):
     run = _run(seconds=8.0)
     path = _states_file(tmp_path)
     usual = tmp_path / "usual.json"
+    text = text.replace("ANIMAL", ANIMAL)
     usual.write_text(text)
     states, errors = _both(tmp_path, run, _inputs(run), path, usual, DAY)
     assert str(usual) in errors
     assert usual.read_text() == text and not (tmp_path / "usual.json.new").exists()
     assert _of(states, 1, slice(1, TODAY - 1)) == {(NM, 9)} and _of(states, 1, slice(TODAY, None)) == {(OFF, 0)}
     with pytest.raises(statesref.UsualError, match="usual.json"):
-        statesref.save_usual(usual, statesref.Usual())
+        statesref.save_usual(usual, statesref.Usual(), ANIMAL)
     assert usual.read_text() == text
 
 

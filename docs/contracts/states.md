@@ -55,6 +55,7 @@ TOML; every key is required, and one not listed is refused, by name.
   with the next measured set, unless no eye was measured for more than `hold_s`: then it is forgotten and starts from
   off.
 - `from` names the cameras of the eyes measured now, each once, with no comparison and no factor.
+- **`out`** names the cameras with no eye measured now, each once, with the lowest why of its eyes. `usual` is empty.
 
 ## Restless
 
@@ -69,23 +70,30 @@ usual.
   not a finite number.
 - **Its minute value** is the median of its measured values in the last `hold_s`: judged every set, once the session is
   `hold_s` old and when at least half of those sets are measured.
-- **A source is out** when fewer than half of the sets of the last `hold_s` (or since the session began, if later) are
+- **A source is lost** when fewer than half of the sets of the last `hold_s` (or since the session began, if later) are
   measured. Its why is the lowest of the others'.
 - **The limit of a usual** is `median + k × max(MAD, spread_least × median)` of its minute values; the MAD is the
   median distance from the median. A usual whose median is 0 gives no limit and is not used.
 - **Restless holds** while any source's minute value is above the limit of either of its usuals, and not otherwise. The
-  minute value is the hold: no second one is added. A source that goes out changes nothing while another is above.
+  minute value is the hold: no second one is added. A source that is lost changes nothing while another is above.
 - `from` has one entry for each limit passed, in the file's order of sources, shaking last, `sessions` before `today`.
   `factor` is the minute value over that usual's median; `null` at 1e10 or more.
 
 **Not measured**, when no source has both a minute value and a usual:
-1. every source out: the lowest of their whys;
-2. otherwise, of the sources that are not out: 8 if one has a usual (the session is not `hold_s` old yet), else 9
+1. every source lost: the lowest of their whys;
+2. otherwise, of the sources that are not lost: 8 if one has a usual (the session is not `hold_s` old yet), else 9
    (learning its usual).
+
+**What the message says beside it** (`page-message.md`):
+- **`out`:** every source that is not judged now, in the file's order, shaking last: a lost one with its why; one that is
+  measured but has no usual yet with 9; one that has a usual, before the session is `hold_s` old, with 8. So restless is
+  not measured exactly when every source is out.
+- **`usual`:** `"past"` when a source that is judged has its `sessions` usual, `"today"` when one has its `today`. Where
+  one source has both and another only today's, both are named: `out` and `usual` do not say which source has which.
 
 ## Looking away
 
-Always not measured, why 5, until the stereo calibration.
+Always not measured, why 5, until the stereo calibration; `out` and `usual` are empty.
 
 ## When a state began
 
@@ -104,11 +112,15 @@ with under half its sets measured is not kept. Each source has two usuals:
 
 **The file, `usual.json`,** one an animal, is JSON with these keys and no others:
 
-    {"v":1,"sessions":[{"day":"2026-12-24","sources":{"body_left":{"settings":"<64 hex digits>","minutes":[0.12, ...]}}}]}
+    {"v":1,"animal":"<id>","sessions":[{"day":"2026-12-24","sources":{"body_left":{"settings":"<64 hex digits>","minutes":[0.12, ...]}}}]}
+
+**`animal`** is the caller's id for the animal: 1 to 64 bytes of UTF-8 with no control character. Two rigs' files, or two
+animals', can hold the same settings, so the file says whose it is.
 
 Oldest session first. `minutes` are finite and 0 or more; `day` is the caller's, `YYYY-MM-DD`.
 - **`load_usual`:** no file is a new animal, with no session. Only the last `sessions` sessions are taken. A file that
-  cannot be read, or breaks a rule above, is refused by name; judging then goes on from an empty usual.
+  cannot be read, breaks a rule above, or is another animal's, is refused by name; judging then goes on from an empty
+  usual.
 - **`save_usual`** writes a file beside it and renames it. It refuses to replace a file that `load_usual` would refuse,
   so a broken file stays as it is until a person has looked.
 - **`close(day)`** gives the usual with this session added, and the oldest beyond `sessions` dropped. A source with no
@@ -119,16 +131,16 @@ number is its IEEE 754 double as 16 lowercase hex digits, highest byte first.
 
     movement 1                        shaking 1
     hold_s <number>                   hold_s <number>
-    camera <role>
-    model <the table's model string of that camera>
+    camera <role>                     shaking_high_pass_hz <number>   (the signal file's [sound])
+    model <the table's model string>  window_ms <number>              (the same)
     keypoint <name>                   (one line a keypoint, in the file's order)
     reference <name>                  (two lines)
     window_ms <number>
     floor <number>
 
 Minutes under another hash do not count: after a new model or other keypoints, old numbers mean something else. **Not
-covered:** the cameras' rate and lens, and the signal file's `[sound]` settings, which `shaking` depends on. After
-changing one of those, start a new usual file.
+covered:** the cameras' rate and lens, and the accelerometer and its card. After changing one of those, start a new
+usual file.
 
 ## What it keeps
 

@@ -25,6 +25,7 @@ FIXTURES = ROOT / "tests" / "fixtures"
 SIGNALS = FIXTURES / "signals" / "example.toml"
 SMALL_RIG = rig.load_rig(FIXTURES / "rig" / "small.toml")
 SMALL_DAQ = simsound.load_daq(FIXTURES / "daq" / "small.toml")
+ANIMAL = "animal 1"  # whose usual the replay asks for
 LIKELY, UNLIKELY = 1.0, 0.05  # TruthPose's likelihoods, visible and hidden: a simulation's numbers
 
 
@@ -160,7 +161,8 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
     if lab_ns is not None:
         (folder / "lab.bin").write_bytes(np.asarray(lab_ns, "<i8").tobytes())
         command += ["--lab", str(folder / "lab.bin")]
-    for option, value in (("--states", states_file), ("--usual", usual_file), ("--day", day)):
+    animal = ANIMAL if usual_file is not None else None
+    for option, value in (("--states", states_file), ("--usual", usual_file), ("--animal", animal), ("--day", day)):
         if value is not None:
             command += [option, str(value)]
     done = subprocess.run(command, capture_output=True, text=True)

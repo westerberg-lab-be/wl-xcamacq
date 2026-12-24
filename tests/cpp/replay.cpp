@@ -2,16 +2,16 @@
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
 //   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
-//                     [--steps FILE [--lab FILE]] [--states FILE [--usual FILE [--day YYYY-MM-DD]]]
+//                     [--steps FILE [--lab FILE]] [--states FILE [--usual FILE --animal ID [--day YYYY-MM-DD]]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
 // its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown). With --states
-// (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file; one that
-// cannot be used is named on stderr and judging goes on without it. With --day, the usual is saved at the end with this
-// session added, unless its file could not be used. A test tool, never in a session.
+// (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
+// is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
+// saved at the end with this session added, unless its file could not be used. A test tool, never in a session.
 
 #include <cmath>
 #include <cstdint>
@@ -75,10 +75,10 @@ int run(std::map<std::string, std::string>& args) {
   bool usual_ok = true;
   if (args.count("--states")) {
     try {
-      const StateSet states_set = load_states(args["--states"], *table);
+      const StateSet states_set = load_states(args["--states"], *table, set.sound);
       Usual usual;
       try {
-        if (args.count("--usual")) usual = load_usual(args["--usual"], states_set);
+        if (args.count("--usual")) usual = load_usual(args["--usual"], states_set, args["--animal"]);
       } catch (const UsualError& e) {
         std::cerr << e.what() << "\n";
         usual_ok = false;
@@ -201,7 +201,7 @@ int run(std::map<std::string, std::string>& args) {
     }
   }
   if (judge && usual_ok && args.count("--usual") && args.count("--day"))
-    save_usual(args["--usual"], judge->close(args["--day"]));
+    save_usual(args["--usual"], judge->close(args["--day"]), args["--animal"]);
   return 0;
 }
 

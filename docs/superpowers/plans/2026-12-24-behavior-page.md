@@ -247,7 +247,8 @@ wl-xgaze's `docs/mockups/`, declared under `tools:` in `wl.yaml` with `forked_fr
   wl-xcon that day: one way in, the rig's own https page signed in through wl.works; the page at the rig computer shows
   signals and no pictures. So **no pictures at the rig until XC-151 is done**, with no exception. This program checks a
   signed, short-lived token itself, against wl.works' public keys: RS256 only, with a key id;
-  this service's address as its only audience; proposed life 10 minutes. The console's own token can command the rig, so
+  this service's address as its only audience; life at most 60 minutes (the PI), and a live
+  stream is checked again when its token ends. The console's own token can command the rig, so
   it is never sent here. wl.works would have to issue this one (wl-xcon asks it, with XC-151). Until it answers, only the
   checking side may be built, against a made-up key. Signals, states and keypoints stay open on the lab network; no crop or
   outline of the animal goes with them. The question was: Anyone on the lab network can read the console without a sign-in today;

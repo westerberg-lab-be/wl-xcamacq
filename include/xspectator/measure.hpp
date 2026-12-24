@@ -27,6 +27,9 @@ std::vector<std::uint8_t> formula_frame(Scale size);
 struct Timing {
   std::vector<double> ms;  // one per timed set, in order
   std::size_t failed = 0;  // sets whose `run` said false
+  /// Keypoints of the last timed set that were not measured. Finding a peak stops at the first NaN, so a network that
+  /// gives NaN (an untrained one past float16's range) is timed too fast: its row is no measurement.
+  std::size_t not_measured = 0;
   /// `operator new` calls by the thread that ran pose, over the timed sets. Another thread's are not counted (a
   /// library's own workers); C's `malloc` and CUDA's allocators are not seen.
   std::size_t allocations = 0;

@@ -164,6 +164,7 @@ int pose_command(int argc, char** argv) {
   out["sets"] = sets;
   out["warmup"] = warmup;
   out["failed"] = t.failed;
+  out["keypoints_not_measured"] = t.not_measured;
   out["ms"] = {{"median", t.median}, {"p99", t.p99}, {"p999", t.p999}, {"max", t.max}};
   out["allocations_after_start"] = t.allocations;
   out["allocations_counted"] = "operator new on the thread that ran pose, over the timed sets";

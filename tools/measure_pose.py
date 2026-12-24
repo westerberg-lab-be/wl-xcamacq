@@ -83,7 +83,8 @@ def grid(frame: tuple[int, int], stand_in: bool, backbones: list[str]) -> list[d
 
 def nvidia_smi(device: int) -> dict:
     """The GPU as `nvidia-smi` reports it now: model, driver, the driver's CUDA, and the clocks in MHz."""
-    fields = ("name", "driver_version", "clocks.sm", "clocks.mem", "clocks.max.sm", "clocks.max.mem", "pstate")
+    fields = ("name", "driver_version", "clocks.sm", "clocks.mem", "clocks.max.sm", "clocks.max.mem", "pstate",
+              "pcie.link.gen.current", "pcie.link.width.current", "pcie.link.width.max")
     try:
         out = subprocess.run(["nvidia-smi", f"--id={device}", "--query-gpu=" + ",".join(fields),
                               "--format=csv,noheader,nounits"], check=True, capture_output=True, text=True).stdout
@@ -94,7 +95,8 @@ def nvidia_smi(device: int) -> dict:
     found = re.search(r"CUDA (?:UMD )?Version:\s*([0-9.]+)", head)
     gpu = dict(zip(fields, values))
     return {"gpu": gpu["name"], "driver": gpu["driver_version"], "driver_cuda": found[1] if found else "unknown",
-            "clocks_mhz": {k: gpu[k] for k in fields[2:6]}, "pstate": gpu["pstate"]}
+            "clocks_mhz": {k: gpu[k] for k in fields[2:6]}, "pstate": gpu["pstate"],
+            "pcie": {k: gpu[k] for k in fields[7:]}}
 
 
 def now_and_load() -> dict:
@@ -171,7 +173,8 @@ def measure(args) -> tuple[dict, Path]:
     if not stand_in and not built_with_gpu(build):
         raise Refused(f"{build} was built without XSPECTATOR_GPU: there is no TensorRT to time. Build with "
                       "-DXSPECTATOR_GPU=ON on the NVIDIA machine, or time the CPU stand-in with --stand-in cpu")
-    machine = ({"gpu": NONE, "driver": NONE, "driver_cuda": NONE, "clocks_mhz": NONE, "pstate": NONE}
+    machine = ({"gpu": NONE, "driver": NONE, "driver_cuda": NONE, "clocks_mhz": NONE, "pstate": NONE,
+                "pcie": NONE}
                if stand_in else nvidia_smi(args.device))
     before = now_and_load()
     rows = []
@@ -198,7 +201,8 @@ def measure(args) -> tuple[dict, Path]:
             result["timing_net"] = json.loads(note.read_text()) if note.exists() else None
             rows.append(result)
     if not stand_in:
-        machine["clocks_mhz_after"] = nvidia_smi(args.device)["clocks_mhz"]
+        after = nvidia_smi(args.device)
+        machine["clocks_mhz_after"], machine["pcie"] = after["clocks_mhz"], after["pcie"]  # at rest the link slows
 
     first_key = next((r["key"] for r in rows if r.get("key")), None) or {}
     record = {
@@ -213,6 +217,7 @@ def measure(args) -> tuple[dict, Path]:
         "clocks_mhz": machine["clocks_mhz"],
         "clocks_mhz_after": machine.get("clocks_mhz_after", NONE),
         "pstate": machine["pstate"],
+        "pcie": machine["pcie"],
         "cpu": cpu_name(),
         "commit": git_commit(),
         "before": before,
@@ -226,7 +231,7 @@ def measure(args) -> tuple[dict, Path]:
         "indicative": INDICATIVE,
         "rows": [{"model": r["model"], "backbone": r["backbone"], "input": r["input"], "precision": r["precision"],
                   "engine": r["engine"], "batch": r["batch"], "sets": r["sets"], "warmup": r["warmup"],
-                  "failed": r["failed"], "median_ms": r["ms"]["median"], "p99_ms": r["ms"]["p99"],
+                  "failed": r["failed"], "keypoints_not_measured": r["keypoints_not_measured"], "median_ms": r["ms"]["median"], "p99_ms": r["ms"]["p99"],
                   "p999_ms": r["ms"]["p999"], "max_ms": r["ms"]["max"],
                   "allocations_after_start": r["allocations_after_start"],
                   "allocations_counted": r["allocations_counted"], "key": r["key"],
@@ -258,6 +263,9 @@ def markdown(r: dict) -> str:
         f"- CUDA: {r['cuda']}",
         f"- TensorRT: {r['tensorrt']}",
         f"- Clocks (nvidia-smi, MHz) before: {clocks}; after: {after}; performance state: {r['pstate']}",
+        "- PCIe link after the last row: " + (NONE if r["pcie"] == NONE else
+            f"generation {r['pcie']['pcie.link.gen.current']}, {r['pcie']['pcie.link.width.current']} lanes of the "
+            f"card's {r['pcie']['pcie.link.width.max']}: the frames and heatmaps cross it"),
         f"- CPU: {r['cpu']}",
         f"- Commit: {r['commit']}",
         *(f"- {which.capitalize()}: {r[which]['at']}, load average over 1, 5 and 15 minutes "
@@ -266,16 +274,18 @@ def markdown(r: dict) -> str:
         f"{r['sets']} timed",
         "", r["target"] + ".", "", r["indicative"], "",
         "| Model | Backbone | Input | Precision | Median ms | 99% ms | 99.9% ms | Max ms | Allocations after start "
-        "| Failed |",
-        "|---|---|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Failed | Not measured |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for row in r["rows"]:
         lines.append(f"| {row['model']} | {row['backbone']} | {row['input'][0]} x {row['input'][1]} | "
                      f"{row['precision']} | {row['median_ms']:.3f} | {row['p99_ms']:.3f} | {row['p999_ms']:.3f} | "
-                     f"{row['max_ms']:.3f} | {row['allocations_after_start']} | {row['failed']} |")
+                     f"{row['max_ms']:.3f} | {row['allocations_after_start']} | {row['failed']} | "
+                     f"{row['keypoints_not_measured']} |")
     lines += ["", "Allocations after start: `operator new` on the thread that ran pose, over the timed sets "
                   "(C's malloc and CUDA's allocators are not seen); TensorRT's own, inside its library, are counted too "
                   "(the test `RunAllocatesNothingAfterStart` tells them from ours). Times are nearest-rank. "
+                  "Not measured: keypoints of the last set without a finite peak; a row with any is timed too fast. "
                   "Untrained networks are for timing only (design §9); `" + "timing_net.json" + "` of each says how it was built.", ""]
     return "\n".join(lines)
 

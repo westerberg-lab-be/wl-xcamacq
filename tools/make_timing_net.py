@@ -23,6 +23,10 @@ when wl-xeval's training is designed; the go/no-go reads that model's row). **Ne
 - **`--bodyparts`** is the number of heatmap channels: 39 by default, SuperAnimal-Quadruped's (DeepLabCut 3.0.3,
   `modelzoo/project_configs/superanimal_quadruped.yaml`, read 2026-12-19). Each camera's slot sends all of them.
 
+- **Batch normalization is settled first** (`settled`): with its starting averages an untrained HRNet's outputs grow to
+  millions, past float16's 65,504, and its FP16 engine gave NaN, whose peaks take no time to find (2026-12-24). One
+  pass over noise sets each layer's averages from what reaches it; the operations, and so their time, do not change.
+
 Offline, on a lab machine with PyTorch and onnx; never in CI. Exit 2 when they are missing, 1 when refused.
 """
 
@@ -172,6 +176,21 @@ def with_torchvision(backbone: str, k: int):
     return Net().eval(), facts, how
 
 
+def settled(net):
+    """`net` with every batch normalization's averages taken from one pass over noise, and back in eval mode."""
+    import torch
+
+    norms = [m for m in net.modules() if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)]
+    for m in norms:
+        m.reset_running_stats()
+        m.momentum = None  # the averages of what is seen, not a step towards them
+        m.train()
+    if norms:
+        with torch.no_grad():
+            net(torch.randn(4, 3, 256, 256))
+    return net.eval()
+
+
 def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUADRUPED_BODYPARTS) -> dict:
     """Writes the folder; returns its `timing_net.json`."""
     import torch
@@ -193,6 +212,7 @@ def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUA
             net, facts, how = with_deeplabcut(backbone, names, Path(scratch))
         except ImportError:
             net, facts, how = with_torchvision(backbone, bodyparts)
+    net = settled(net)
     example = torch.zeros(1, 3, h, w)  # traced on one frame, the batch left open: run at 4
     with torch.no_grad():
         heat, loc = net(example)

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <set>
 #include <string>
 #include <thread>
@@ -195,7 +196,8 @@ class Allocating final : public Pose {
   explicit Allocating(bool on_another_thread) : another_(on_another_thread), facts_(load_model(kGolden.string())) {}
   const ModelFacts& facts() const noexcept override { return facts_; }
   void start() override {}
-  bool run(std::uint64_t, std::span<const FrameRef, kSlots>, std::span<Keypoint>) noexcept override {
+  bool run(std::uint64_t, std::span<const FrameRef, kSlots>, std::span<Keypoint> out) noexcept override {
+    out[0].x = std::numeric_limits<float>::quiet_NaN();  // one keypoint of the set not measured
     // `operator new` called, not a new-expression, which the compiler may leave out with its delete.
     if (another_) {
       std::thread([] {  // a hundred on the worker
@@ -222,11 +224,13 @@ TEST(Measure, TimingCountsWhatThePoseThreadAllocates) {
   EXPECT_EQ(quiet.allocations, 0u);
   EXPECT_EQ(quiet.ms.size(), 3u);
   EXPECT_EQ(quiet.failed, 0u);
+  EXPECT_EQ(quiet.not_measured, 0u);
 
   Allocating here(false);
   const Timing loud = time_pose(here, {64, 48}, 25, 5);
   EXPECT_EQ(loud.allocations, 25u);  // the timed sets only, not the warm-up
   EXPECT_EQ(loud.ms.size(), 25u);
+  EXPECT_EQ(loud.not_measured, 1u);
   EXPECT_LE(loud.median, loud.p99);
   EXPECT_LE(loud.p99, loud.p999);
   EXPECT_LE(loud.p999, loud.max);

@@ -117,6 +117,8 @@ Timing time_pose(Pose& pose, Scale frame, int sets, int warmup) {
   }
   disarm_allocations();
   t.allocations = allocations();
+  t.not_measured = static_cast<std::size_t>(
+      std::count_if(out.begin(), out.end(), [](const Keypoint& k) { return !std::isfinite(k.x); }));
   t.median = nearest_rank(t.ms, 0.5);
   t.p99 = nearest_rank(t.ms, 0.99);
   t.p999 = nearest_rank(t.ms, 0.999);

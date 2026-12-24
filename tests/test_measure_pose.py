@@ -125,6 +125,7 @@ def test_the_pose_record_says_what_ran(tmp_path):
     times = [row[k] for k in ("median_ms", "p99_ms", "p999_ms", "max_ms")]
     assert all(t > 0 for t in times) and times == sorted(times)
     assert isinstance(row["allocations_after_start"], int) and row["failed"] == 0
+    assert row["keypoints_not_measured"] == 0 and "| Not measured |" in text
     table = [line for line in text.splitlines() if line.startswith("| fixture@1 |")]
     assert len(table) == 1
     cells = [c.strip() for c in table[0].strip("|").split("|")]
@@ -184,8 +185,10 @@ def test_nvidia_smis_cuda_version_is_read_in_both_of_its_forms(monkeypatch):
     """Driver 615's header says "CUDA UMD Version" where earlier ones said "CUDA Version" (seen 2026-12-23)."""
     for head in ("| CUDA Version: 13.4     |", "| CUDA UMD Version: 13.4     |"):
         monkeypatch.setattr(measure_pose.subprocess, "run", lambda cmd, head=head, **_: subprocess.CompletedProcess(
-            cmd, 0, "G, 1.0, 1, 2, 3, 4, P8\n" if len(cmd) > 1 else head))
-        assert measure_pose.nvidia_smi(0)["driver_cuda"] == "13.4"
+            cmd, 0, "G, 1.0, 1, 2, 3, 4, P8, 4, 4, 16\n" if len(cmd) > 1 else head))
+        found = measure_pose.nvidia_smi(0)
+        assert found["driver_cuda"] == "13.4" and found["pstate"] == "P8"
+        assert found["pcie"]["pcie.link.width.current"] == "4" and found["pcie"]["pcie.link.width.max"] == "16"
 
 
 def test_each_backbone_is_listed_with_where_it_is_named():
@@ -199,6 +202,20 @@ def test_each_backbone_is_listed_with_where_it_is_named():
     assert set(make_timing_net.BACKBONES) == {"resnet_50", "resnet_101", "hrnet_w32", "hrnet_w48"}
     assert make_timing_net.network_input("hrnet_w32", 1920, 1200) == (1920, 1216)  # padded to 32, as DeepLabCut
     assert make_timing_net.network_input("resnet_50", 1920, 1200) == (1920, 1200)
+
+
+def test_a_settled_timing_net_stays_inside_float16():
+    """An untrained batch normalization passes its input's size on; settled, every layer's output is near 1."""
+    torch = pytest.importorskip("torch")
+    layers = [m for _ in range(12) for m in (torch.nn.Conv2d(3, 3, 1), torch.nn.BatchNorm2d(3))]
+    for m in layers[::2]:
+        torch.nn.init.constant_(m.weight, 2.0)  # each multiplies by about 6
+    net = torch.nn.Sequential(*layers).eval()
+    x = torch.randn(1, 3, 8, 8)
+    with torch.no_grad():
+        assert net(x).abs().max() > 65504
+        assert make_timing_net.settled(net)(x).abs().max() < 100
+    assert not any(m.training for m in net.modules())
 
 
 def test_a_timing_net_without_pytorch_says_so(tmp_path):

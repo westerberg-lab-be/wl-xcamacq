@@ -5,11 +5,11 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 **Named wl-xcamacq until 2026-12-23.** A virtual environment or build folder made before that holds the old name: make
 both again (below).
 
-## Where the build is (2026-12-19)
+## Where the build is (2026-12-24)
 **The build plan is approved and building on branch `build-1`** (the plan:
-`docs/superpowers/plans/2026-12-19-wl-xcamacq-no-hardware.md`). Nothing is ordered; no camera is chosen. The eye
-cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cameras follow Teledyne FLIR (design
-§3.1), model still open; a fiber link for USB cameras is being looked into.
+`docs/superpowers/plans/2026-12-19-wl-xcamacq-no-hardware.md`). Nothing is ordered. The PI's **tentative** camera
+(2026-12-23) is the Basler a2A2464-115g5mBAS, four a rig, on the network; what it changes in the design is a draft the PI
+has not seen, `docs/superpowers/specs/2026-12-24-basler-changes.md` (XA-006).
 
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xeyes) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
@@ -75,6 +75,9 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
    numbers set them when it is built (the design's §3.4).
 
 ## Open with the PI
+- XA-006, the design's changes for the Basler cameras. Its lamps flash with the exposure: WELFARE.
+- XA-007, the way in for camera back ends, and a private repository for the part that calls the maker's library. The plan's
+  order: wl-xeyes' XY-095, then Task 1 (`xcore`), then the way in, then the private part.
 - ONNX Runtime bundles Eigen under MPL-2.0, a file-level copyleft (`docs/dependencies.md`): whether the dependency
   policy needs his yes for that has not been put to him.
 - The asks in `docs/asks/` wait on their repositories' owners.

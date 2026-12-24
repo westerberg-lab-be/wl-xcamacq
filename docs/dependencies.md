@@ -80,6 +80,18 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
   each frame with it to refuse a frame that is not gray. License: Apache 2.0 by the `License` field of the 5.1.0.95
   wheel's `METADATA`, and MIT for the packaging by its `LICENSE.txt`, read 2026-12-19.
 
+## The page program (`python -m wl_xspectator.page`; its own extra, `page`)
+
+- **Pillow** (`>=12`; 13.0.0 here) — makes the page's small pictures JPEG (`wl_xspectator/page/store.py`), and does
+  nothing else. Also in `dev`, so that the tests run. License: **MIT-CMU**, the `License-Expression` of the 13.0.0
+  wheel's `METADATA` and the text in its `licenses/LICENSE`, read 2026-12-24 from the installed macOS arm64 wheel. That
+  file also holds the licenses of the libraries the wheel bundles (libjpeg-turbo, zlib, libtiff, FreeType and others);
+  FreeType is offered under its own license or GPLv2. The wheel's SBOM (`sboms/pillow-13.0.0.cdx.json`) also names two
+  optional copyleft libraries: libimagequant (GPL-3.0-or-later), which this wheel does not have
+  (`PIL.features.check("libimagequant")` is False and no `liq_` symbol is in it), and FriBiDi (LGPL-2.1-or-later),
+  which it does not bundle and only loads from the system, if there, to lay out text, which we never do. The Linux
+  wheel the rig would install has not been looked at (UNVERIFIED).
+
 ## To build and test (nothing here ships)
 
 - **A C++20 compiler** — the language of everything that runs (the design's §11). CI uses Ubuntu 24.04's g++, and

@@ -1,0 +1,23 @@
+# The page program's config (`python -m wl_xspectator.page --config page/example.toml --folder DIR`), an example: copy
+# it and set each line. The contract is docs/contracts/page-server.md. Every setting is required and none has a default;
+# a setting left out or unknown is refused by name. Values marked ASSUMED are starting numbers, not measurements.
+
+bind = "127.0.0.1"                        # the address it listens on: this computer only
+port = 8710                               # ASSUMED; 0 picks a free one
+host_names = ["127.0.0.1", "localhost"]   # a request whose Host is none of these is refused (without the port)
+allow_origins = []                        # pages of other origins that may read it, e.g. "http://localhost:8000"; no "*"
+
+keep_s = 300                              # ASSUMED: how far back the pictures reach, s (5 min)
+keep_per_s = 10                           # ASSUMED: pictures kept a second, a camera
+past_within_ms = 150                      # ASSUMED: how near a moment a kept picture must be to be shown as it
+gap_s = 2                                 # ASSUMED: a longer gap is drawn as not measured
+live_after_s = 60                         # ASSUMED: looking back, the page goes live again after this
+jpeg_quality = 75                         # ASSUMED: 1 to 100
+display_floor = 0.6                       # ASSUMED: under this a point no signal reads is drawn hollow
+
+# A signal's readable name and group, for the page only. A signal left out shows its own name, ungrouped. A name the
+# table does not have is refused.
+#
+# [signal.licking]
+# label = "Licking"
+# group = "Mouth"

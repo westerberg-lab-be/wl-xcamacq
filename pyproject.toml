@@ -20,6 +20,12 @@ dev = [
   "coverage>=7.10", # tools/mutate.py's map: which tests reach each function
   "cmake>=3.28", # the C++ build, where the system has none
   "ninja",       # the C++ build, where the system has none
+  "pillow>=12",  # the page program's tests; the same library as the extra `page`
+]
+
+# The behavior page's own program (`python -m wl_xspectator.page`), on the camera computer.
+page = [
+  "pillow>=12",  # only to make the page's pictures JPEG
 ]
 
 # Offline tools on a lab machine, never in CI or a session: tools/make_fixture_net.py needs the first two,
@@ -33,7 +39,7 @@ offline = [
 ]
 
 [tool.setuptools]
-packages = ["wl_xspectator"]
+packages = ["wl_xspectator", "wl_xspectator.page"]
 
 [tool.setuptools.dynamic]
 version = { attr = "wl_xspectator.__version__" }

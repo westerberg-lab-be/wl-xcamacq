@@ -59,6 +59,7 @@ class Said:
     state: np.ndarray
     why: np.ndarray
     changes: np.ndarray
+    errors: str = ""  # what C++ wrote on stderr
 
 
 def toml_text(sound: dict, signals: dict[str, dict]) -> str:
@@ -124,11 +125,12 @@ def _out_dtype(features: int, signals: int) -> np.dtype:
 STEPS_RUN = 1  # the run the replay's page messages carry
 
 
-def filled(step: pagemsg.PageStep, table: pagemsg.PageTable) -> pagemsg.PageStep:
-    """`Steps`' step as `xspectator_replay` sends it: the table's run and id, and three states not measured, no data
-    (the states' judge is not part of the replay)."""
+def filled(step: pagemsg.PageStep, table: pagemsg.PageTable, states=None) -> pagemsg.PageStep:
+    """`Steps`' step as `xspectator_replay` sends it: the table's run and id, and `states`, or without `--states` three
+    not measured, no data."""
     unknown = pagemsg.PageState(pagemsg.State.NOT_MEASURED, pagemsg.Why.NO_DATA, 0, ())
-    return replace(step, run=table.run, table_id=pagemsg.table_id(table), states=(unknown,) * len(pagemsg.STATES))
+    states = (unknown,) * len(pagemsg.STATES) if states is None else tuple(states)
+    return replace(step, run=table.run, table_id=pagemsg.table_id(table), states=states)
 
 
 def table_message(table: message.Table) -> bytes:
@@ -136,10 +138,11 @@ def table_message(table: message.Table) -> bytes:
 
 
 def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, inputs: Inputs,
-        daq_file: Path | None = None, lag_ms: float = 0.0, steps_file: Path | None = None, lab_ns=None) -> Said:
-    """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal file.
+        daq_file: Path | None = None, lag_ms: float = 0.0, steps_file: Path | None = None, lab_ns=None,
+        states_file: Path | None = None, usual_file: Path | None = None, day: str | None = None) -> Said:
+    """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal or states file.
     `steps_file` takes the page messages; `lab_ns` is each set's middle in lab time (0 unknown, and all 0 if left
-    out)."""
+    out). `states_file` has the states judged against `usual_file`, which takes this session as `day`'s when given."""
     assert REPLAY.exists(), f"{REPLAY} is not built: build the C++ first (CHECKPOINT.md)"
     folder.mkdir(parents=True, exist_ok=True)
     k, f = inputs.keypoints.shape[1], inputs.features.shape[1]
@@ -157,6 +160,9 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
     if lab_ns is not None:
         (folder / "lab.bin").write_bytes(np.asarray(lab_ns, "<i8").tobytes())
         command += ["--lab", str(folder / "lab.bin")]
+    for option, value in (("--states", states_file), ("--usual", usual_file), ("--day", day)):
+        if value is not None:
+            command += [option, str(value)]
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode == 2:
         raise Refused(done.stderr.splitlines()[0] if done.stderr else "", done.stderr)
@@ -164,7 +170,7 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
     out = np.frombuffer((folder / "out.bin").read_bytes(), _out_dtype(f, len(table.signals)))
     assert len(out) == len(inputs.sets)
     return Said(out["features"].copy(), out["by_arrival"].astype(bool), out["signals"]["state"].copy(),
-                out["signals"]["why"].copy(), out["signals"]["changes"].copy())
+                out["signals"]["why"].copy(), out["signals"]["changes"].copy(), done.stderr)
 
 
 def python(signal_set: signalsref.SignalSet, rate_hz: float, inputs: Inputs, features=None,

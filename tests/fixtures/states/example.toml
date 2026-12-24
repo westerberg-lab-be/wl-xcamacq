@@ -1,0 +1,55 @@
+# A TEST FIXTURE: the states file (docs/contracts/states.md) for the simulated rig of tests/fixtures/rig/small.toml and
+# the puppet of wl_xspectator/simrig.py. Every number is ASSUMED, none is measured. The page's design
+# (docs/superpowers/specs/2026-12-24-behavior-page-design.md, section 3) assumes k, the holds, the sessions and the
+# first minutes; the rest is test data. The puppet has no lower lid, so its eye stands in for one.
+#
+# Every key is required; nothing has a default.
+
+[drowsy]
+ratio = 0.1    # test data: a lid opening, over the distance between the eyes
+hold_s = 60.0  # ASSUMED
+
+[[drowsy.lids]]
+camera = "face_left"
+upper = "lid_l"
+lower = "eye_l"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[[drowsy.lids]]
+camera = "face_left"
+upper = "lid_r"
+lower = "eye_r"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[[drowsy.lids]]
+camera = "face_right"
+upper = "lid_l"
+lower = "eye_l"
+reference = ["eye_l", "eye_r"]
+floor = 0.5
+
+[restless]
+hold_s = 60.0        # ASSUMED
+k = 3.0              # ASSUMED
+spread_least = 0.05  # test data: the least spread, as a share of the usual's median
+today_min = 10.0     # ASSUMED
+sessions = 5         # ASSUMED
+shaking = true
+
+[[restless.movement]]
+name = "body_left"
+camera = "body_left"
+keypoints = ["hand_l", "hand_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 100.0
+floor = 0.5
+
+[[restless.movement]]
+name = "body_right"
+camera = "body_right"
+keypoints = ["hand_l", "hand_r", "elbow_l", "elbow_r", "hip_l", "hip_r"]
+reference = ["shoulder_l", "shoulder_r"]
+window_ms = 100.0
+floor = 0.5

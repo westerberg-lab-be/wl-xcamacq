@@ -14,6 +14,8 @@ both again (below).
   `wl_xspectator/pagemsg.py`, `include/xspectator/page_message.hpp`, golden files in `tests/golden/page-v1/`).
 - **Done on `build-1`: the behavior page plan's Task 2, lines and steps** (`include/xspectator/lines.hpp`,
   `wl_xspectator/linesref.py`, `tests/test_lines.py`; `xspectator_replay --steps` writes the page's messages).
+- **Done on `build-1`: the behavior page plan's Task 3, drowsy, restless and the animal's usual**
+  (`docs/contracts/states.md`, `include/xspectator/states.hpp`, `wl_xspectator/statesref.py`, `tests/test_states.py`).
 - **Done on `build-1`: the behavior page plan's Task 4, the page program** (`wl_xspectator/page/`,
   `page/example.toml`, `docs/contracts/page-server.md`): serves rows and pictures, live and past, fed from a folder.
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools

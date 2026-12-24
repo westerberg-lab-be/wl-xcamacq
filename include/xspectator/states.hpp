@@ -1,0 +1,193 @@
+#pragma once
+
+// Drowsy and restless, judged against the animal's own usual (docs/contracts/states.md).
+// wl_xspectator/statesref.py is the reference reading and the judge. It only informs a
+// person: no state acts on anything.
+//
+// `States::step` runs once a set off the path from image to signal. What it keeps is bounded and set aside at the
+// start: the last `hold_s` of each source's values, its keypoints' places over `window_ms`, and its minute values, at
+// most a day's (`kMaxMinutes`, or as many as `today_min` holds).
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "xspectator/message.hpp"
+#include "xspectator/page_message.hpp"
+
+namespace xspectator {
+
+inline constexpr std::size_t kMaxMinutes = 1440;  // a source's minute values kept of one session
+
+/// One eye. Keypoints here and below are indices within their camera's.
+struct Lids {
+  std::string camera;
+  std::size_t slot = 0, upper = 0, lower = 0;
+  std::array<std::size_t, 2> reference{};
+  double floor = 0;
+};
+
+struct Movement {
+  std::string name;
+  std::size_t slot = 0;
+  std::vector<std::size_t> keypoints;
+  std::array<std::size_t, 2> reference{};
+  double window_ms = 0, floor = 0;
+  std::string settings;  ///< the hash its minutes are kept under
+};
+
+/// A states file, its names resolved against the table.
+struct StateSet {
+  double ratio = 0, drowsy_hold_s = 0;
+  std::vector<Lids> lids;
+  double restless_hold_s = 0, k = 0, spread_least = 0, today_min = 0;
+  std::size_t sessions = 0;
+  std::vector<Movement> movement;
+  std::optional<std::size_t> shaking;  ///< its index in the table's sound features, when it is a source
+  std::string shaking_settings;
+  std::array<std::size_t, message::kSlots> keypoints{};  ///< how many each camera has
+  std::size_t features = 0;
+};
+
+/// A states file that cannot be used. `key` names the setting, as `restless.k` or `drowsy.lids.0.upper`.
+class StatesError : public std::runtime_error {
+ public:
+  StatesError(const std::string& what, std::string key) : std::runtime_error(what), key_(std::move(key)) {}
+  const std::string& key() const noexcept { return key_; }
+
+ private:
+  std::string key_;
+};
+
+/// A usual file that cannot be read or written, named in `what`, or a session that cannot be put in one.
+class UsualError : public std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
+
+struct UsualSource {
+  std::string name, settings;
+  std::vector<double> minutes;
+};
+struct UsualSession {
+  std::string day;  // YYYY-MM-DD
+  std::vector<UsualSource> sources;
+};
+struct Usual {
+  std::vector<UsualSession> sessions;  // the oldest first
+};
+
+/// Reads a states file against the table. Throws StatesError naming the key that is missing, unknown or wrong.
+StateSet load_states(const std::string& path, const message::Table& table);
+
+/// The last `sessions` sessions of an animal's usual.json; none if there is no file. Throws UsualError naming a file it
+/// cannot use, and leaves it as it is: judge on with an empty `Usual`.
+Usual load_usual(const std::string& path, const StateSet& set);
+
+/// Writes beside `path`, then renames. Throws UsualError if it cannot, and rather than replace a file that
+/// `load_usual` would refuse.
+void save_usual(const std::string& path, const Usual& usual);
+
+/// Whether `text` has the form YYYY-MM-DD.
+bool is_day(const std::string& text) noexcept;
+
+using StateNow = page::PageState;
+
+class States {
+ public:
+  /// `rate_hz` is the cameras' set rate. Throws std::invalid_argument if it is not above 0.
+  States(const StateSet& set, Usual usual, double rate_hz);
+
+  /// Takes a set: its number, status, keypoints, sound and lab time are read. One not after the last is left out.
+  void step(const message::RecordView& record) noexcept;
+
+  /// The states after the last set, in `page::kStates`' order.
+  std::span<const StateNow> now() const noexcept { return now_; }
+
+  /// The usual with this session added and the oldest beyond `sessions` dropped; unchanged if the session has no
+  /// minute value. Throws UsualError if `day` is not YYYY-MM-DD.
+  Usual close(const std::string& day) const;
+
+ private:
+  struct Limit {
+    double median = 0, limit = 0;
+  };
+  struct Value {
+    double value = 0;
+    std::uint8_t why = 0;  // not 0: not measured, and `value` means nothing
+  };
+  /// The last `sets` sets of one source.
+  class Window {
+   public:
+    explicit Window(std::size_t sets);
+    void put(std::uint64_t set, Value value) noexcept;
+    void forget_through(std::uint64_t set) noexcept;  // drops every set up to and with this one
+    bool empty() const noexcept { return count_ == 0; }
+    std::size_t measured() const noexcept { return sorted_.size(); }
+    double median() const noexcept;                         // of the measured; there must be one
+    std::uint8_t lowest_why(std::size_t sets) const noexcept;  // of `sets` sets, those that never came why 8
+
+   private:
+    struct Entry {
+      std::uint64_t set = 0;
+      Value value;
+    };
+    std::vector<Entry> ring_;
+    std::size_t begin_ = 0, count_ = 0;
+    std::vector<double> sorted_;
+    std::array<std::size_t, 16> whys_{};
+  };
+  struct Places {  // a movement's keypoints at its measured sets
+    std::size_t sets = 0;
+    std::vector<std::uint64_t> set;
+    std::vector<std::uint8_t> used;
+    std::vector<double> xy;
+  };
+  struct Source {
+    std::string name, settings;
+    std::optional<std::size_t> movement;  // its index; none for shaking
+    Window window;
+    Places places;
+    std::vector<double> minutes;
+    std::size_t today_count = 0;
+    std::optional<Limit> sessions, today;
+  };
+  struct Run {
+    std::uint64_t since = 0, count = 0;
+  };
+
+  std::uint8_t why(const message::RecordView& record, std::size_t slot, std::span<const std::size_t> keypoints,
+                   const std::array<std::size_t, 2>& reference, double floor) const noexcept;
+  Value movement(Source& source, const message::RecordView& record) noexcept;
+  Value shaking(const message::RecordView& record) const noexcept;
+  std::optional<Limit> limit(std::span<const double> minutes);
+  void keep_minutes_before(std::uint64_t set) noexcept;
+  void judge_drowsy(const message::RecordView& record, std::int64_t lab_us) noexcept;
+  void judge_restless(std::int64_t lab_us) noexcept;
+
+  StateSet set_;
+  Usual usual_;
+  double rate_hz_;
+  std::uint64_t drowsy_hold_, hold_, today_sets_, today_minutes_;
+  std::size_t most_minutes_;
+  std::vector<Source> sources_;
+  std::vector<double> scratch_;
+  std::optional<std::uint64_t> first_;
+  std::uint64_t last_ = 0;
+  std::uint64_t closed_minutes_ = 0;
+  bool today_done_ = false;
+  bool drowsy_ = false;
+  std::optional<Run> run_;
+  std::optional<std::uint64_t> last_eye_;
+  std::int64_t drowsy_since_ = 0;
+  bool restless_ = false;
+  std::int64_t restless_since_ = 0;
+  std::array<StateNow, page::kStates.size()> now_;
+};
+
+}  // namespace xspectator

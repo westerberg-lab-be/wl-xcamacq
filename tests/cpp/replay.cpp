@@ -2,14 +2,16 @@
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
 //   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
-//                     [--steps FILE [--lab FILE]]
+//                     [--steps FILE [--lab FILE]] [--states FILE [--usual FILE [--day YYYY-MM-DD]]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
-// its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown). A test tool,
-// never in a session.
+// its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown). With --states
+// (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file; one that
+// cannot be used is named on stderr and judging goes on without it. With --day, the usual is saved at the end with this
+// session added, unless its file could not be used. A test tool, never in a session.
 
 #include <cmath>
 #include <cstdint>
@@ -27,6 +29,7 @@
 #include "xspectator/message.hpp"
 #include "xspectator/signals.hpp"
 #include "xspectator/sound.hpp"
+#include "xspectator/states.hpp"
 
 using namespace xspectator;
 
@@ -67,6 +70,25 @@ int run(std::map<std::string, std::string>& args) {
     return 2;
   }
   Signals signals(set, std::stod(args["--rate"]));
+
+  std::optional<States> judge;
+  bool usual_ok = true;
+  if (args.count("--states")) {
+    try {
+      const StateSet states_set = load_states(args["--states"], *table);
+      Usual usual;
+      try {
+        if (args.count("--usual")) usual = load_usual(args["--usual"], states_set);
+      } catch (const UsualError& e) {
+        std::cerr << e.what() << "\n";
+        usual_ok = false;
+      }
+      judge.emplace(states_set, std::move(usual), std::stod(args["--rate"]));
+    } catch (const StatesError& e) {
+      std::cerr << e.key() << "\n" << e.what() << "\n";
+      return 2;
+    }
+  }
 
   std::optional<daq::FileDaq> card;
   std::optional<Sound> sound;
@@ -142,23 +164,34 @@ int run(std::map<std::string, std::string>& args) {
       }
     }
     signals.step(number, k, std::span<const std::uint8_t, 4>(status), f, states);
+    message::RecordView view;
+    view.set = number;
+    view.mid_rig_ns = start + (end - start) / 2;
+    if (!lab.empty()) std::memcpy(&view.mid_lab_ns, lab.data() + at / record * 8, 8);
+    view.status = status;
+    for (std::size_t slot = 0, from = 0; slot < message::kSlots; ++slot) {
+      const std::size_t n = table->cameras[slot].keypoints.size();
+      view.keypoints[slot] = std::span(k).subspan(from, n);
+      from += n;
+    }
+    view.signals = states;
+    view.sound = f;
     if (messages.is_open()) {
       lines.step(k, std::span<const std::uint8_t, 4>(status), f, drawn);
-      message::RecordView view;
-      view.set = number;
-      view.mid_rig_ns = start + (end - start) / 2;
-      if (!lab.empty()) std::memcpy(&view.mid_lab_ns, lab.data() + at / record * 8, 8);
-      view.signals = states;
       if (auto step = steps.add(view, drawn)) {
         step->run = page_table.run;
         step->table_id = page_id;
-        step->states.assign(page::kStates.size(), {static_cast<std::uint8_t>(message::State::not_measured),
-                                                  page::kWhyNoData, 0, {}});
+        if (judge)  // as the step's last set left them: this set is the next step's
+          step->states.assign(judge->now().begin(), judge->now().end());
+        else
+          step->states.assign(page::kStates.size(), {static_cast<std::uint8_t>(message::State::not_measured),
+                                                    page::kWhyNoData, 0, {}});
         const std::string packed = page::pack(*step);
         if (packed.empty()) throw std::runtime_error("a step breaks a rule of the page message");
         messages << packed << '\n';
       }
     }
+    if (judge) judge->step(view);
     for (float v : f) put(out, v);
     put<std::uint8_t>(out, by_arrival ? 1 : 0);
     for (const auto& s : states) {
@@ -167,6 +200,8 @@ int run(std::map<std::string, std::string>& args) {
       put(out, s.changes);
     }
   }
+  if (judge && usual_ok && args.count("--usual") && args.count("--day"))
+    save_usual(args["--usual"], judge->close(args["--day"]));
   return 0;
 }
 

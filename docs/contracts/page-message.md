@@ -80,6 +80,7 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 - **`from`** names what made a state hold: an empty list unless the state is on; at most 16 entries. `source` is a
   source's name, `against` is `"sessions"`, `"today"` or `null`, `factor` a number or `null`. In both languages the
   field is called `sources`.
+- **How the states are judged,** and which set's state a step carries: `states.md`.
 
 **A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
 number of rows than its signals, uses nothing of the step (`check_step`); `unpack` alone cannot know this.

@@ -24,6 +24,15 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | The eye cameras' part, which calls the maker's other library, is private too; both live in one private repository, `wl-xpylon` | "Yes, private too"; "Yes, wl-xpylon" |
 | 2026-12-24 | WELFARE, as a design: the behavior lamps have two modes, flash with the exposure (the default) and steady. Steady adds at most 16 W/m² at the eyes, 86 with the eye lamp (computed); the electronics hold a limit in each mode. The measured light still needs his approval before any animal | "switch between flash triggered and steady", default flash; "Brighter steady light" |
 | 2026-12-24 | The body cameras have two settings: upright 1200 x 1920 at 100/s, or the full frame at 50/s | "switch option between 100 fps upright and 60 fps full frame"; then "50 a second" |
+| 2026-12-24 | The lamp choice is on hold until the camera maker answers whether its bar lamps come at 940 nm | "on hold till we hear back" |
+| 2026-12-24 | The behavior page serves one person at the rig and all four uses: tasks that react, movement data, the animal's state, a record to look back at | "One person at the rig" |
+| 2026-12-24 | The page is timeline first, with compact rows and a confidence line in each row | "b, but with more compact timelines"; "B1: in each row" |
+| 2026-12-24 | States are shown by color, without a bar or a sound; two at once are striped like a barber pole; drowsy is violet with a white outline; a state that cannot be judged is dashed amber | "with color indicating state"; "like a barber pole"; "Violet, white outline"; "Dashed amber" |
+| 2026-12-24 | Restless is judged against both the animal's recent sessions and the start of today | "Both" |
+| 2026-12-24 | Unsure points are hollow, and a signal turns "not measured" on the page only after a setting; the files keep every gap | "1, and i want confidence measures plotted" |
+| 2026-12-24 | A click on the timeline shows the pictures of that moment, for the last minutes only | "Yes, the last minutes" |
+| 2026-12-24 | Drowsy is judged from the face cameras, helped by the eye tracker. The states are split: this program judges what its cameras see, wl-xcon adds rewards and the eye tracker and shows one combined state | "Face cameras, eye tracker helps"; "Split between them" |
+| 2026-12-24 | Restless: outside the animal's own normal range for 1 minute (a starting value), by movement or by shaking, either is enough | "Outside its normal range"; "1 minute"; "Either is enough" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

@@ -102,7 +102,8 @@ class Live:
 def test_table_gives_labels_groups_and_the_pages_settings(serve):
     server, store = serve(more='[signal.licking]\nlabel = "Licking"\ngroup = "Mouth"\n')
     empty = get_json(server, "/table")
-    assert empty == {"table": None, "signals": [], "gap_s": 2, "live_after_s": 60, "display_floor": 0.6}
+    assert empty == {"table": None, "signals": [], "gap_s": 2, "live_after_s": 60, "display_floor": 0.6,
+                     "keep_s": 2}
     store.add_message(m.pack_table(table()))
     got = get_json(server, "/table")
     assert got["table"] == json.loads(m.pack_table(table()))
@@ -170,6 +171,67 @@ def test_nothing_but_get(serve):
             status, headers, _ = request(server, path, method=method, body=body)
             assert (status, headers.get("Allow")) == (405, "GET"), (method, path)
     assert store.table() is None
+
+
+def raw(server, data: bytes, seconds: float = 5.0) -> bytes:
+    """Everything the server says to these bytes until it closes the connection."""
+    with socket.create_connection(("127.0.0.1", server.server_port), timeout=seconds) as connection:
+        connection.sendall(data)
+        got = b""
+        while more := connection.recv(65536):
+            got += more
+    return got
+
+
+@pytest.mark.parametrize("length", [b"\xb2", b"-1", b"9" * 5000, b"3 "])
+def test_a_length_that_is_no_number_still_gets_its_answer(serve, capfd, length):
+    server, _ = serve()
+    got = raw(server, b"POST /table HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: " + length + b"\r\n\r\nx=1")
+    assert got.startswith(b"HTTP/1.1 405 ")
+    assert capfd.readouterr().err == ""
+
+
+def test_what_comes_with_a_get_is_not_a_second_request(serve):
+    server, _ = serve()
+    second = b"GET /steps HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+    for more in (b"Content-Length: %d" % len(second), b"Transfer-Encoding: chunked"):
+        got = raw(server, b"GET /table HTTP/1.1\r\nHost: 127.0.0.1\r\n" + more + b"\r\n\r\n" + second)
+        assert got.startswith(b"HTTP/1.1 200 ") and got.count(b"HTTP/1.1 ") == 1, more
+        assert b"Connection: close" in got
+
+
+def test_connections_past_the_most_are_refused_plainly(serve):
+    server, store = serve(changes={"most_connections": "3"})
+    store.add_message(m.pack_table(table()))
+    live = [Live(server) for _ in range(3)]
+    until(lambda: server.browsers() == 3, "three connected")
+    for _ in range(3):
+        status, headers, body = request(server, "/table")
+        assert status == 503 and headers["Connection"] == "close" and b"connections" in body
+    assert server.browsers() == 3 and not any(one.ended for one in live)
+    live[0].sock.shutdown(socket.SHUT_RDWR)
+    live[0].response.close()
+
+    def again() -> bool:
+        store.add_message(m.pack_step(step(next(numbers))))  # writing finds the one that left
+        return request(server, "/table")[0] == 200
+
+    numbers = iter(range(1, 10_000))
+    until(again, "room again")
+    # One that ended gives its place back each time: many more than the most, one after another.
+    for _ in range(12):
+        until(lambda: request(server, "/table")[0] == 200, "its place given back")
+
+
+def test_a_refused_connection_that_says_nothing_does_not_hold_up_the_rest(serve):
+    server, _ = serve(changes={"most_connections": "1"})
+    live = Live(server)
+    silent = [socket.create_connection(("127.0.0.1", server.server_port)) for _ in range(3)]
+    start = time.monotonic()
+    assert request(server, "/table")[0] == 503 and time.monotonic() - start < 4
+    assert not live.ended
+    for one in silent:
+        one.close()
 
 
 def test_only_the_named_origins(serve):

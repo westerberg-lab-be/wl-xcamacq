@@ -104,6 +104,7 @@ class Store:
         self.bad_messages = 0
         self.bad_pictures = 0
         self.steps_without_table = 0
+        self.pictures_without_table = 0
         self._capacity = math.ceil(settings.keep_s * settings.keep_per_s)
         self._listeners: list[Callable[[str, object], None]] = []
         self._table: PageTable | None = None
@@ -214,7 +215,7 @@ class Store:
             return None
         try:
             points = tuple(tuple(_finite_or_none(v) for v in point) for point in picture.keypoints)
-        except TypeError:
+        except (TypeError, OverflowError):
             return None
         if any(len(point) != 3 for point in points):
             return None
@@ -227,13 +228,17 @@ class Store:
             with self.lock:
                 self.bad_pictures += 1
             return
+        if self.table() is None:  # nothing says which points it should have
+            with self.lock:
+                self.pictures_without_table += 1
+            return
         out = io.BytesIO()
         Image.frombytes("L", (picture.width, picture.height), bytes(picture.gray)).save(
             out, "JPEG", quality=self.settings.jpeg_quality)
         kept = Kept(picture.slot, picture.set, picture.lab_us, float(picture.scale), points, out.getvalue())
         with self.lock:
             table = self._table
-            if table is not None and len(points) != len(table.cameras[picture.slot].keypoints):
+            if len(points) != len(table.cameras[picture.slot].keypoints):
                 self.bad_pictures += 1  # the points would be read under other names
                 return
             self._keep(self._cameras[picture.slot], kept)

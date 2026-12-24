@@ -20,6 +20,7 @@ SETTINGS = {
     "bind": '"127.0.0.1"', "port": "0", "host_names": '["127.0.0.1", "rig.test"]',
     "allow_origins": '["http://console.test"]', "keep_s": "2", "keep_per_s": "10", "past_within_ms": "150",
     "gap_s": "2", "live_after_s": "60", "jpeg_quality": "75", "display_floor": "0.6",
+    "most_connections": "64",
 }
 
 
@@ -80,7 +81,8 @@ def test_every_setting_is_required_by_name(tmp_path):
     ("allow_origins", '["console.test"]'), ("allow_origins", '["null"]'),
     ("keep_s", "0"), ("keep_per_s", "-1"), ("past_within_ms", "true"), ("gap_s", "inf"),
     ("live_after_s", "nan"), ("jpeg_quality", "0"), ("jpeg_quality", "101"), ("display_floor", "1.5"),
-    ("display_floor", "-0.1"),
+    ("display_floor", "-0.1"), ("most_connections", "0"), ("most_connections", "1.5"), ("most_connections", "true"),
+    ("keep_s", "9" * 400),
 ])
 def test_a_setting_that_cannot_be_is_refused_by_name(tmp_path, key, value):
     with pytest.raises(SettingsError, match=key):
@@ -130,6 +132,15 @@ def test_a_bad_message_is_counted_and_the_rest_go_on(tmp_path):
     assert (store.bad_messages, store.steps_without_table) == (1, 2)
     assert [s.step for s in store.steps(0)] == [7]
     assert store.newest() == 7
+
+
+def test_a_number_of_hundreds_of_digits_is_a_bad_message(tmp_path):
+    store = store_with_table(tmp_path)
+    data = m.pack_step(step(1))
+    assert b"0.9" in data
+    store.add_message(data.replace(b"0.9", b"9" * 400, 1))
+    store.add_message(m.pack_step(step(2)))
+    assert store.bad_messages == 1 and [s.step for s in store.steps(0)] == [2]
 
 
 def test_a_step_with_other_rows_than_its_table_is_not_taken(tmp_path):
@@ -201,6 +212,19 @@ def test_a_changed_table_drops_the_steps_laid_out_by_the_old(tmp_path):
 
 
 # ---- Pictures ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_picture_before_any_table_is_not_held(tmp_path):
+    """Nothing says yet which points it should have: the table that comes may name others."""
+    store = Store(settings(tmp_path))
+    heard = []
+    store.listen(lambda kind, what: heard.append(kind))
+    store.add_picture(picture(number=1, keypoints=((1.0, 2.0, 0.5),) * 5))
+    assert store.pictures_without_table == 1 and store.bad_pictures == 0
+    store.add_message(m.pack_table(table()))
+    assert store.past(LAB) == [None] * 4 and store.picture(0, 1) is None and heard == ["table"]
+    store.add_picture(picture(number=2))
+    assert store.past(LAB)[0].set == 2
 
 
 def test_past_gives_the_nearest_picture_and_its_true_time(tmp_path):
@@ -280,6 +304,7 @@ def test_a_slow_camera_keeps_no_more_than_keep_s(tmp_path):
 @pytest.mark.parametrize("bad", [
     {"slot": 4}, {"number": -1}, {"lab_us": -1}, {"width": 0, "gray": b""}, {"gray": b"short"},
     {"keypoints": ((1.0, 2.0),)}, {"keypoints": (("a", 1.0, 1.0), (1.0, 1.0, 1.0))},
+    {"keypoints": ((10**400, 1.0, 1.0), (1.0, 1.0, 1.0))},
     {"keypoints": ((1.0, 2.0, 0.5),)},  # one point where the table names two
 ])
 def test_a_bad_picture_is_counted_and_dropped(tmp_path, bad):

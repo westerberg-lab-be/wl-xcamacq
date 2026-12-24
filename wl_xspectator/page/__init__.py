@@ -42,6 +42,7 @@ class Settings:
     live_after_s: float
     jpeg_quality: int
     display_floor: float
+    most_connections: int
     signals: dict[str, Label]
 
     def check_labels(self, table: PageTable) -> None:
@@ -53,7 +54,7 @@ class Settings:
 
 
 _KEYS = ("bind", "port", "host_names", "allow_origins", "keep_s", "keep_per_s", "past_within_ms", "gap_s",
-         "live_after_s", "jpeg_quality", "display_floor")
+         "live_after_s", "jpeg_quality", "display_floor", "most_connections")
 # A host name as a request's Host holds it, its port left out; an origin as a request's Origin holds it.
 _HOST_NAME = re.compile(r"\[[0-9A-Fa-f:.]+\]|[^\[\]:@/\s]+")
 _ORIGIN = re.compile(r"https?://[^/\s]+")
@@ -64,7 +65,10 @@ def _text(value: object) -> bool:
 
 
 def _number(value: object) -> bool:
-    return type(value) in (int, float) and math.isfinite(value)
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:  # a whole number of hundreds of digits
+        return False
 
 
 def load_settings(path: str | Path) -> Settings:
@@ -107,6 +111,8 @@ def load_settings(path: str | Path) -> Settings:
         fail("jpeg_quality is not a whole number from 1 to 100")
     if not _number(values["display_floor"]) or not 0 <= values["display_floor"] <= 1:
         fail("display_floor is not a number from 0 to 1")
+    if type(values["most_connections"]) is not int or values["most_connections"] < 1:
+        fail("most_connections is not a whole number above 0")
 
     if not isinstance(signals, dict):
         fail("signal is not a table of [signal.<name>]")
@@ -122,5 +128,5 @@ def load_settings(path: str | Path) -> Settings:
     return Settings(
         where, values["bind"], values["port"], tuple(h.lower() for h in hosts), tuple(origins),
         values["keep_s"], values["keep_per_s"], values["past_within_ms"], values["gap_s"], values["live_after_s"],
-        values["jpeg_quality"], values["display_floor"], labels,
+        values["jpeg_quality"], values["display_floor"], values["most_connections"], labels,
     )

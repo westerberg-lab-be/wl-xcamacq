@@ -91,7 +91,7 @@ class FolderSource:
                     at = values["lab_us"] or at
                     if len(gray) != size:
                         raise ValueError("pixels missing")
-                except (ValueError, KeyError, TypeError):
+                except (ValueError, KeyError, TypeError, OverflowError):
                     raise FolderError(f"{self.path / PICTURES}: line {number} cannot be read") from None
                 yield at, Picture(gray=gray, **values)
 

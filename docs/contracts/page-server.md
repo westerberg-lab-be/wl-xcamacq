@@ -25,19 +25,21 @@ TOML. Every setting is required; a missing or unknown one is refused by name. Th
 | `allow_origins` | the origins of other pages that may read it, `http://name:port`; may be empty; no `"*"` |
 | `keep_s`, `keep_per_s` | how far back pictures are kept, and how many a second for each camera |
 | `past_within_ms` | how near the asked moment a kept picture must be |
-| `gap_s`, `live_after_s`, `display_floor` | the page's own settings, passed on in `/table` |
+| `gap_s`, `live_after_s`, `display_floor` | the page's own settings, passed on in `/table`, as is `keep_s` |
 | `jpeg_quality` | 1 to 100 |
+| `most_connections` | how many connections may be open at once, 1 or more (below, "Slow browsers") |
 | `[signal.<name>]` `label`, `group` | a signal's readable name and group. A signal without one shows its own name, ungrouped. A name the table does not have is refused |
 
 ## Requests
 
 GET only. A request whose `Host` (port aside, case aside) is not one of `host_names`, or that has none or two, is
 **421**. Any other method is **405**. Any other path is **404**. Every response carries `Cache-Control: no-store` and
-`Vary: Origin`, and `Access-Control-Allow-Origin` only when the asking `Origin` is one of `allow_origins`, naming it.
+`Vary: Origin`, and `Access-Control-Allow-Origin` only when the asking `Origin` is one of `allow_origins`, naming it. A GET that brings a body (`Content-Length` or `Transfer-Encoding`) is
+answered and its connection closed.
 
 | GET | Gives |
 |---|---|
-| `/table` | `{"table":T,"signals":[{"name","label","group"}],"gap_s","live_after_s","display_floor"}`. `T` is the table message (`page-message.md`) as an object, `null` before one came; `group` is `null` when ungrouped |
+| `/table` | `{"table":T,"signals":[{"name","label","group"}],"gap_s","live_after_s","display_floor","keep_s"}`. `T` is the table message (`page-message.md`) as an object, `null` before one came; `group` is `null` when ungrouped |
 | `/steps` | a list of step messages, oldest first |
 | `/live` | server-sent events (below) |
 | `/picture/<slot>/<set>.jpg` | that picture, 8-bit gray JPEG, or 404 when it is not held |
@@ -82,11 +84,15 @@ A page opens `/live`, and once it is open asks for `/steps`, so that no step fal
 - A new run starts all of it over. A changed table within a run drops the steps, and the pictures too if the cameras
   changed.
 
-A message that breaks `page-message.md` is counted and dropped, as are a step whose table is not held and a picture
-that is not one (or whose points are not as many as the table's). The rest go on.
+A message that breaks `page-message.md` is counted and dropped, as are a step whose table is not held, a picture that
+came before any table, and one that is not a picture (or whose points are not as many as the table's). The rest go on.
 
 ## Slow browsers
 
 Each `/live` stream has its own queue of 256 events. When it is full its picture notices go first; when it is full of
 rows and tables, the browser is disconnected. Reconnecting fills the rows again from `/steps`. A connection that takes
-nothing for 10 s is closed. The number of connections is not limited.
+nothing for 10 s is closed.
+
+**At most `most_connections` are open at once.** One more is answered **503**, `too many connections`, whatever it asks
+and before its `Host` and `Origin` are looked at, and closed; those open are not touched. A browser takes one for
+`/live` and up to five more a page.

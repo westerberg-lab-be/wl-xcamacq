@@ -14,6 +14,7 @@ gap_s = 2                                 # ASSUMED: a longer gap is drawn as no
 live_after_s = 60                         # ASSUMED: looking back, the page goes live again after this
 jpeg_quality = 75                         # ASSUMED: 1 to 100
 display_floor = 0.6                       # ASSUMED: under this a point no signal reads is drawn hollow
+most_connections = 64                     # ASSUMED: more at once are refused; a browser takes up to 6 a page
 
 # A signal's readable name and group, for the page only. A signal left out shows its own name, ungrouped. A name the
 # table does not have is refused.

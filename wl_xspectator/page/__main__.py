@@ -55,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
             server.shutdown()
             return
         print(f"page: the folder ended: {store.bad_messages} bad messages, {store.bad_pictures} bad pictures, "
-              f"{store.steps_without_table} steps without their table", file=sys.stderr, flush=True)
+              f"{store.steps_without_table} steps without their table, "
+              f"{store.pictures_without_table} pictures before any table", file=sys.stderr, flush=True)
 
     print(f"serving http://{settings.bind}:{server.server_port}", flush=True)
     threading.Thread(target=feed, daemon=True).start()

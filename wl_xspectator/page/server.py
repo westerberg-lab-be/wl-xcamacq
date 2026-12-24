@@ -25,10 +25,17 @@ from wl_xspectator.pagemsg import PageTable, pack_step, pack_table
 QUEUE_MAX = 256  # events a browser may be behind: about 2 s at 20 steps and 100 pictures a second
 KEEPALIVE_S = 5.0  # an idle /live is written to this often, so that a browser that left is found
 SOCKET_TIMEOUT_S = 10.0  # a connection that takes nothing, or asks nothing, this long is closed
+REFUSE_S = 0.2  # how long a connection past the most is given to say its request, so that it hears the refusal
+BODY_MAX = 65536  # what comes with a request is read up to this, and thrown away
 
 _PICTURE = re.compile(r"/picture/([0-3])/([0-9]{1,16})\.jpg")
 _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[^\[\]:@/\s]+)(:[0-9]+)?")
 _LAB_US = re.compile(r"[0-9]{1,16}")
+_LENGTH = re.compile(r"[0-9]{1,16}")
+
+_NO_ROOM = b"too many connections\n"
+_REFUSAL = (b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nVary: Origin\r\n"
+            b"Cache-Control: no-store\r\nConnection: close\r\n\r\n%s" % (len(_NO_ROOM), _NO_ROOM))
 
 
 class Browser:
@@ -87,6 +94,8 @@ class PageServer(ThreadingHTTPServer):
         self.settings, self.store = settings, store
         self._browsers: set[Browser] = set()
         self._serving = False
+        self._count = threading.Lock()
+        self._connections = 0
         super().__init__((settings.bind, settings.port), _Handler)
         store.listen(self._publish)
 
@@ -94,6 +103,43 @@ class PageServer(ThreadingHTTPServer):
         # HTTPServer's own also looks the address's name up, which this program has no use for.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def process_request(self, request, client_address) -> None:
+        with self._count:
+            room = self._connections < self.settings.most_connections
+            self._connections += room
+        if not room:
+            self._refuse(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # no thread was started
+            self._give_back()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._give_back()
+
+    def _give_back(self) -> None:
+        with self._count:
+            self._connections -= 1
+
+    def _refuse(self, request: socket.socket) -> None:
+        """On the accepting thread, so that a refusal costs no thread. What was asked is read first: closing on unread
+        bytes can lose the answer."""
+        try:
+            request.settimeout(REFUSE_S)
+            try:
+                request.recv(BODY_MAX)
+            except TimeoutError:
+                pass
+            request.sendall(_REFUSAL)
+        except OSError:
+            pass  # it left
+        self.shutdown_request(request)
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         self._serving = True
@@ -125,7 +171,7 @@ class PageServer(ThreadingHTTPServer):
         return _json({
             "table": json.loads(pack_table(table)) if table else None, "signals": signals,
             "gap_s": self.settings.gap_s, "live_after_s": self.settings.live_after_s,
-            "display_floor": self.settings.display_floor,
+            "display_floor": self.settings.display_floor, "keep_s": self.settings.keep_s,
         })
 
     def _publish(self, kind: str, what) -> None:
@@ -193,11 +239,14 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _not_get(self) -> None:
-        # What came with it is read and thrown away: closing on unread bytes can lose the answer.
+    def _throw_away(self) -> None:
+        """Reads what came with the request: closing on unread bytes can lose the answer."""
         length = self.headers.get("Content-Length", "")
-        if length.isdigit():
-            self.rfile.read(min(int(length), 65536))
+        if _LENGTH.fullmatch(length):
+            self.rfile.read(min(int(length), BODY_MAX))
+
+    def _not_get(self) -> None:
+        self._throw_away()
         self.close_connection = True
         if not self._allowed_host():
             self._send(HTTPStatus.MISDIRECTED_REQUEST)
@@ -205,6 +254,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.METHOD_NOT_ALLOWED, Allow="GET")
 
     def do_GET(self) -> None:
+        # A GET has nothing to bring. What comes with one is never read as the next request: the connection ends here.
+        carries = "Content-Length" in self.headers or "Transfer-Encoding" in self.headers
+        self.close_connection = self.close_connection or carries
+        self._answer()
+        if carries:
+            self._throw_away()
+
+    def _answer(self) -> None:
         if not self._allowed_host():
             self.close_connection = True
             self._send(HTTPStatus.MISDIRECTED_REQUEST)

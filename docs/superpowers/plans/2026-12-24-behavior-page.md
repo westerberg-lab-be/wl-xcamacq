@@ -5,7 +5,7 @@
 > The PI's process rule governs (2026-11-07): **a fresh builder per task, no per-task review, one whole-build review at
 > the end.** A builder sees its own task, everything above Task 1, the spec, and earlier tasks' Interfaces.
 
-**Status: written 2026-12-24 for the PI's review; not started.**
+**Status: approved by the PI 2026-12-24, Tasks 1 to 5 to build now.**
 
 **Goal:** everything the behavior page shows, worked out and served from the camera computer, ending in a page the PI can
 click through on a simulated session.
@@ -66,7 +66,7 @@ Added: Pillow (Task 4), Playwright (Task 5, development only).
 2. **The page program is Python.** It is neither real time nor on the path, and may be slow or die. The judging that runs
    beside the cameras is C++.
 3. **JSON, not binary:** 20 small messages a second, read by a browser and by wl-xcon.
-4. **"Outside its range for 1 minute" is judged on minute medians:** each source's median over the last `hold_s` against
+4. **"Outside its range for 1 minute" is judged on minute medians (the PI's yes, 2026-12-24):** each source's median over the last `hold_s` against
    the limit. An animal moves in bursts, so "every second above" would almost never hold. The usual is made of the same
    minute medians, so like is compared with like.
 5. **Each source has its own usual** (each body camera's movement, and shaking), so a lost camera leaves the others judged.

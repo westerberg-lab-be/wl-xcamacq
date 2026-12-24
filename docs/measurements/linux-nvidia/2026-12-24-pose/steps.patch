@@ -1,0 +1,79 @@
+diff --git a/src/pose_trt.cpp b/src/pose_trt.cpp
+index fa1bd5f..61ab58b 100644
+--- a/src/pose_trt.cpp
++++ b/src/pose_trt.cpp
+@@ -6,6 +6,8 @@
+ // heatmaps back for `to_keypoints`: no allocation, no file, no log.
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cstdio>
+ #include <cstring>
+ #include <filesystem>
+ #include <fstream>
+@@ -22,6 +24,27 @@ namespace xspectator {
+ namespace {
+ 
+ namespace fs = std::filesystem;
++// Diagnostic only: the mean time of each step of `run`, with a wait after each, so their sum is a little over a
++// normal set's time. The first kSkip sets are left out.
++struct Steps {
++  static constexpr int kSkip = 200;
++  double sum[4] = {};
++  int sets = 0;
++  std::chrono::steady_clock::time_point at;
++  void begin() { at = std::chrono::steady_clock::now(); }
++  void step(int i) {
++    const auto now = std::chrono::steady_clock::now();
++    if (sets >= kSkip) sum[i] += std::chrono::duration<double, std::milli>(now - at).count();
++    at = now;
++  }
++  ~Steps() {
++    const int n = sets - kSkip;
++    if (n > 0)
++      std::fprintf(stderr, "steps, mean ms over %d sets: frames up and preprocess %.3f, network %.3f, maps back %.3f, "
++                   "keypoints on the CPU %.3f\n", n, sum[0] / n, sum[1] / n, sum[2] / n, sum[3] / n);
++  }
++} steps;
++
+ constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
+ 
+ void fill_not_measured(std::span<Keypoint> out) noexcept {
+@@ -103,13 +126,19 @@ struct TensorRtPose::Impl {
+                           f.channels, normalize, slot_in, stream) != cudaSuccess)
+         return false;
+     }
++    cudaStreamSynchronize(stream);
++    steps.step(0);
+     if (!context->enqueueV3(stream)) return false;
++    cudaStreamSynchronize(stream);
++    steps.step(1);
+     if (cudaMemcpyAsync(host_heat, heat, kBatch * f.heatmap_floats() * sizeof(float), cudaMemcpyDeviceToHost,
+                         stream) != cudaSuccess ||
+         cudaMemcpyAsync(host_loc, loc, kBatch * f.locref_floats() * sizeof(float), cudaMemcpyDeviceToHost, stream) !=
+             cudaSuccess)
+       return false;
+-    return cudaStreamSynchronize(stream) == cudaSuccess;
++    const bool done = cudaStreamSynchronize(stream) == cudaSuccess;
++    steps.step(2);
++    return done;
+   }
+ };
+ 
+@@ -207,6 +236,7 @@ bool TensorRtPose::run(std::uint64_t, std::span<const FrameRef, kSlots> frames,
+     return false;
+   }
+   std::array<bool, kSlots> used{};
++  steps.begin();
+   if (!m.batch(frames, used)) {
+     fill_not_measured(out);
+     return false;
+@@ -221,6 +251,8 @@ bool TensorRtPose::run(std::uint64_t, std::span<const FrameRef, kSlots> frames,
+     const Raw r = raw(slot);
+     to_keypoints(r.heatmaps, r.locrefs, f, slot, {frames[k].width, frames[k].height}, slot_out);
+   }
++  steps.step(3);
++  ++steps.sets;
+   return true;
+ }
+ 

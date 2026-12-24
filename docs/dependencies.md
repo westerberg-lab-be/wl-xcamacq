@@ -117,6 +117,5 @@ headers (the recorder's task, the GPU build only; NVIDIA's closed license, the P
   preprocessing and keypoints on the exported file came within 0.014 px and 0.001 in likelihood of DeepLabCut's own.
   An untrained network's heatmaps are nearly flat, so this checks the plumbing, not a trained model's peaks.
 - GoogleTest's and CMake's behavior on any Linux but Ubuntu 24.04.
-- The GPU build on a GPU: it has compiled and passed every test but label `gpu`, in NVIDIA's CUDA 13.5.1 image with
-  TensorRT 11.5.0.63 (amd64, emulated on a development Mac, no driver, 2026-12-19), and nowhere has it run on a GPU.
-  The five `gpu` tests and the timing wait for the lab's NVIDIA workstation (XA-004).
+- The GPU build on rig 1's card. It ran, tests and timing, on an RTX 4080 SUPER with Fedora 44 and g++ 16.2.1, from the
+  same pinned CUDA 13.5 and TensorRT 11.5.0.63 packages (2026-12-24).

@@ -1,0 +1,253 @@
+{
+  "machine": "linux-nvidia",
+  "date": "2026-12-24",
+  "stand_in": null,
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "driver": "615.71.09",
+  "cuda": "13.5",
+  "driver_cuda": "13.4",
+  "tensorrt": "11.5.0.63",
+  "clocks_mhz": {
+    "clocks.sm": "2715",
+    "clocks.mem": "11501",
+    "clocks.max.sm": "3105",
+    "clocks.max.mem": "11501"
+  },
+  "clocks_mhz_after": {
+    "clocks.sm": "2685",
+    "clocks.mem": "11251",
+    "clocks.max.sm": "3105",
+    "clocks.max.mem": "11501"
+  },
+  "pstate": "P2",
+  "cpu": "AMD Ryzen 7 9850X3D 8-Core Processor",
+  "commit": "60c738fc7128",
+  "before": {
+    "at": "2026-12-24T00:28:46+01:00",
+    "load": [
+      2.43,
+      1.87,
+      1.93
+    ]
+  },
+  "after": {
+    "at": "2026-12-24T01:31:10+01:00",
+    "load": [
+      1.0,
+      0.98,
+      1.01
+    ]
+  },
+  "backbones": [
+    "resnet_50"
+  ],
+  "frame": [
+    1920,
+    1200
+  ],
+  "batch": 4,
+  "sets": 10000,
+  "warmup": 500,
+  "target": "TARGET (design \u00a74.2): 12 ms median, 20 ms for 99.9%, four frames as one batch; not judged here",
+  "indicative": "A number from a GPU other than rig 1's RTX 5070 Ti is indicative only: the go/no-go is repeated there before the cameras are ordered (design \u00a79).",
+  "rows": [
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        1920,
+        1200
+      ],
+      "precision": "fp16",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 86.548748,
+      "p99_ms": 87.458386,
+      "p999_ms": 87.676367,
+      "max_ms": 88.297012,
+      "allocations_after_start": 92650000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 1200,
+        "input_width": 1920,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp16",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        1920,
+        1200
+      ],
+      "precision": "fp32",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 141.74419,
+      "p99_ms": 143.170523,
+      "p999_ms": 143.730581,
+      "max_ms": 144.197424,
+      "allocations_after_start": 8800000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 1200,
+        "input_width": 1920,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp32",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        960,
+        600
+      ],
+      "precision": "fp16",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 21.13372,
+      "p99_ms": 21.853982,
+      "p999_ms": 22.03861,
+      "max_ms": 22.083366,
+      "allocations_after_start": 75930000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 600,
+        "input_width": 960,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp16",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        960,
+        600
+      ],
+      "precision": "fp32",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 34.768858,
+      "p99_ms": 35.77993,
+      "p999_ms": 36.010646,
+      "max_ms": 36.550477,
+      "allocations_after_start": 8260000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 600,
+        "input_width": 960,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp32",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        640,
+        400
+      ],
+      "precision": "fp16",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 8.845299,
+      "p99_ms": 9.172268,
+      "p999_ms": 9.547978,
+      "max_ms": 9.634452,
+      "allocations_after_start": 71170000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 400,
+        "input_width": 640,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp16",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        640,
+        400
+      ],
+      "precision": "fp32",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "median_ms": 17.563798,
+      "p99_ms": 18.211774,
+      "p999_ms": 18.454713,
+      "max_ms": 18.645794,
+      "allocations_after_start": 8600000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 400,
+        "input_width": 640,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp32",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "DeepLabCut 3.0.3: PoseModel.build of make_pytorch_pose_config(net_type='resnet_50')"
+    }
+  ]
+}

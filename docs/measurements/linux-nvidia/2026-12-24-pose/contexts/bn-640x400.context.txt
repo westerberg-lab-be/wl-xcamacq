@@ -1,0 +1,25 @@
+== before 2026-12-24 03:20:37 CET
+interactive sessions: 0
+load average: 1.00, 1.02, 1.00
+%CPU STAT COMMAND
+ 0.4 Ss   postgres
+ 0.4 Ssl  kwin_wayland
+ 0.1 Ssl  plasma-login-gr
+ 0.0 Sl   MathWorksServic
+ 0.0 Sl   MathWorksServic
+name, driver_version, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB]
+NVIDIA GeForce RTX 4080 SUPER, 615.71.09, P8, 210 MHz, 405 MHz, 43, 11.79 W, 10 %, 1055 MiB
+command: <folder>/spec-env/bin/python tools/measure_pose.py --machine linux-nvidia --camera cameras/example.toml --out <folder>/out/bn-640x400 --model <folder>/nets/bn-resnet_50-640x400 
+exit 0
+== after 2026-12-24 03:24:31 CET
+interactive sessions: 0
+load average: 0.98, 0.97, 0.99
+%CPU STAT COMMAND
+ 0.4 Ss   postgres
+ 0.4 Ssl  kwin_wayland
+ 0.1 Ssl  plasma-login-gr
+ 0.0 Sl   MathWorksServic
+ 0.0 Sl   MathWorksServic
+name, driver_version, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB]
+NVIDIA GeForce RTX 4080 SUPER, 615.71.09, P2, 2700 MHz, 11501 MHz, 57, 283.56 W, 97 %, 1055 MiB
+overlapped a no-timing window: no

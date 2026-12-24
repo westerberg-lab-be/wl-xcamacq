@@ -1,0 +1,126 @@
+{
+  "machine": "linux-nvidia",
+  "date": "2026-12-24",
+  "stand_in": null,
+  "gpu": "NVIDIA GeForce RTX 4080 SUPER",
+  "driver": "615.71.09",
+  "cuda": "13.5",
+  "driver_cuda": "13.4",
+  "tensorrt": "11.5.0.63",
+  "clocks_mhz": {
+    "clocks.sm": "210",
+    "clocks.mem": "405",
+    "clocks.max.sm": "3105",
+    "clocks.max.mem": "11501"
+  },
+  "clocks_mhz_after": {
+    "clocks.sm": "2685",
+    "clocks.mem": "11251",
+    "clocks.max.sm": "3105",
+    "clocks.max.mem": "11501"
+  },
+  "pstate": "P8",
+  "pcie": {
+    "pcie.link.gen.current": "4",
+    "pcie.link.width.current": "4",
+    "pcie.link.width.max": "16"
+  },
+  "cpu": "AMD Ryzen 7 9850X3D 8-Core Processor",
+  "commit": "4c3167469671",
+  "before": {
+    "at": "2026-12-24T03:24:59+01:00",
+    "load": [
+      0.99,
+      0.97,
+      1.0
+    ]
+  },
+  "after": {
+    "at": "2026-12-24T03:32:33+01:00",
+    "load": [
+      1.0,
+      0.96,
+      0.99
+    ]
+  },
+  "backbones": "all",
+  "frame": [
+    1920,
+    1200
+  ],
+  "batch": 4,
+  "sets": 10000,
+  "warmup": 500,
+  "target": "TARGET (design \u00a74.2): 12 ms median, 20 ms for 99.9%, four frames as one batch; not judged here",
+  "indicative": "A number from a GPU other than rig 1's RTX 5070 Ti is indicative only: the go/no-go is repeated there before the cameras are ordered (design \u00a79).",
+  "rows": [
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        960,
+        600
+      ],
+      "precision": "fp16",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "keypoints_not_measured": 0,
+      "median_ms": 10.751654,
+      "p99_ms": 11.070196,
+      "p999_ms": 11.219528,
+      "max_ms": 11.342471,
+      "allocations_after_start": 3360000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 600,
+        "input_width": 960,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp16",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "torchvision 0.29.2+cpu: resnet50(weights=None) at output stride 16, with our heatmap head (one transposed convolution, kernel 3, stride 2)"
+    },
+    {
+      "model": "timing-resnet-50@untrained",
+      "backbone": "resnet_50",
+      "input": [
+        960,
+        600
+      ],
+      "precision": "fp32",
+      "engine": "tensorrt",
+      "batch": 4,
+      "sets": 10000,
+      "warmup": 500,
+      "failed": 0,
+      "keypoints_not_measured": 0,
+      "median_ms": 26.684827,
+      "p99_ms": 27.631497,
+      "p999_ms": 28.111214,
+      "max_ms": 28.33586,
+      "allocations_after_start": 3800000,
+      "allocations_counted": "operator new on the thread that ran pose, over the timed sets",
+      "key": {
+        "batch": 4,
+        "cuda": "13.5",
+        "driver": "615.71.09",
+        "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+        "input_height": 600,
+        "input_width": 960,
+        "model_version": "timing-resnet-50@untrained",
+        "precision": "fp32",
+        "tensorrt": "11.5.0.63"
+      },
+      "untrained": true,
+      "built_by": "torchvision 0.29.2+cpu: resnet50(weights=None) at output stride 16, with our heatmap head (one transposed convolution, kernel 3, stride 2)"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+[
+  {
+    "bodypart": "nose",
+    "frames": 3,
+    "largest_likelihood": 8.940696716308594e-08,
+    "largest_px": 4.76837158203125e-07,
+    "median_px": 4.76837158203125e-07
+  },
+  {
+    "bodypart": "left_ear",
+    "frames": 3,
+    "largest_likelihood": 7.450580596923828e-08,
+    "largest_px": 7.688768146799611e-06,
+    "median_px": 1.9073486328125e-06
+  },
+  {
+    "bodypart": "right_ear",
+    "frames": 3,
+    "largest_likelihood": 7.450580596923828e-08,
+    "largest_px": 7.62939453125e-06,
+    "median_px": 9.5367431640625e-07
+  },
+  {
+    "bodypart": "tail",
+    "frames": 3,
+    "largest_likelihood": 8.195638656616211e-08,
+    "largest_px": 9.5367431640625e-07,
+    "median_px": 0.0
+  }
+]

@@ -49,8 +49,9 @@ cameras are a Blackfly S pair at 500/s (the PI, 2026-12-19), so the behavior cam
   `tensorrt:` refuses naming XSPECTATOR_GPU. `xspectator-measure pose|match|about` times and matches the back ends;
   `tools/measure_pose.py` runs the grid (backbones from `tools/make_timing_net.py --list`, each cited to its model
   card) and writes the record. CI's full check gains `gpu-build` (CUDA 13.5.1 and TensorRT 11.5.0.63, pinned).
-  **The GPU tests (label `gpu`) and the measurement wait for the lab's NVIDIA workstation (XA-004): their stage 0
-  lines read "waiting".** The GPU code compiled in NVIDIA's CUDA 13.5.1 image with TensorRT 11.5.0.63; it has never run.
+  **Run on a lab RTX 4080 SUPER, 2026-12-24** (`docs/measurements/linux-nvidia/2026-12-24-pose-summary.md`): all five
+  GPU tests pass, and four cameras at 100/s fit only at 640 x 400 with a ResNet-50 in FP16. An HRNet needs its peaks
+  found on the GPU (XA-005).
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -69,8 +70,7 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
    the `FetchContent` and Python pins of wl-xeyes, `requires: wl-xeyes`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.
 2. The full check (`ci.yml`, started by hand) has not run: nothing is pushed. It runs once, before the merge ask.
-3. Task 5's waits (XA-004): on the lab's NVIDIA workstation, `ctest -L gpu` and `tools/measure_pose.py`; a machine is
-   named in records by a label only. Then rig 1's RTX 5070 Ti, before the cameras are ordered.
+3. Pose time again on rig 1's RTX 5070 Ti, before the cameras are ordered (XA-004).
 4. `sentinel_tolerance_v` (0.05 V) and `sentinel_hold_ms` (20 ms) in the signal fixture are ASSUMED; the sync box's
    numbers set them when it is built (the design's §3.4).
 

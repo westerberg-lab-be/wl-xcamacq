@@ -1,0 +1,25 @@
+== before 2026-12-24 02:56:01 CET
+interactive sessions: 1
+load average: 0.83, 1.02, 1.06
+%CPU STAT COMMAND
+ 0.5 Ss   postgres
+ 0.4 Ssl  kwin_wayland
+ 0.1 Ssl  plasma-login-gr
+ 0.0 Sl   MathWorksServic
+ 0.0 Sl   MathWorksServic
+name, driver_version, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB]
+NVIDIA GeForce RTX 4080 SUPER, 615.71.09, P8, 210 MHz, 405 MHz, 42, 11.24 W, 0 %, 1055 MiB
+command: bash <folder>/scripts/steps.sh <folder>/spec-steps 
+exit 0
+== after 2026-12-24 03:20:23 CET
+interactive sessions: 0
+load average: 1.01, 1.02, 1.00
+%CPU STAT COMMAND
+ 0.4 Ss   postgres
+ 0.4 Ssl  kwin_wayland
+ 0.1 Ssl  plasma-login-gr
+ 0.0 Sl   MathWorksServic
+ 0.0 Sl   MathWorksServic
+name, driver_version, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB]
+NVIDIA GeForce RTX 4080 SUPER, 615.71.09, P2, 2700 MHz, 11501 MHz, 51, 131.93 W, 72 %, 1055 MiB
+overlapped a no-timing window: no

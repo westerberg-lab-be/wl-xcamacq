@@ -1,0 +1,20 @@
+{
+  "heatmap_largest": 0.0039637088775634766,
+  "heatmap_worst_against_fp32_tolerance": 19.222866620246574,
+  "judged": false,
+  "key": {
+    "batch": 4,
+    "cuda": "13.5",
+    "driver": "615.71.09",
+    "gpu": "NVIDIA GeForce RTX 4080 SUPER (sm_89)",
+    "input_height": 64,
+    "input_width": 96,
+    "model_version": "fixture@1",
+    "precision": "fp16",
+    "tensorrt": "11.5.0.63"
+  },
+  "keypoint_px_largest": 32.826385498046875,
+  "likelihood_largest": 0.00027549266815185547,
+  "locref_largest": 0.003070354461669922,
+  "locref_worst_against_fp32_tolerance": 17.27681217604621
+}

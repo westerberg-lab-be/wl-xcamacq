@@ -373,6 +373,14 @@ BROKEN = {
     "a crooked screen": ("screen", lambda d: d["screen"][0].__setitem__(0, 330.0)),
     "a line for a screen": ("screen", lambda d: [c.__setitem__(1, 0.0) for c in d["screen"]]),
     "three corners": ("screen", lambda d: d["screen"].pop()),
+    "no place error": ("place_error_mm", lambda d: d.pop("place_error_mm")),
+    "a place error of 0": ("place_error_mm", lambda d: d.update(place_error_mm=[0.5, 0.0, 0.5])),
+    "two place errors": ("place_error_mm", lambda d: d.update(place_error_mm=[0.5, 0.5])),
+    "a changed place error": ("id", lambda d: d.update(place_error_mm=[0.5, 0.5, 0.5])),
+    "no direction error": ("direction_error_deg", lambda d: d.pop("direction_error_deg")),
+    "a direction error below 0": ("direction_error_deg", lambda d: d.update(direction_error_deg=[0.2, 0.2, -0.2])),
+    "text for a direction error": ("direction_error_deg", lambda d: d.update(direction_error_deg=[0.2, "0.2", 0.2])),
+    "a changed direction error": ("id", lambda d: d.update(direction_error_deg=[0.2, 0.2, 0.2])),
 }
 
 
@@ -418,6 +426,8 @@ def test_the_id_is_of_the_values_and_not_of_how_they_are_written(tmp_path):
         text += f"R {' '.join(number(v) for row in c['R'] for v in row)}\nt {' '.join(number(v) for v in c['t'])}\n"
         text += f"rms_px {number(c['rms_px'])}\n"
     text += f"screen {' '.join(number(v) for corner in d['screen'] for v in corner)}\n"
+    for key in ("place_error_mm", "direction_error_deg"):
+        text += f"{key} {' '.join(map(number, d[key]))}\n"
     assert d["id"] == hashlib.sha256(text.encode()).hexdigest()[:16] == example().id
     raw = EXAMPLE.read_text()
     for a, b in (("400.0", "4e2"), ("600.0", "600"), ("[0.0, ", "[-0.0, ")):

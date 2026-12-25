@@ -35,6 +35,9 @@ def _make(folder, board, rig, out) -> int:
                          for key, s, d in zip(LENS, e.lens, (1, 1, 1, 1, 3, 3, 5, 5, 3)))
         print(f"{camera.role}: {camera.rms_px:.2f} px left over, {corners} corners in {n} pictures, {far} of them counted less\n"
               f"  at ({place}), its direction +- {max(e.turn_deg):.2f} degrees\n  {lens}")
+    mm, deg = (" / ".join(f"{v:.2f}" for v in e) for e in (made.calibration.place_error_mm, made.calibration.direction_error_deg))
+    print(f"A head at the usual place is off by the same in every set, one standard deviation along or about x / y / z: {mm} mm, "
+          f"{deg} degrees")
     square = c.load_board(board).square_mm
     print(f"By the marked places a square of the print measures {square * made.scale:.2f} +- {square * made.scale_error:.2f} mm; the "
           f"board's file says {square:g}, and every length rests on that.")

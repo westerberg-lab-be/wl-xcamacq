@@ -37,6 +37,7 @@ ROUNDS = 60  # of the solve, at most, for one set of weights
 SETTLED = 1e-4  # of the solve: what is still to be gained, in squared errors: a hundredth of an error
 FLOOR_PX = 0.01  # no corner is believed better than this
 LEAST_CHECKED = 6  # pictures with a board that two cameras see, for a check to say anything
+HEAD_MM = 60.0  # the frame's errors are taken at a cube of this side around the usual place: about a head, ASSUMED
 DRAWN_PX = 160  # a square of the board drawn for printing
 SCALE_ERRORS = 3  # the print is refused when the marks say its size is off by more than this many of their own errors
 
@@ -660,6 +661,25 @@ def _between_marks(now: Rigging, held) -> Rigging:
     return now
 
 
+def _frame_errors(now: Rigging, faces: dict[int, str], covariance: np.ndarray) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """What the calibration alone puts a head at the usual place off by, the same in every set: one standard deviation of its
+    place along x, y and z, mm, and of its turn about them, degrees. The head is a cube's corners, which all face cameras see;
+    `covariance` is of all cameras' numbers."""
+    corners = HEAD_MM / 2 * np.array(list(itertools.product((-1, 1), repeat=3)), float)
+    there = Rigging(now.lens, now.R, now.C, np.eye(3)[None], np.zeros((1, 3)))
+    normal, by_cameras = np.zeros((6, 6)), np.zeros((6, SLOTS * CAMERA))
+    for slot, role in faces.items():
+        seen = there.project(slot, 0, corners, derive=True)
+        if seen is None:
+            raise CalibrateError(f"{role}: the usual place between the eyes comes out behind it")
+        _, by_camera, by_head = seen
+        normal += np.tensordot(by_head, by_head, axes=((0, 1), (0, 1)))
+        by_cameras[:, slot * CAMERA:(slot + 1) * CAMERA] = np.tensordot(by_head, by_camera, axes=((0, 1), (0, 1)))
+    moves = np.linalg.solve(normal, by_cameras)  # what the cameras' errors make of the head, but for its sign
+    error = np.sqrt(np.diag(moves @ covariance @ moves.T))
+    return tuple(map(float, error[3:])), tuple(map(float, np.degrees(error[:3])))
+
+
 def _sides(now: Rigging, cameras) -> None:
     """Whether every camera stands on the side its role says: a turned frame, or two folders swapped, does not."""
     for (role, _, _), at in zip(cameras, now.C):
@@ -719,7 +739,8 @@ def solve(views: list[View], board: Board, rig: Rig, made: str) -> Made:
     N, _ = _normal(now, seen, corners, sigma, board.robust_at, board.usual_k, held)
     count = 2 * sum(len(v.ids) for v in views)
     # Fewer numbers are left free than were seen, and what is left over is smaller for it.
-    spread = np.sqrt(np.diag(np.linalg.inv(N)) * count / (count - len(N)))[:SLOTS * CAMERA].reshape(SLOTS, CAMERA)
+    covariance = (np.linalg.inv(N) * count / (count - len(N)))[:SLOTS * CAMERA, :SLOTS * CAMERA]
+    spread = np.sqrt(np.diag(covariance)).reshape(SLOTS, CAMERA)
     errors = tuple(Error(tuple(map(float, e[:LENS])), tuple(map(float, np.degrees(e[LENS:LENS + 3]))),
                          tuple(map(float, e[LENS + 3:]))) for e in spread)
     found, far = [], []
@@ -733,7 +754,8 @@ def solve(views: list[View], board: Board, rig: Rig, made: str) -> Made:
                                 tuple(tuple(map(float, row)) for row in R), tuple(map(float, -R @ now.C[slot])), rms))
     per = Counter(v.slot for v in views)
     try:
-        calibration = cal.Calibration(made, tuple(found), board.screen)
+        calibration = cal.Calibration(made, tuple(found), board.screen,
+                                      *_frame_errors(now, {k: role for k, (role, _, _) in enumerate(cameras) if role.startswith("face_")}, covariance))
     except cal.CalibrationError as no:
         raise CalibrateError(f"what the pictures and the board's file give is no calibration: {no}") from None
     return Made(calibration, errors, tuple(per[s] for s in range(SLOTS)),

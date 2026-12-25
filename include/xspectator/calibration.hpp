@@ -83,6 +83,9 @@ struct CalibrationData {
   std::string made;  ///< YYYY-MM-DD
   std::array<CalibratedCamera, message::kSlots> cameras;  ///< slot k at index k
   std::array<Vec3, 4> screen{};  ///< as the animal sees it: top left, top right, bottom right, bottom left
+  /// One standard deviation of what the calibration alone puts a head at the usual place off by, the same in every set:
+  /// its place along x, y and z, mm, and its turn about them, degrees.
+  Vec3 place_error_mm{}, direction_error_deg{};
 };
 
 /// Where one camera saw a point: px, a pixel's center at an integer, and its one standard deviation, px.

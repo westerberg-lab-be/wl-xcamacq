@@ -104,6 +104,9 @@ BROKEN = {
     "two zero errors": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 1.0])),
     "a zero error of 0": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 0.0, 1.0])),
     "text for a zero error": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 1.0, "1"])),
+    "no error of the zero's place": ("zero_error_mm", lambda d: d.pop("zero_error_mm")),
+    "an error of the zero's place of 0": ("zero_error_mm", lambda d: d.update(zero_error_mm=0)),
+    "a list for it": ("zero_error_mm", lambda d: d.update(zero_error_mm=[0.2, 0.2, 0.2])),
     "flat": ("points", _flatten),
     "on a line": ("points", _in_a_line),
     "all in one place": ("points", lambda d: [p.update(mm=[1.0, 2.0, 3.0]) for p in d["points"]]),
@@ -132,7 +135,7 @@ def test_both_readings_take_and_refuse_the_same_files(tmp_path):
             continue
         read = hs.Shape.load(file)
         assert (cpp["label"], cpp["provisional"]) == (read.label, read.provisional), what
-        assert tuple(cpp["zero_error_deg"]) == read.zero_error_deg
+        assert tuple(cpp["zero_error_deg"]) == read.zero_error_deg and cpp["zero_error_mm"] == read.zero_error_mm
         assert [(p["name"], tuple(p["mm"]), p["error_mm"]) for p in cpp["points"]] == [
             (p.name, p.mm, p.error_mm) for p in read.points]
 
@@ -219,6 +222,21 @@ def test_how_well_a_scans_zero_is_known():
         off = {k: (tuple(np.array(mm) + rng.normal(0, error, 3)), error) for k, (mm, error) in m.zero.items()}
         angles.append(angles_off(hs.from_marks(replace(m, zero=off)), true))
     assert np.std(angles, axis=0) == pytest.approx(np.array(true.zero_error_deg), rel=0.09)
+
+
+@pytest.mark.parametrize("errors, want", [((0.5, 0.5, 0.5, 0.5), 0.25), ((1.0, 2.0, 0.5, 1.5), math.sqrt(1 + 4 + 0.25 + 2.25) / 4)])
+def test_how_well_a_scans_origin_is_known(errors, want):
+    """It is midway between the eyes, so each corner of an eye counts a quarter. And by trial: corners marked anew with their errors
+    move every other point of the shape by as much."""
+    rng, m = np.random.default_rng(4), marks()
+    of = dict(zip(("eye_in_l", "eye_out_l", "eye_in_r", "eye_out_r"), errors))
+    m = replace(m, points=tuple(replace(p, error_mm=of.get(p.name, p.error_mm)) for p in m.points))
+    true, moved = hs.from_marks(m), []
+    assert true.zero_error_mm == pytest.approx(want, abs=1e-6)
+    for _ in range(800):
+        off = tuple(replace(p, mm=tuple(np.array(p.mm) + rng.normal(0, p.error_mm, 3))) if p.name in of else p for p in m.points)
+        moved.append(np.subtract(hs.from_marks(replace(m, points=off)).points[5].mm, true.points[5].mm))
+    assert np.std(moved, axis=0) == pytest.approx(np.full(3, want), rel=0.09)
 
 
 @pytest.mark.parametrize("sd, want", [

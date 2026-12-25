@@ -32,6 +32,7 @@ JSON in UTF-8, one object. Every key is required, and one not listed here is ref
 | `provisional` | true for a shape from video, false for one from a scan |
 | `accepted_by_person` | whether a person has looked at it and accepted it |
 | `zero_error_deg` | how well the zero is known: one standard deviation of turn, nod and tilt, degrees, each above 0, from the errors of the marks it was made from |
+| `zero_error_mm` | how well the origin is known, midway between the eyes: one standard deviation along any axis, mm, above 0 |
 | `points` | a list of 4 to 36 (below) |
 
 Each point:
@@ -68,6 +69,8 @@ any place and direction**.
   be, and it is taken. Whoever accepts the shape looks for it, by something known to be on one side.
 - `error_mm` is the mark's own. How well the zero is known is apart from it, in `zero_error_deg`: 1 mm at each of the four places
   gives 1.1, 1.0 and 1.1 degrees on the invented head (COMPUTED).
+- `zero_error_mm` comes from the `error_mm` of the eyes' points, each point's error its own: four corners of 0.5 mm give 0.25 mm
+  (ARITHMETIC). It says how well these points were placed, not whether "the middle of the corners" is the eye.
 
 ## From video
 
@@ -94,7 +97,7 @@ With this many marks of 2 px each, `zero_error_deg` is 0.1 to 0.2 degrees on the
 - **What `zero_error_deg` does not hold: skin is not bone.** The marks are where bone shows on the skin, and the skin lies over it. So the zero has
   a further, fixed amount against the skull's, the same in every picture, that no fit can know. A scan ends it. When a scan's shape replaces this
   one, what was set in angles or drawn on the screen is looked at again.
-- **`error_mm` comes from the fit:** chance alone. A model that places a point wrong in the same way in every picture makes a wrong
+- **`error_mm` comes from the fit,** and `zero_error_mm` from it: chance alone. A model that places a point wrong in the same way in every picture makes a wrong
   shape with a small error.
 - **Far-off spots are left out, and counted.** A first fit lets a spot pull no harder from 2 of its errors on; then every spot more than 5 of its errors from
   where the shape would be seen is left out, until the same ones stay out. `from_video` returns the shape, for each point how many of its spots were left

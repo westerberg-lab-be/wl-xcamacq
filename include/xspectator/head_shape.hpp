@@ -50,6 +50,8 @@ class Shape {
   bool provisional() const noexcept { return provisional_; }
   /// How well its zero is known: one standard deviation of turn, nod and tilt, degrees, from the zero's marks.
   const Vec3& zero_error_deg() const noexcept { return zero_error_deg_; }
+  /// Of its origin, midway between the eyes: one standard deviation along any axis, mm, from the eyes' points.
+  double zero_error_mm() const noexcept { return zero_error_mm_; }
   const std::vector<HeadPoint>& points() const noexcept { return points_; }
 
  private:
@@ -58,6 +60,7 @@ class Shape {
   std::string label_;
   bool provisional_ = false;
   Vec3 zero_error_deg_{};
+  double zero_error_mm_ = 0;
   std::vector<HeadPoint> points_;
 };
 

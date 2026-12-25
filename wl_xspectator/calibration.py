@@ -31,7 +31,8 @@ VERSION = 1
 MAX_SERIAL_BYTES = 64
 LENS = ("fx", "fy", "cx", "cy", "k1", "k2", "p1", "p2", "k3")
 CAMERA_KEYS = ("slot", "role", "serial", "width_px", "height_px", *LENS, "R", "t", "rms_px")
-KEYS = ("version", "id", "made", "cameras", "screen")
+FRAME_ERRORS = ("place_error_mm", "direction_error_deg")
+KEYS = ("version", "id", "made", "cameras", "screen", *FRAME_ERRORS)
 
 # The same limits as C++'s (calibration.hpp, where each has its reason).
 ROTATION_OFF = 1e-6
@@ -216,6 +217,9 @@ class Calibration:
     cameras: tuple[Camera, ...]  # slot k at index k
     screen: tuple[tuple[float, float, float], ...]  # corners as the animal sees it: top left, top right, bottom
     #: right, bottom left
+    place_error_mm: tuple[float, float, float]  # along x, y and z: one standard deviation of where the frame puts a head at
+    #: the usual place, the same in every set
+    direction_error_deg: tuple[float, float, float]  # and about x, y and z: of how it turns a head there
     id: str = field(init=False)
     _screen: tuple[np.ndarray, np.ndarray, np.ndarray] = field(init=False, repr=False, compare=False)
 
@@ -234,6 +238,10 @@ class Calibration:
             if camera.role in [c.role for c in self.cameras[:k]]:
                 _fail(f"cameras[{k}].role", f"{camera.role} is another camera's too")
         object.__setattr__(self, "_screen", self._framed())
+        for key in FRAME_ERRORS:
+            errors = getattr(self, key)
+            if not (isinstance(errors, tuple) and len(errors) == 3 and all(_finite(v) and v > 0 for v in errors)):
+                _fail(key, "is not 3 numbers above 0")
         object.__setattr__(self, "id", hashlib.sha256(canonical_text(self).encode()).hexdigest()[:16])
 
     def _framed(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -377,6 +385,7 @@ def canonical_text(c: Calibration) -> str:
         lines += ["R " + " ".join(_hex(v) for row in camera.R for v in row), "t " + " ".join(map(_hex, camera.t)),
                   f"rms_px {_hex(camera.rms_px)}"]
     lines.append("screen " + " ".join(_hex(v) for corner in c.screen for v in corner))
+    lines += [f"{key} " + " ".join(map(_hex, getattr(c, key))) for key in FRAME_ERRORS]
     return "".join(line + "\n" for line in lines)
 
 
@@ -387,7 +396,8 @@ def file_text(c: Calibration) -> str:
         values = {"slot": k} | {key: getattr(camera, key) for key in CAMERA_KEYS[1:]}
         cameras.append("  " + json.dumps(values, allow_nan=False))
     return (f'{{"version": {VERSION}, "id": "{c.id}", "made": "{c.made}",\n"cameras": [\n' + ",\n".join(cameras) +
-            '\n],\n"screen": ' + json.dumps(c.screen, allow_nan=False) + "}\n")
+            '\n],\n"screen": ' + json.dumps(c.screen, allow_nan=False) +
+            "".join(f',\n"{key}": {json.dumps(getattr(c, key), allow_nan=False)}' for key in FRAME_ERRORS) + "}\n")
 
 
 # ---- Reading the file -----------------------------------------------------------------------------------------------
@@ -447,7 +457,8 @@ def _parsed(path: Path) -> Calibration:
         cameras.append(Camera(values["role"], values["serial"], values["width_px"], values["height_px"],
                               *(_number(where, values, key) for key in LENS), _triples(f"{where}.R", values["R"], 3),
                               _triple(f"{where}.t", values["t"]), _number(where, values, "rms_px")))
-    found = Calibration(document["made"], tuple(cameras), _triples("screen", document["screen"], 4))
+    found = Calibration(document["made"], tuple(cameras), _triples("screen", document["screen"], 4),
+                        *(_triple(key, document[key]) for key in FRAME_ERRORS))
     if document["id"] != found.id:
         _fail("id", f"is not {found.id}, the id of what the file holds: it was changed after it was made")
     return found

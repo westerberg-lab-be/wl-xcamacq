@@ -66,7 +66,8 @@ def example() -> calibration.Calibration:
         _camera("face_front", _around(0, 25, 600), face, 25.0, 6.9, 1224, 1024, (3.0, 5.5), (-0.05, 0.02, 1e-4, 1e-4, 0.0), 0.18),
     )
     x, y, z = 298.8, 168.1, 570.0  # half its width and half its height; how far
-    return calibration.Calibration(MADE, cameras, ((x, y, z), (-x, y, z), (-x, -y, z), (x, -y, z)))
+    # The frame's own errors: near what four marks held to 1 mm and half a degree give, each made up a little different.
+    return calibration.Calibration(MADE, cameras, ((x, y, z), (-x, y, z), (-x, -y, z), (x, -y, z)), (0.5, 0.6, 0.55), (0.25, 0.3, 0.2))
 
 
 def main(argv: list[str] | None = None) -> int:

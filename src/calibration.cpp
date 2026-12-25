@@ -127,6 +127,12 @@ Calibration::Calibration(CalibrationData data) : data_(std::move(data)) {
   // The animal looks along +z, its left is +x, up is +y. A mirrored or turned list of corners fails one of these.
   if (!(right[0] < 0 && up[1] > 0 && dot(screen_out_, screen_center_) > 0))
     fail("does not start at the top left and go right, as the animal sees it");
+  const auto check_errors = [](const Vec3& errors, const std::string& key) {
+    if (!std::all_of(errors.begin(), errors.end(), [](double v) { return std::isfinite(v) && v > 0; }))
+      throw CalibrationError(key + ": is not 3 numbers above 0", key);
+  };
+  check_errors(data_.place_error_mm, "place_error_mm");
+  check_errors(data_.direction_error_deg, "direction_error_deg");
 }
 
 /// The pixel a point is seen at, and the pixel's derivatives by the point's x, y and z.

@@ -31,6 +31,8 @@ JSON in UTF-8, one object. Every key is required, and one not listed here is ref
 | `made` | the day it was made, `YYYY-MM-DD` |
 | `cameras` | a list of five, slot k at place k (below) |
 | `screen` | the screen's four corners, `[x, y, z]` in mm: top left, top right, bottom right, bottom left, as the animal sees it |
+| `place_error_mm` | three numbers above 0: how far off in place this calibration alone puts a head at the usual place, along x, y and z, one standard deviation, mm |
+| `direction_error_deg` | three numbers above 0: and how far off in direction, about x, y and z, degrees |
 
 Each camera:
 
@@ -46,6 +48,15 @@ Each camera:
 | `R` | the rotation, three rows of three numbers |
 | `t` | the shift, three numbers, mm: **`x_camera = R x_rig + t`** |
 | `rms_px` | what was left over when it was made: the root mean square distance, px, 0 or above |
+
+**The frame's own errors** (`place_error_mm`, `direction_error_deg`) are one fixed offset, the same in every set until the next
+calibration. The head's total error holds them (`head-fit.md`).
+- **They come from the marks' uncertainty,** `held_mm` and `held_deg` of the board's file, and what the pictures leave open, through
+  the calibration's least squares: what the errors of all face cameras' numbers together make of a head, taken as the corners of a cube of
+  60 mm around the usual place, which every face camera sees. Four marks held to 1 mm and half a degree give about 0.5 mm and
+  0.25 degrees (COMPUTED), nearly all of it from the marks.
+- **They assume** that `square_mm` is right, that the marks were held as well as the board's file says, each its own way, and that no
+  camera was moved since. They are for a head near the usual place; `head-fit.md` adds what the direction's error does farther away.
 
 **From a point to a pixel.** With `(X, Y, Z) = R x_rig + t`, `x = X / Z`, `y = Y / Z` and `s = x^2 + y^2`:
 
@@ -82,6 +93,8 @@ its values are one space apart. `<number>` is the value's IEEE 754 double as 16 
     t <number> <number> <number>
     rms_px <number>
     screen <number> ... <number>           (twelve, corner after corner)
+    place_error_mm <number> <number> <number>
+    direction_error_deg <number> <number> <number>
 
 The signals message's table names the id (`head.calibration`), so every record says which calibration its 3D numbers rest on.
 

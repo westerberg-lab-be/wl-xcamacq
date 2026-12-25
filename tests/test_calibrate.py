@@ -226,6 +226,39 @@ def test_the_stated_errors_hold(board):
         assert 0.6 < math.sqrt(np.mean(part**2)) < 1.4, math.sqrt(np.mean(part**2))
 
 
+def test_the_stated_errors_of_the_frame_hold(board):
+    """What a head's place and direction are off by in every set because of the calibration alone: found by the head fit's reference,
+    from points without any error, straight ahead at the usual place. The rule, set before any result: over 40 calibrations, 90 to
+    99 of 100 within twice the stated error, for the place and for the angles, each over its three numbers."""
+    import head_replay as hr
+    from wl_xspectator import headref
+    from wl_xspectator.message import State
+
+    board = replace(board, least_cover=0.5)  # a few of these sessions fall short, and would be taken again
+    straight, mm, deg = hr.draw(np.zeros((1, 6))), [], []
+    for seed in range(100, 140):
+        found = c.solve(sights(board, seed), board, RIG, MADE).calibration
+        fit = headref.HeadFit(found, hr.HEAD.shape, hr.SETTINGS, hr.table(found))
+        head = fit.fit(hr.keypoints(straight)[0], straight.status[0])
+        assert head.state == State.OFF
+        turn, nod, tilt = np.abs(head.deg)
+        mm.append(np.abs(head.mm) / found.place_error_mm)
+        deg.append(np.array([nod, turn, tilt]) / found.direction_error_deg)  # about x, y and z
+    for off in (np.array(mm), np.array(deg)):
+        assert 0.90 <= (off <= 2).mean() <= 0.99, (off <= 2).mean(axis=0)
+
+
+def test_the_marks_make_most_of_the_frames_errors(board):
+    """By arithmetic: four marks of 1 mm each put their middle to 0.5 mm. Held four times better, the frame is known better, and
+    marks twice as unsure make it worse."""
+    views, stated = sights(board), []
+    for times in (0.25, 1, 2):
+        found = c.solve(views, replace(board, held_mm=times * board.held_mm, held_deg=times * board.held_deg), RIG, MADE).calibration
+        stated.append((*found.place_error_mm, *found.direction_error_deg))
+    assert np.array(stated[1][:3]) == pytest.approx(np.full(3, 0.5), rel=0.2)
+    assert (np.diff(stated, axis=0) > 0).all()
+
+
 @pytest.mark.parametrize("seed", [101, 102, 103])
 def test_the_frame_is_where_all_the_marked_boards_put_it(board, seed):
     """The pictures say nothing of the frame, and the sharper they are, the less a step toward the marks weighs beside them. The solve

@@ -27,7 +27,7 @@ import numpy as np
 from wl_xspectator.calibration import Calibration
 from wl_xspectator.message import MAX_KEYPOINTS, MAX_NAME_BYTES, SLOTS
 
-KEYS = ("version", "name", "made_from", "provisional", "accepted_by_person", "zero_error_deg", "points")
+KEYS = ("version", "name", "made_from", "provisional", "accepted_by_person", "zero_error_deg", "zero_error_mm", "points")
 POINT_KEYS = ("name", "mm", "error_mm")
 MARKS_KEYS = ("version", "name", "points", "zero")
 ZERO_KEYS = ("mm", "error_mm")
@@ -158,6 +158,7 @@ class Shape:
     made_from: str  # "scan" or "video"
     accepted_by_person: bool
     zero_error_deg: tuple[float, float, float]  # turn, nod, tilt: one standard deviation, from the zero's marks
+    zero_error_mm: float  # of the origin, midway between the eyes: one standard deviation along any axis, from the eyes' points
     points: tuple[Point, ...]
 
     def __post_init__(self):
@@ -170,6 +171,8 @@ class Shape:
         if not (isinstance(errors, (tuple, list)) and len(errors) == 3 and all(_finite(v) and v > 0 for v in errors)):
             _fail("zero_error_deg", "is not 3 numbers above 0")
         object.__setattr__(self, "zero_error_deg", tuple(errors))
+        if not (_finite(self.zero_error_mm) and self.zero_error_mm > 0):
+            _fail("zero_error_mm", "is not a number above 0")
         _check_points(self.points)
         if _flat(self.places()):
             _fail("points", f"lie in one plane within {FLAT_MM:g} mm: such points fit two poses alike")
@@ -208,7 +211,7 @@ class Shape:
             if type(d["provisional"]) is not bool or d["provisional"] != (d["made_from"] == "video"):
                 _fail("provisional", "is not true for a shape from video and false for one from a scan")
             return cls(d["name"], d["version"], d["made_from"], d["accepted_by_person"], d["zero_error_deg"],
-                       points)
+                       d["zero_error_mm"], points)
         except HeadShapeError as e:
             raise HeadShapeError(f"{path}: {e}", e.key) from None
 
@@ -220,7 +223,8 @@ def file_text(shape: Shape) -> str:
     return (f'{{"version": {shape.version}, "name": {json.dumps(shape.name)}, "made_from": "{shape.made_from}", '
             f'"provisional": {json.dumps(shape.provisional)}, '
             f'"accepted_by_person": {json.dumps(shape.accepted_by_person)},\n'
-            f'"zero_error_deg": {json.dumps(list(shape.zero_error_deg))},\n"points": [\n  ' + ",\n  ".join(points) +
+            f'"zero_error_deg": {json.dumps(list(shape.zero_error_deg))}, '
+            f'"zero_error_mm": {json.dumps(shape.zero_error_mm)},\n"points": [\n  ' + ",\n  ".join(points) +
             "\n]}\n")
 
 
@@ -332,6 +336,12 @@ def _framed(zero: dict[str, np.ndarray], covariance: dict[str, np.ndarray], plac
     return held, errors
 
 
+def _origin_error(errors: dict[str, float]) -> float:
+    """How well the origin is known, midway between the eyes, each the middle of its points: from those points' own errors."""
+    sides = [[errors[n] for n in _of(errors, "eye", side)] for side in "lr"]
+    return max(round(math.sqrt(sum(sum(e**2 for e in side) / len(side) ** 2 for side in sides)) / 2, 6), 1e-6)
+
+
 def _check_sides(places: dict[str, np.ndarray]) -> None:
     for left, right in _pairs(places):
         if not places[left][0] > places[right][0]:
@@ -382,6 +392,7 @@ def from_marks(marks: Marks) -> Shape:
                                {p.name: np.array(p.mm, float) for p in marks.points},
                                max((p.error_mm for p in marks.points if p.name.startswith("eye_")), default=0.0))
     return Shape(marks.name, marks.version, "scan", False, zero_error,
+                 _origin_error({p.name: p.error_mm for p in marks.points}),
                  tuple(Point(p.name, _rounded(held[p.name]), float(p.error_mm)) for p in marks.points))
 
 
@@ -761,6 +772,6 @@ def from_video(sets, calibration: Calibration, zero, *, name: str, version: int)
     held, zero_error = _framed(marked, covariance, places,
                                max((e for n, e in errors.items() if n.startswith("eye_")), default=0.0))
     left_out = np.bincount(seen.point[~near], minlength=len(seen.names))
-    return Learned(Shape(name, version, "video", False, zero_error,
+    return Learned(Shape(name, version, "video", False, zero_error, _origin_error(errors),
                          tuple(Point(n, _rounded(held[n]), float(errors[n])) for n in seen.names)),
                    {n: int(count) for n, count in zip(seen.names, left_out)}, int(used.sum()))

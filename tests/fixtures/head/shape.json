@@ -1,5 +1,5 @@
 {"version": 1, "name": "invented", "made_from": "scan", "provisional": false, "accepted_by_person": true,
-"zero_error_deg": [1.061033, 1.005189, 1.061033],
+"zero_error_deg": [1.061033, 1.005189, 1.061033], "zero_error_mm": 0.25,
 "points": [
   {"name": "eye_in_l", "mm": [9.0, -1.0, 1.0], "error_mm": 0.5},
   {"name": "eye_out_l", "mm": [21.0, 1.0, -1.0], "error_mm": 0.5},

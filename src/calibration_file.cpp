@@ -155,7 +155,7 @@ CalibrationData parsed(const std::string& path, std::string& id) {
   if (document.contains("version") &&
       !(document["version"].is_number_integer() && document["version"] == kVersion))
     fail("version", "is not 1");
-  check_keys(document, "", {"version", "id", "made", "cameras", "screen"});
+  check_keys(document, "", {"version", "id", "made", "cameras", "screen", "place_error_mm", "direction_error_deg"});
   const Json& cameras = document["cameras"];
   if (!cameras.is_array() || cameras.size() != kSlots) fail_count("cameras", kSlots);
   CalibrationData data;
@@ -181,6 +181,8 @@ CalibrationData parsed(const std::string& path, std::string& id) {
   const Json& screen = document["screen"];
   if (!screen.is_array() || screen.size() != data.screen.size()) fail_count("screen", data.screen.size());
   for (std::size_t i = 0; i < data.screen.size(); ++i) data.screen[i] = triple(screen[i], "screen");
+  data.place_error_mm = triple(document["place_error_mm"], "place_error_mm");
+  data.direction_error_deg = triple(document["direction_error_deg"], "direction_error_deg");
   data.made = text(document["made"], "made");
   id = document["id"].is_string() ? document["id"].get<std::string>() : std::string();
   return data;
@@ -224,6 +226,10 @@ std::string calibration_id(const CalibrationData& data) {
   out += "screen";
   for (const Vec3& corner : data.screen)
     for (const double v : corner) out += " " + hex(v);
+  out += "\nplace_error_mm";
+  for (const double v : data.place_error_mm) out += " " + hex(v);
+  out += "\ndirection_error_deg";
+  for (const double v : data.direction_error_deg) out += " " + hex(v);
   return sha256_hex(out + "\n").substr(0, 16);
 }
 

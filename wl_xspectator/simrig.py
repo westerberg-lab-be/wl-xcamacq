@@ -8,7 +8,7 @@ drawn when asked; the barcode line's state at every trigger; and the acquisition
 
 **A simulation, not an animal.** The puppet is a textured background with each keypoint a disc of its own gray. Its
 layout, its moves and its grays are this module's choices, made so that each event is plain to see; they are not a
-monkey's measurements, and the keypoint names are fixtures (the lab's are settled with wl-xeval's training). Every
+monkey's measurements, and the keypoint names are fixtures (the lab's are settled with wl-xgameover's training). Every
 camera number (size, rate, exposure, barcode line) comes from the rig's camera files: positions are shares of the
 image, so the small test camera and the example camera give the same run but for sizes.
 

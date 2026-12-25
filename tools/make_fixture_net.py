@@ -17,7 +17,7 @@ Two parts:
   `preprocessed_*.bin` (192 x 120 halved, 96 x 64 as it is, 48 x 32 doubled, 1920 x 1200 by a formula), `keypoints.json` (from the golden heatmaps), and `truth.bin`. `tests/test_pose.py` checks this
   part is the code's own on every run.
 
-The names below are fixtures, not the lab's keypoints: those are settled with the PI when wl-xeval's training is
+The names below are fixtures, not the lab's keypoints: those are settled with the PI when wl-xgameover's training is
 designed (design §4.3).
 """
 

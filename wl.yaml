@@ -19,7 +19,8 @@ summary: >-
 status:
   phase: >-
     Built in simulation: pose, signals, sound and the behavior page to click
-    through. Head tracking is next. Nothing runs a camera yet. Where the
+    through, and head tracking. Heartbeats and breaths are next. Nothing runs
+    a camera yet. Where the
     build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
@@ -125,7 +126,7 @@ third_party:
 tools:
   - name: console-look
     at: docs/mockups/console.css
-    topics: [console, style, mockup]
+    topics: [brand]
     what: >-
       The lab console's colors, type and parts as one style sheet, unchanged
       from wl-xgaze. The behavior page's own rules are in behavior.css.
@@ -135,7 +136,7 @@ tools:
       commit: 0562380815bb8ed77d992a3e3d902364e93b6ded
   - name: console-fonts
     at: docs/mockups/fonts
-    topics: [console, style, fonts]
+    topics: [brand]
     what: >-
       The console's fonts as files, with their licenses, so that a page asks
       nothing of the internet. Unchanged from wl-xgaze.
@@ -145,7 +146,7 @@ tools:
       commit: 0562380815bb8ed77d992a3e3d902364e93b6ded
   - name: page-layout-test
     at: tests/test_mockups.py
-    topics: [console, mockup, testing]
+    topics: [testing]
     what: >-
       Finds text that overlaps, is cut or is crowded on a page in a real
       browser. The check is wl-xgaze's, adapted; the rest of the file tests

@@ -5,8 +5,8 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 **Named wl-xcamacq until 2026-12-23.** A virtual environment or build folder made before that holds the old name: make
 both again (below).
 
-## Where the build is (2026-12-24)
-**The build plan is approved and building; branch `build-1` carries the work to `main`** (the plan:
+## Where the build is (2026-12-25)
+**The build plan is approved and building; each piece reaches `main` when it is reviewed** (the plan:
 `docs/superpowers/plans/2026-12-19-wl-xcamacq-no-hardware.md`). Nothing is ordered. The PI's **tentative** camera
 (2026-12-23) is the Basler a2A2464-115g5mBAS, four a rig, on the network; what it changes in the design is a draft, `docs/superpowers/specs/2026-12-24-basler-changes.md` (XA-006).
 
@@ -35,7 +35,7 @@ both again (below).
   folder, `model.json` and `model.onnx` (`docs/contracts/model-folder.md`, read against DeepLabCut 3.0.3's source);
   `tools/export_onnx.py` makes one from a DeepLabCut 3 snapshot (offline; DeepLabCut is LGPL, the PI's yes). The
   judge is numpy (`wl_xspectator/poseref.py`); the golden network is PyTorch's (`tools/make_fixture_net.py`,
-  `tests/golden/pose-v1/`). wl-xeval's ask for model folders: `docs/asks/wl-xeval.md`.
+  `tests/golden/pose-v1/`). wl-xgameover's ask for model folders: `docs/asks/wl-xgameover.md`.
 - **Done on `build-1`: Task 3a, the simulated rig in Python** (preflight F15 split Task 3). The camera and rig files
   (`cameras/example.toml`, `rig/example.toml`, both examples, not choices; `tests/fixtures/cameras/small.toml` at
   192 x 120) read by `wl_xspectator/rig.py`; one frame's record, `XSFR` (`docs/contracts/frame-record.md`,
@@ -86,6 +86,8 @@ both again (below).
 - **Done on `head-tracking-1`: the whole-build review's fixes to head tracking.** The head is sent with its total error and, beside it, the noise
   in it (the PI, 2026-12-25); the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
   turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).
+- **Approved as a design: the sensor suite** (heartbeat, breath, force, heat camera, radar trial, day notes; `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`), with its bench
+  tests (`2026-12-25-sensor-bench-tests.md` beside it). The parts are on the lab's order list, for the PI to order. Nothing goes on an animal before the PI approves its §5 as built.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -101,7 +103,9 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
-  to 9 are built and reviewed, in simulation; next is the merge. Before Task 10's row, a sketch to the PI.
+  to 9 are built and reviewed, in simulation. Next: a sketch of Task 10's row to the PI. Calibration and shape files, engines and batch-4 exports made before 2026-12-25 must be made again.
+- **Heartbeats and breaths** (XA-027): `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, approved, five tasks, in simulation. Not started.
+- **The steel juice spout with the breath probe** (XA-029, WELFARE): a drawing for wl-xreward's check, then the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

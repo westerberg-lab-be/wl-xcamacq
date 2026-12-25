@@ -1,9 +1,9 @@
 # The model folder (contract, version 1)
 
 How a trained pose model reaches the camera PC, and exactly how the live path turns five frames into keypoints with
-it. Design §4.3; the plan's Task 4. A model is trained in wl-xeval, never here (`docs/asks/wl-xeval.md`).
+it. Design §4.3; the plan's Task 4. A model is trained in wl-xgameover, never here (`docs/asks/wl-xgameover.md`).
 
-- **Who writes it:** `tools/export_onnx.py`, from a trained DeepLabCut 3 model, offline (or wl-xeval, to this
+- **Who writes it:** `tools/export_onnx.py`, from a trained DeepLabCut 3 model, offline (or wl-xgameover, to this
   contract).
 - **Who reads it:** `load_model` in C++ (`include/xspectator/pose.hpp`, `src/model_file.cpp`) and in Python
   (`wl_xspectator/poseref.py`), with the same rules; every back end of `Pose`.
@@ -28,7 +28,7 @@ One JSON object holding exactly these fields:
 | Field | Type | What it is |
 |---|---|---|
 | `name` | string | The model's name. `"<name>@<version>"` is the signals table's `model` (at most 64 bytes in all). |
-| `version` | string | Its version, as wl-xeval numbers it. |
+| `version` | string | Its version, as wl-xgameover numbers it. |
 | `animal` | string | The animal ID it was trained for, or `"shared"` for the starting model a new animal uses (design §4.3). |
 | `starting_model` | string | The public model it started from: its key in the lab's reference library (wl-xcon's `docs/references/library.bib`, the PI's decision of 2026-12-19). A non-empty string, not checked here (preflight F11); the fixture's is `"fixture"`. |
 | `dlc_version` | string | The DeepLabCut version that trained it (`deeplabcut.__version__`). |

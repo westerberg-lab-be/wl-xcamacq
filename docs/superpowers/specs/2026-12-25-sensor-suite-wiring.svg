@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 1010" width="1500" height="1010" font-family="Helvetica, Arial, sans-serif"><title>How each sensor reaches the record</title><defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="#C9187B"/></marker><marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" fill="#030711"/></marker></defs><rect width="1500" height="1010" fill="#FAF8F3"/><text x="40" y="46" font-size="26" font-weight="600" fill="#16202E">How each sensor reaches the record</text>
+<rect x="40" y="66" width="22" height="14" rx="3" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="70" y="79" font-size="14" font-weight="400" fill="#55606F">new in this plan</text>
+<rect x="210" y="66" width="22" height="14" rx="3" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="240" y="79" font-size="14" font-weight="400" fill="#55606F">already planned</text>
+<line x1="380" y1="73" x2="412" y2="73" stroke="#C9187B" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="420" y="79" font-size="14" font-weight="400" fill="#55606F">trial only</text>
+<rect x="25" y="100" width="735" height="885" rx="10" fill="none" stroke="#8894A6" stroke-width="1.5"/>
+<text x="40" y="124" font-size="15" font-weight="600" fill="#55606F">Inside the shielded booth</text>
+<text x="860" y="124" font-size="15" font-weight="600" fill="#55606F">Outside the booth</text>
+<rect x="45" y="150" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="171.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Pulse clip</text>
+<text x="150.0" y="191.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">on the ear</text>
+<polyline points="255,176 300,176 300,300 340,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="212" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="233.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Breath sensor</text>
+<text x="150.0" y="253.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">at the nostril</text>
+<polyline points="255,238 300,238 300,300 340,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="274" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="295.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Lever force</text>
+<text x="150.0" y="315.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">beside its position</text>
+<polyline points="255,300 340,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="336" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="357.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Chair force</text>
+<text x="150.0" y="377.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">four load cells</text>
+<polyline points="255,362 300,362 300,300 340,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="398" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="419.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Chair motion</text>
+<text x="150.0" y="439.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">raw, three directions</text>
+<polyline points="255,424 300,424 300,300 340,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="460" width="210" height="52" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="150.0" y="481.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Radar</text>
+<text x="150.0" y="501.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">empty booth first</text>
+<polyline points="255,486 375,486 375,372" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)" stroke-dasharray="7 5"/>
+<rect x="340" y="230" width="150" height="140" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="415.0" y="285.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Add-on</text>
+<text x="415.0" y="305.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">board</text>
+<text x="415.0" y="325.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">7 signals</text>
+<rect x="570" y="240" width="160" height="340" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="650.0" y="385.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Multitap</text>
+<text x="650.0" y="405.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">battery box</text>
+<text x="650.0" y="425.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">digitizes and</text>
+<text x="650.0" y="445.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">sends by fiber</text>
+<polyline points="490,300 570,300" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="540" width="240" height="72" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="165.0" y="561.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Sound, chair shaking</text>
+<text x="165.0" y="581.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">joystick, lever position,</text>
+<text x="165.0" y="601.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">button, screen light sensors</text>
+<polyline points="285,560 570,560" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<rect x="45" y="635" width="240" height="56" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="165.0" y="658.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Booth climate</text>
+<text x="165.0" y="678.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">light, heat, humidity, door</text>
+<rect x="340" y="635" width="150" height="56" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="415.0" y="668.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Small board</text>
+<polyline points="285,663 340,663" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<polyline points="490,663 650,663 650,580" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<rect x="45" y="735" width="240" height="56" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="165.0" y="758.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Five behavior cameras</text>
+<text x="165.0" y="778.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">two body, three face</text>
+<rect x="340" y="735" width="150" height="56" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="415.0" y="768.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Switch</text>
+<polyline points="285,763 340,763" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<rect x="45" y="815" width="240" height="56" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="165.0" y="838.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Heat camera</text>
+<text x="165.0" y="858.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">nose, own battery</text>
+<rect x="340" y="815" width="150" height="56" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="415.0" y="848.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Converter</text>
+<polyline points="285,843 340,843" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="45" y="905" width="240" height="56" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="165.0" y="938.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Two eye cameras</text>
+<rect x="860" y="240" width="190" height="200" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="955.0" y="325.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Sync box</text>
+<text x="955.0" y="345.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">puts every signal on</text>
+<text x="955.0" y="365.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">the lab clock</text>
+<polyline points="730,340 860,340" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<text x="778" y="331" font-size="14" fill="#55606F">fiber</text>
+<rect x="1190" y="150" width="270" height="80" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="1325.0" y="175.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Neural recording card</text>
+<text x="1325.0" y="195.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">all analog signals,</text>
+<text x="1325.0" y="215.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">now also pulse and breath</text>
+<polyline points="1050,265 1115,265 1115,178 1190,178" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<polyline points="1050,290 1140,290 1140,208 1190,208" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<rect x="1190" y="275" width="270" height="80" rx="6" fill="#FAF8F3" stroke="#C9187B" stroke-width="2.5"/>
+<text x="1325.0" y="300.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Sync box's computer</text>
+<text x="1325.0" y="320.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">all 7 new signals and booth</text>
+<text x="1325.0" y="340.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">climate, 500 values a second</text>
+<polyline points="1050,330 1190,330" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<text x="1066" y="362" font-size="14" font-weight="400" fill="#C9187B">numbers</text>
+<rect x="1190" y="560" width="270" height="250" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="1325.0" y="640.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Camera computer</text>
+<text x="1325.0" y="660.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">pose, head, face, movement</text>
+<text x="1325.0" y="680.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">own copy of the sound</text>
+<text x="1325.0" y="700.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">finds each heartbeat and breath</text>
+<text x="1325.0" y="720.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">drowsy and restless</text>
+<text x="1325.0" y="740.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">not measured is always said</text>
+<polyline points="980,440 980,600 1190,600" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<text x="1040" y="592" font-size="14" fill="#55606F">sound, shaking</text>
+<polyline points="1020,440 1020,640 1190,640" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<text x="1040" y="632" font-size="14" fill="#C9187B">pulse, breath</text>
+<polyline points="490,763 1190,763" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<text x="810" y="754" font-size="14" fill="#55606F">fiber</text>
+<polyline points="490,843 1100,843 1100,790 1190,790" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<text x="810" y="834" font-size="14" fill="#C9187B">fiber</text>
+<rect x="1190" y="410" width="270" height="80" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="1325.0" y="435.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Task computer</text>
+<text x="1325.0" y="455.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">waits for or follows a</text>
+<text x="1325.0" y="475.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">heartbeat, breath or state</text>
+<polyline points="1325,560 1325,490" fill="none" stroke="#C9187B" stroke-width="2.5" marker-end="url(#m)"/>
+<text x="1335" y="531" font-size="14" fill="#C9187B">live, with its time</text>
+<rect x="1190" y="890" width="270" height="80" rx="6" fill="#FAF8F3" stroke="#030711" stroke-width="1.5"/>
+<text x="1325.0" y="915.0" text-anchor="middle" font-size="17" font-weight="600" fill="#16202E">Eye tracker's computer</text>
+<text x="1325.0" y="935.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">gaze, pupil, lids,</text>
+<text x="1325.0" y="955.0" text-anchor="middle" font-size="14" font-weight="400" fill="#55606F">1000 a second</text>
+<polyline points="285,933 1190,933" fill="none" stroke="#030711" stroke-width="1.5" marker-end="url(#n)"/>
+<text x="800" y="924" font-size="14" fill="#55606F">own cables</text></svg>

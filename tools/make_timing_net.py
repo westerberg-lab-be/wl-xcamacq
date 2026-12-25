@@ -6,7 +6,7 @@
 
 Timing does not depend on training (design §9), so the stage 0 measurement runs untrained networks of the backbones the
 starting model may have, at the input sizes the camera may need (the plan's Call 17: the starting model is chosen
-when wl-xeval's training is designed; the go/no-go reads that model's row). **Never a model to run on an animal:** its
+when wl-xgameover's training is designed; the go/no-go reads that model's row). **Never a model to run on an animal:** its
 `model.json` says version "untrained" and the folder's `timing_net.json` says how it was made.
 
 - **`--list`** prints each backbone of the starting models the PI named (2026-12-19: "a public pretrained model,

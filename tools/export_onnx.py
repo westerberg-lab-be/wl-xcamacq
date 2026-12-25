@@ -19,7 +19,7 @@ is LGPL-3.0-or-later; the PI allowed it here on 2026-12-19 (`docs/decisions.md`,
   model's bodyparts.
 - `--frames` is a folder of 8-bit gray images (PNG, PGM or JPEG). DeepLabCut's own inference runs on each, with the
   same `resize` (keeping the ratio) the live path uses, and its keypoints go to `dlc_keypoints.json`, for the match
-  test (the plan's Task 5, `match_against_deeplabcut`). wl-xeval picks the frames (`docs/asks/wl-xeval.md`).
+  test (the plan's Task 5, `match_against_deeplabcut`). wl-xgameover picks the frames (`docs/asks/wl-xgameover.md`).
 
 The folder must not exist yet: nothing is overwritten. Exit 2 when DeepLabCut, PyTorch or onnx is missing.
 """

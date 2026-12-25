@@ -92,12 +92,17 @@ tracker's 850 nm lamp does not glare into them **[call]**.
 
 ### 3.4 Sound and shaking
 
-The two mics (Earthworks M23, left and right) and the accelerometer are recorded on the lab clock by the
-sync box. Since 2026-12-14 they reach the sync box from the sensor hub over fiber, and the sync box makes
-them analog again (MIC, MIC2, ACC; −5.0 V means "not measured").
+The two mics (Earthworks M23, left and right) and the accelerometer go by fiber from the sensor hub in the booth to
+the sync box, which makes them analog again (MIC, MIC2, ACC; −5.0 V means "not measured"). The neural recording card
+(NI, the `nidq` file) records them on the lab clock; the sync box itself does not record them. (Corrected 2026-12-25
+from wl-sync's design of 2026-12-14. Both mics are about 20 kHz wide by design; nothing is measured.)
 - **The camera PC's copy:** the sync box's buffered copies of MIC, MIC2 and ACC on front-edge BNCs, plus
   BARCODE_RAW, into a small acquisition card in the camera PC: NI PCIe if a slot is free, else USB (MCC
   USB-1608GX unless NI confirms Linux USB support in writing) (PI, 2026-12-13).
+- **Raw sound is kept twice** (PI, 2026-12-25). This card's raw samples of MIC, MIC2, ACC and BARCODE_RAW are saved
+  too, by the recorder and never in the live path, with their scale beside them and −5.0 V left as it is. The
+  recording card's file stays the main record; ours is for a session whose file is missing or damaged. A failed mic,
+  hub or sync box is lost in both. About 1.4 GB an hour at 16 bits and an ASSUMED 50 kS/s a channel (ARITHMETIC).
 - **The −5.0 V sentinel** is read as "not measured", never as a sound.
 - **Option for the sensor-hub design [call, to raise there]:** a second fiber output from the hub straight to
   the camera PC would remove this card and its slot question.
@@ -266,7 +271,16 @@ It is started and stopped with the session from wl-xcon's console. The camera PC
 **After the session** (PI), like the eye video:
 1. Copy to lab storage, in wl-xpreproc's format.
 2. Read back and compare, then remove from the camera PC.
-3. Re-encode smaller for long-term keeping only after the offline pose has run and been checked. Offline pose always reads the better copy.
+3. **The full video is kept forever as recorded, on two tapes; there is no smaller re-encode** (PI, 2026-12-25).
+4. **A lab switch can turn that off for a session.** Its full video is then deleted after two weeks, and only once the
+   offline pass has finished and everything to be kept is verified on both tapes; else it stays, with a warning.
+   Afterwards no better pose model can be run on it. A missing or unreadable switch means "keep".
+5. **Kept forever either way:** live and offline keypoints, 3D points, the head's place and angles with their errors,
+   named signals, sound features, raw sound, each picture's own record (set number, times, barcode state), settings and
+   events, the models, the calibration and the head shape used; and, made offline from the full video, a tiny video of
+   each camera, one full-size image a camera every 10 s, and how much each region moved in each image.
+
+wl-xsavefile owns the switch, the deletion and the tapes. This program records the full video either way.
 
 **What each neighbor must change**
 

@@ -50,9 +50,8 @@ std::vector<std::byte> bytes_of(const std::string& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in) throw std::runtime_error(path + ": cannot be read");
   std::vector<char> chars((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  std::vector<std::byte> out(chars.size());
-  std::memcpy(out.data(), chars.data(), chars.size());
-  return out;
+  const auto* bytes = reinterpret_cast<const std::byte*>(chars.data());
+  return {bytes, bytes + chars.size()};  // an empty file too, whose data() may be null: memcpy may not be given that
 }
 
 template <typename T>

@@ -337,6 +337,13 @@ def bar(page, stage, name: str) -> float:
                          stage.names.index(name))
 
 
+def point_at(page, stage, chart: str, t: float, y: float) -> None:
+    """Puts the mouse where time `t` of the stage is drawn now. The chart moves on under it, however long the test took to get
+    here: a place worked out from when the stage began would by then show another time."""
+    box = page.locator("#" + chart).bounding_box()
+    page.mouse.move(box["x"] + box["width"] * (1 - (time.time_ns() / 1000 - stage.at(t)) / 60e6), box["y"] + y)
+
+
 def until(page, what: str, arg=None, seconds: float = 8.0) -> None:
     """Waits for a condition in the page. Playwright's own wait evaluates a string there, which the page's policy
     (rightly) refuses."""
@@ -600,8 +607,7 @@ def test_each_state_has_its_color_and_its_name(stage, show):
     assert colors(page, "state", 1, middles[1]) == [PAPER], "drowsy is outlined"
     assert page.locator("#key span").all_text_contents() == ["Calm", "Drowsy", "Restless", "Not drinking", "Looking away",
                                                              "Not measured"]
-    box = page.locator("#state").bounding_box()
-    page.mouse.move(box["x"] + box["width"] * (1 - 37.5 / 60), box["y"] + 7)
+    point_at(page, stage, "state", -39.5, 7)  # restless goes on for 4.5 s more under the mouse
     assert text(page, "#tip").startswith("Restless, ")
     wait_chips(page, "Calm")
     for i, name in enumerate(("Drowsy", "Restless", "Looking away")):
@@ -674,9 +680,7 @@ def test_a_gap_says_the_reason_that_held_longest(stage, show):
 def test_what_the_mouse_points_at_is_said_as_it_moves_on(stage, show):
     stage.begin(signals=lambda t: {"moving": (1, 0, 0.9)} if t < -10 else {})
     page = show()
-    box = page.locator("#rows").bounding_box()
-    x = box["width"] * (1 - (time.time_ns() / 1000 - stage.at(-12)) / 60e6)
-    page.mouse.move(box["x"] + x, box["y"] + bar(page, stage, "moving"))
+    point_at(page, stage, "rows", -14, bar(page, stage, "moving"))
     assert text(page, "#tip").startswith("Moving: on")
     until(page, "document.getElementById('tip').textContent.startsWith('Moving: off')")
 

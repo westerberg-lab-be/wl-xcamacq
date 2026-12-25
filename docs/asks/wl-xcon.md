@@ -18,8 +18,8 @@ first.
 - **The head,** in every record: `head_state` and `head_why` (its reason when not measured), `head_flags` (bit 0: its
   shape is provisional), `head_cameras`, `head_used` and `head_left_out` (what it was judged from), `head_mm` and
   `head_deg` (place, and turn, nod and tilt), each with its error in `head_mm_error` and `head_deg_error`. The contract
-  gives the frame, the units and the signs. It is where the head points, never where the eyes look. Until the head fit
-  is built it always says not measured, reason 5.
+  gives the frame, the units and the signs. It is where the head points, never where the eyes look. Without a calibration
+  or a head shape it always says not measured, reason 5 or 6.
 - **`head` in the table:** the head shape (`shape`) and the calibration (`calibration`) it was judged by, each "" when
   there is none.
 - **A record starts with 100 fixed bytes,** and the offsets after `status` have moved.

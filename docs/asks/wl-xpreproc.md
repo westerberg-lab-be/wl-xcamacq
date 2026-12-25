@@ -63,4 +63,4 @@ withdrawn**, before any file was written by it. New in it, and so to expect in o
 - **The head's place and angles** a set (`head_mm`, `head_deg`), each with its error (`head_mm_error`, `head_deg_error`),
   its state and reason (`head_state`, `head_why`), whether its shape is provisional (`head_flags`), and what it was judged
   from (`head_cameras`, `head_used`, `head_left_out`). Not measured is NaN with its reason, never a zero. The table names the
-  head shape and the calibration (`head`: `shape`, `calibration`). Until the head fit is built it always says not measured.
+  head shape and the calibration (`head`: `shape`, `calibration`). Without either it always says not measured.

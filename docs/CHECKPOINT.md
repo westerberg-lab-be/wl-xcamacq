@@ -65,7 +65,7 @@ both again (below).
   GPU tests pass, and four cameras at 100/s fit only at 640 x 400 with a ResNet-50 in FP16. An HRNet needs its peaks
   found on the GPU (XA-005).
 - **Done on `head-tracking-1`: the head tracking plan's Task 1.** The signals message is version 2: five cameras (slot 4 the
-  front face camera), "not due" and "blocked", and the head's place and angles, not measured until the fit is built.
+  front face camera), "not due" and "blocked", and the head's place and angles.
 - **Done on `head-tracking-1`: the head tracking plan's Task 3.** The page message is version 2: five cameras, "blocked"
   and "too rough", and the head's angles. The page to click through shows four pictures and no head until Task 10.
 - **Done on `head-tracking-1`: the head tracking plan's Task 2.** The rig file says how often each camera is due (`every`) and

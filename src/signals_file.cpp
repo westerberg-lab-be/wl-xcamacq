@@ -134,6 +134,17 @@ class Reader {
     return s;
   }
 
+  /// `[pairs] floor`, or nothing with no `[pairs]`: PairPoints refuses that when it needs it.
+  std::optional<double> pairs_floor(const Json& document) const {
+    if (!document.contains("pairs")) return std::nullopt;
+    const Json& values = document.at("pairs");
+    if (!values.is_object()) fail("pairs", "is not a table");
+    if (!values.contains("floor")) fail("pairs.floor", "is missing");
+    for (const auto& [key, v] : values.items())  // in the order of their names
+      if (key != "floor") fail("pairs." + key, "is unknown");
+    return number(values, "pairs", "floor", between(0.0, 1.0));
+  }
+
   /// The names a camera (a role) or a pair offers, and where a camera's keypoints begin among all of them.
   std::pair<const std::vector<std::string>*, std::optional<std::size_t>> names_of(const std::string& camera) const {
     for (const auto& c : table_.cameras)
@@ -292,11 +303,12 @@ SignalSet load_signals(const std::string& path, const message::Table& table) {
   }
   std::vector<std::string> unknown;
   for (const auto& [key, v] : document.items())
-    if (key != "sound" && key != "signal") unknown.push_back(key);
+    if (key != "sound" && key != "signal" && key != "pairs") unknown.push_back(key);
   std::sort(unknown.begin(), unknown.end());
-  if (!unknown.empty()) reader.fail(unknown.front(), "is unknown: a signal file holds [sound] and [signal.<name>]");
+  if (!unknown.empty()) reader.fail(unknown.front(), "is unknown: a signal file holds [sound], [pairs] and [signal.<name>]");
   SignalSet set;
   set.sound = reader.sound(document);
+  set.pairs_floor = reader.pairs_floor(document);
   const Json defined = document.contains("signal") ? document.at("signal") : Json::object();
   if (!defined.is_object()) reader.fail("signal", "is not a table of signals");
   const std::vector<std::string>& names = table.signals;

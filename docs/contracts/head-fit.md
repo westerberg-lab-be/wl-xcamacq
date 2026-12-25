@@ -95,7 +95,11 @@ ball around a place behind the eyes, half as far as the shape's farthest point i
   - **the zero of the shape.** `zero_error_deg` of the shape file is a fixed amount for the animal, the same in every
     set. It is not added here. What needs the true direction, as `facing` does (`signals.md`), adds it. Whether the head moves
     or holds still does not depend on it;
-  - a calibration that is wrong, or a camera that was moved;
+  - **what the calibration and the shape are off by**, in place and in direction: the same in every set, or nearly. The errors
+    here are of chance alone. With all three cameras chance is the smaller part, so **the true head lies outside twice these
+    errors more often than not** (`tests/test_head_session.py`; the record under `docs/measurements/simulation/`). The
+    calibration's own errors are in its `.made.json`; the message holds none;
+  - a camera that was moved since;
   - skin that moves over the skull.
 
 ## When there is no head, and why
@@ -115,8 +119,8 @@ case.
 
 ## What it cannot see
 
-All in simulation, on the fixture's invented head and cameras, with the fixture's settings. `tools/` holds no record
-of it yet: the head tracking plan's Task 9 makes one.
+All in simulation, on the fixture's invented head and cameras, with the fixture's settings. `tools/measure_head.py` counts
+how often; its record is under `docs/measurements/simulation/`.
 - **Several points wrong in the same way.** One wrong point, a swapped pair, or all of one camera's points swapped are
   left out or give no head, with few exceptions. Several points that the model guesses where it cannot see them, each
   with a high likelihood, sometimes give a head further off than its errors say. `likelihood_floor` is what keeps such

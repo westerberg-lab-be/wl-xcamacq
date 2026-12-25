@@ -87,6 +87,13 @@ def _finite_or_none(value: object) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def _above_zero(value: object) -> bool:
+    try:
+        return isinstance(value, numbers.Real) and math.isfinite(value) and value > 0
+    except OverflowError:  # a whole number too large for a float
+        return False
+
+
 def _filled(table: PageTable, number: int, near: PageStep) -> PageStep:
     """A step no set fell in: no data for every signal and state. Its lab time is placed from a step that was held."""
     lab_us = max(0, near.lab_us + (number - near.step) * STEP_MS * 1000) if near.lab_us else 0
@@ -210,7 +217,7 @@ class Store:
         if not (_whole(picture.slot, SLOTS - 1) and _whole(picture.set) and _whole(picture.lab_us)
                 and _whole(picture.width, MAX_SIDE) and _whole(picture.height, MAX_SIDE)
                 and picture.width and picture.height and len(picture.gray) == picture.width * picture.height
-                and isinstance(picture.scale, numbers.Real) and math.isfinite(picture.scale) and picture.scale > 0
+                and _above_zero(picture.scale)
                 and len(picture.keypoints) <= MAX_KEYPOINTS):
             return None
         try:

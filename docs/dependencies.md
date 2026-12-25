@@ -29,8 +29,7 @@ yes.
   the archive's `LICENSE` ("Copyright (c) Microsoft Corporation"), read 2026-12-19. Its `ThirdPartyNotices.txt` lists
   what it bundles, all under permissive licenses except **Eigen, under MPL-2.0** (a file-level copyleft: Eigen's own
   files stay open, nothing else is touched) and Mbed TLS, taken under Apache-2.0 of its two. The notices go with any
-  copy of our programs we give away, as its own do. Whether a file-level copyleft inside a dependency needs the PI's
-  yes under the policy above has not been put to him yet (2026-12-19).
+  copy of our programs we give away, as its own do. The PI's yes: 2026-12-24.
 
 ## The GPU build only (`-DXSPECTATOR_GPU=ON`; never in the CPU build)
 
@@ -126,7 +125,8 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
 
 - **IBM Plex** (Sans, Sans Condensed, Mono) and **Newsreader** — the lab console's type, as files, so that the page asks
   nothing of the internet. License: the SIL Open Font License 1.1 for both, the texts beside the files
-  (`OFL-IBM-Plex.txt`, `OFL-Newsreader.txt`), read 2026-12-24. It stays with the fonts and does not reach the page.
+  (`OFL-IBM-Plex.txt`, `OFL-Newsreader.txt`), read 2026-12-24. It stays with the fonts and does not reach the page. The PI's
+  yes: 2026-12-24.
 
 ## Expected by the plan, not used yet
 

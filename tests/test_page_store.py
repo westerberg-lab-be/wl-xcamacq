@@ -51,11 +51,11 @@ def step(number, of=None, lab_us=None, on=1) -> m.PageStep:
     return m.PageStep(of.run, m.table_id(of), number, lab, rows, calm)
 
 
-def picture(slot=0, number=0, lab_us=LAB, keypoints=None, width=8, height=4, gray=None) -> Picture:
+def picture(slot=0, number=0, lab_us=LAB, keypoints=None, width=8, height=4, gray=None, scale=0.25) -> Picture:
     if keypoints is None:
         keypoints = tuple((10.0, 20.0, 0.9) for _ in KEYPOINTS[slot])
     gray = bytes(range(width * height)) if gray is None else gray
-    return Picture(slot, number, lab_us, width, height, gray, 0.25, keypoints)
+    return Picture(slot, number, lab_us, width, height, gray, scale, keypoints)
 
 
 def store_with_table(tmp_path, **kw) -> Store:
@@ -305,6 +305,7 @@ def test_a_slow_camera_keeps_no_more_than_keep_s(tmp_path):
     {"slot": 4}, {"number": -1}, {"lab_us": -1}, {"width": 0, "gray": b""}, {"gray": b"short"},
     {"keypoints": ((1.0, 2.0),)}, {"keypoints": (("a", 1.0, 1.0), (1.0, 1.0, 1.0))},
     {"keypoints": ((10**400, 1.0, 1.0), (1.0, 1.0, 1.0))},
+    {"scale": 10**400}, {"scale": float("nan")},
     {"keypoints": ((1.0, 2.0, 0.5),)},  # one point where the table names two
 ])
 def test_a_bad_picture_is_counted_and_dropped(tmp_path, bad):

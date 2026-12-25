@@ -64,7 +64,8 @@ const labKnown = () => newest !== null && newest.lab_us !== 0;
 /** The present, axis time; null while nothing says where it is. */
 function present() {
   if (ahead !== null) return performance.now() * 1000 + ahead;
-  if (newest !== null && basis !== null) return (newest.step + 1) * STEP + (performance.now() - newestAt) * 1000;
+  // Until a live step comes nothing says that the minute it was given is now: the silence is taken as reached already.
+  if (newest !== null && basis !== null) return (newest.step + 1) * STEP + gapUs() + (performance.now() - newestAt) * 1000;
   return null;  // only old steps, of an unknown time
 }
 

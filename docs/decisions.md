@@ -49,6 +49,9 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | Build head tracking by its plan, Tasks 1 to 9, in simulation; OpenCV for the calibration tool only | "Yes, build steps 1 to 9" |
 | 2026-12-24 | The animals' pictures: only people the PI names, by a permission at wl.works; access ends within an hour of losing it; opened only from the rig's own console page (closes XA-014) | "Only people you name"; "Within an hour"; "Only the rig's own console page" |
 | 2026-12-24 | "Today" for restless is the first 10 minutes that were really measured, whenever they come; the page says from when | "Yes, the first 10 good minutes" |
+| 2026-12-24 | ONNX Runtime may be used with the Eigen it bundles, under MPL-2.0 (a file-level copyleft) | "Yes, use it" |
+| 2026-12-24 | The page's typefaces, under the SIL Open Font License 1.1, stay in this public repository with their license texts | "Yes, keep them" |
+| 2026-12-24 | The shared layer (`xcore`) is merged in wl-xgaze before XY-076, which replaces "Wait for XY-076" (2026-12-19) | "Merge now", asked and reported by wl-xgaze's session |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

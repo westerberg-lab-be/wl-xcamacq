@@ -60,7 +60,8 @@ address only in `connect-src`.
   from a step that was received, and is 0 where that one's is 0.
 - Nothing before the first step received is filled.
 - **Nothing after the newest step is filled.** If the steps stop arriving, the last ones stay: a page must judge silence
-  by what arrives on `/live`, and compare a step's `lab_us` with the present before it takes `/steps` for now.
+  by what arrives on `/live`. **Until a step has come there, it calls nothing in `/steps` the present:** the state now is
+  not measured. It does not ask the browser's clock, which may be wrong.
 
 ### `/live`
 

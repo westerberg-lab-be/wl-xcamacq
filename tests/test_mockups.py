@@ -724,6 +724,18 @@ def test_a_page_opened_after_a_stop_finds_the_silence_whatever_its_clock(stage, 
         assert chips(page) == ["NOT MEASURED"]
 
 
+def test_a_page_opened_after_a_stop_never_says_calm(stage, show):
+    """An old minute was all calm. Until a live step comes, nothing says that it is now, not even for a moment."""
+    stage.begin(until=-20.0, slots=())
+    page = show(wait=False, script="""window.seenChips = new Set();
+        new MutationObserver(() => { for (const c of document.querySelectorAll('.chip')) seenChips.add(c.textContent); })
+            .observe(document, {childList: true, subtree: true, characterData: true});""")
+    wait_chips(page, "Not measured")
+    until(page, "steps.size > 0")
+    page.wait_for_timeout(1500)
+    assert "Calm" not in page.evaluate("[...seenChips]")
+
+
 def test_when_wl_xcons_answer_stops_nothing_is_called_calm(stage, show):
     """The faces cannot judge drowsy and the eye tracker does; then nothing says any more that it does."""
     stage.begin(states=lambda t: (off(1), off(), off(5)), own_model=False,

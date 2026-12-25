@@ -6,7 +6,7 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 both again (below).
 
 ## Where the build is (2026-12-24)
-**The build plan is approved and building on branch `build-1`** (the plan:
+**The build plan is approved and building; branch `build-1` carries the work to `main`** (the plan:
 `docs/superpowers/plans/2026-12-19-wl-xcamacq-no-hardware.md`). Nothing is ordered. The PI's **tentative** camera
 (2026-12-23) is the Basler a2A2464-115g5mBAS, four a rig, on the network; what it changes in the design is a draft, `docs/superpowers/specs/2026-12-24-basler-changes.md` (XA-006).
 
@@ -76,16 +76,17 @@ On an NVIDIA machine, `-DXSPECTATOR_GPU=ON` (CUDA's toolkit and TensorRT's devel
 TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build -L gpu`.
 
 ## What is next
-- **The behavior page's design is approved** (XA-011): `docs/superpowers/specs/2026-12-24-behavior-page-design.md`. Its
-  plan, `docs/superpowers/plans/2026-12-24-behavior-page.md`, is approved; Tasks 1 to 5 are being built.
+- **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
+  waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
+- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1 to 9
+  are next, in simulation. Task 1 makes the signals message version 2, with five cameras. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
-1. The plan's order from here: Task 1 (`xcore`) waits for
-   wl-xgaze's XY-076 and its `build-1-linux` branch to merge; **Task 3b** waits for Task 1: the C++ half of Task 3
+1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3
    (`load_rig`, `pack_frame`/`unpack_frame` on `xcore::pack`, `FootageCamera`, `LinedCamera`, `Gather`, their tests,
    the `FetchContent` and Python pins of wl-xgaze, `requires: wl-xgaze`). It reads the same camera and rig files, golden
    frames and barcode rule (`docs/contracts/frame-record.md`) that 3a fixed.
-2. The full check (`ci.yml`, started by hand) has not run: nothing is pushed. It runs once, before the merge ask.
+2. The full check (`ci.yml`, started by hand) can only be started once the workflow is on `main`: start it right after the merge.
 3. Pose time again on rig 1's RTX 5070 Ti, before the cameras are ordered (XA-004).
 4. `sentinel_tolerance_v` (0.05 V) and `sentinel_hold_ms` (20 ms) in the signal fixture are ASSUMED; the sync box's
    numbers set them when it is built (the design's §3.4).
@@ -93,6 +94,4 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 ## Open with the PI
 - XA-006, the design's changes for the Basler cameras: the lamps' two modes (WELFARE, as a design) and the body
   cameras' two settings were decided on 2026-12-24; the rest is unreviewed.
-- ONNX Runtime bundles Eigen under MPL-2.0, a file-level copyleft (`docs/dependencies.md`): whether the dependency
-  policy needs his yes for that has not been put to him.
 - The asks in `docs/asks/` wait on their repositories' owners.

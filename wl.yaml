@@ -18,8 +18,8 @@ summary: >-
 
 status:
   phase: >-
-    Design approved 2026-12-19. The signals message is fixed byte by byte, with
-    golden files and a reference reader; nothing runs a camera yet. Where the
+    Built in simulation: pose, signals, sound and the behavior page to click
+    through. Head tracking is next. Nothing runs a camera yet. Where the
     build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.

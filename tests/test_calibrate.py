@@ -199,6 +199,25 @@ def refused(views, board, *words):
 # ---- Making one ------------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("seed", [206, 234])
+def test_each_lens_starts_near_its_own(cv2, board, seed):
+    """In these sessions a camera found one row of a board and a single corner beside it. That does not say how the board stands, and
+    OpenCV started it anywhere: the focal length came out at a third or five times its own, by the machine. The whole solve then
+    came right on one machine, and on another refused good pictures."""
+    views, truth = sights(board, seed), example()
+    pictures = sorted({v.picture for v in views})
+    start = c._start(board, views, [(s.role, s.camera.width_px, s.camera.height_px) for s in RIG.slots], pictures)
+    assert start.lens[:, 0] == pytest.approx([camera.fx for camera in truth.cameras], rel=0.05)
+
+
+def test_a_row_and_one_corner_beside_it_tell_no_pose(board):
+    corners, across = board.corners(), board.squares_x - 1
+    assert not c._tells_a_pose(corners[:across])
+    assert not c._tells_a_pose(corners[:across + 1])
+    assert c._tells_a_pose(corners[:across + 2])
+    assert c._tells_a_pose(corners)
+
+
 def test_drawn_pictures_give_the_cameras_back(session):
     folder, _, made = session
     truth, off = example(), apart(session[2], example())

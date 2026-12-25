@@ -529,12 +529,26 @@ def _groups(views, slots, least: int) -> list[list[int]]:
     return sorted(out, key=lambda g: (-len(g), g))
 
 
+def _tells_a_pose(at: np.ndarray) -> bool:
+    """Whether the board's corners at `at` fix how it stands from their picture alone. A row of them and one beside it do not: a
+    whole family of views gives the same picture, nearly, and OpenCV starts such a board anywhere."""
+    x, y = (at[:, :2] - at[:, :2].mean(axis=0)).T / np.ptp(at[:, :2])
+    one, none = np.ones(len(at)), np.zeros((len(at), 3))
+    rows = np.stack([x, y, one], axis=1)
+    A = np.block([[rows, none, -x[:, None] * rows], [none, rows, -y[:, None] * rows]])  # a homography's equations
+    return bool(len(at) >= 4 and np.linalg.svd(A, compute_uv=False)[7] > 1e-6)
+
+
 def _start(board: Board, views, cameras, pictures) -> Rigging:
     """Each lens and place, from OpenCV's own solve of each camera alone, all in the first camera's frame."""
     cv2, corners = _cv2(), board.corners()
     lens, pose = np.zeros((SLOTS, LENS)), {}
     for slot, (role, width, height) in enumerate(cameras):
-        mine = [v for v in views if v.slot == slot]
+        every = [v for v in views if v.slot == slot]
+        mine = [v for v in every if _tells_a_pose(corners[v.ids])]
+        if len(mine) < 3:
+            raise CalibrateError(f"{role}: in only {len(mine)} of its pictures two rows of the board are seen, and 3 are needed: "
+                                 "hold more of the board in the picture")
         flat = [corners[v.ids].astype(np.float32) for v in mine]
         seen = [v.seen.astype(np.float32).reshape(-1, 1, 2) for v in mine]
         side = max(width, height)
@@ -554,6 +568,12 @@ def _start(board: Board, views, cameras, pictures) -> Rigging:
         lens[slot] = [K[0, 0], K[1, 1], K[0, 2], K[1, 2], *bent.ravel()[:5]]
         for v, R, t in zip(mine, turns, shifts):
             pose[slot, v.picture] = (R, t.ravel())
+        for v in every:
+            if (slot, v.picture) not in pose:  # now that the lens is known
+                ok, w, t = cv2.solvePnP(corners[v.ids], v.seen.reshape(-1, 1, 2), K, bent, flags=cv2.SOLVEPNP_SQPNP)
+                if not ok:
+                    raise CalibrateError(f"{role}: picture {v.picture} shows too little of the board: leave it out of its folder")
+                pose[slot, v.picture] = (cv2.Rodrigues(w)[0], t.ravel())
     # Camera by camera, each tied to one that is placed already, by the shared picture that suits the others best.
     shared, placed = _shared(views), {0: (np.eye(3), np.zeros(3))}  # x_camera = R x + t
     by = {(v.slot, v.picture): v for v in views}

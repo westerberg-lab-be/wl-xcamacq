@@ -130,7 +130,7 @@ Calibration::Calibration(CalibrationData data) : data_(std::move(data)) {
 }
 
 /// The pixel a point is seen at, and the pixel's derivatives by the point's x, y and z.
-bool Calibration::sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept {
+bool Calibration::project(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept {
   if (slot >= kSlots) return false;
   const CalibratedCamera& c = data_.cameras[slot];
   const double z = dot(c.R[2], point) + c.t[2];
@@ -152,7 +152,7 @@ bool Calibration::sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::ar
 
 bool Calibration::project(std::size_t slot, const Vec3& point, Vec2& pixel) const noexcept {
   std::array<Vec3, 2> by{};
-  return sees(slot, point, pixel, by);
+  return project(slot, point, pixel, by);
 }
 
 /// The unit direction, in the rig's frame, of what is seen at a pixel: the lens errors undone by Newton's rounds.
@@ -194,7 +194,7 @@ bool Calibration::fit_at(std::span<const Seen> seen, const Vec3& point, Fit& fit
   for (const Seen& s : seen) {
     Vec2 at{};
     std::array<Vec3, 2> by{};
-    if (!sees(s.slot, point, at, by)) return false;
+    if (!project(s.slot, point, at, by)) return false;
     const Vec2 off{(s.x - at[0]) / s.sigma_px, (s.y - at[1]) / s.sigma_px};
     for (std::size_t row = 0; row < 2; ++row) {
       for (double& v : by[row]) v /= s.sigma_px;
@@ -209,6 +209,11 @@ bool Calibration::fit_at(std::span<const Seen> seen, const Vec3& point, Fit& fit
 }
 
 bool Calibration::triangulate(std::span<const Seen> seen, Vec3& point, Vec3& error) const noexcept {
+  double misfit = 0;
+  return triangulate(seen, point, error, misfit);
+}
+
+bool Calibration::triangulate(std::span<const Seen> seen, Vec3& point, Vec3& error, double& misfit) const noexcept {
   if (seen.size() < 2 || seen.size() > kSlots) return false;
   std::array<Vec3, kSlots> unit{};
   std::array<bool, kSlots> named{};
@@ -244,13 +249,14 @@ bool Calibration::triangulate(std::span<const Seen> seen, Vec3& point, Vec3& err
     settled = length(step) <= kSettledMm;
   }
   if (!settled || !fit_at(seen, at, fit) || !inverse(fit.normal, inverted)) return false;
-  const double misfit = std::sqrt(fit.squares / static_cast<double>(2 * seen.size() - 3));
-  const double times_misfit = std::max(1.0, misfit);
+  const double left_over = std::sqrt(fit.squares / static_cast<double>(2 * seen.size() - 3));
+  const double times_misfit = std::max(1.0, left_over);
   const Vec3 deviation{std::sqrt(inverted[0][0]) * times_misfit, std::sqrt(inverted[1][1]) * times_misfit,
                        std::sqrt(inverted[2][2]) * times_misfit};
   if (!finite(at) || !finite(deviation)) return false;
   point = at;
   error = deviation;
+  misfit = left_over;
   return true;
 }
 
@@ -272,7 +278,8 @@ bool Calibration::meet_screen(const Vec3& from, const Vec3& to, Vec2& mm) const 
 
 // ---- The pairs' 3D points ---------------------------------------------------------------------------------------
 
-PairPoints::PairPoints(const Calibration* calibration, const message::Table& table, std::optional<double> floor) {
+PairPoints::PairPoints(const Calibration* calibration, const message::Table& table, std::optional<double> floor,
+                       std::optional<double> far_off) {
   if (!calibration) return;
   const auto fail = [](const std::string& key, const std::string& why) {
     throw CalibrationError(key + ": " + why, key);
@@ -304,7 +311,10 @@ PairPoints::PairPoints(const Calibration* calibration, const message::Table& tab
   if (any) {
     if (!floor) fail("pairs.floor", "is missing");
     if (!(*floor >= 0 && *floor <= 1)) fail("pairs.floor", "is not a number from 0 to 1");
+    if (!far_off) fail("pairs.far_off", "is missing");
+    if (!(std::isfinite(*far_off) && *far_off > 0)) fail("pairs.far_off", "is not a number above 0");
     floor_ = *floor;
+    far_off_ = *far_off;
   }
   calibration_ = *calibration;
 }
@@ -329,10 +339,11 @@ void PairPoints::step(message::RecordView& record) const noexcept {
           both = false;
           break;
         }
-        seen[side] = {slot, keypoint.x, keypoint.y, 1.0};  // alike: the place does not depend on it
+        seen[side] = {slot, keypoint.x, keypoint.y, kPairErrorPx};
       }
       Vec3 point{}, error{};
-      if (both && calibration_->triangulate(seen, point, error))
+      double misfit = 0;
+      if (both && calibration_->triangulate(seen, point, error, misfit) && misfit <= far_off_)
         record.points[p][i] = {static_cast<float>(point[0]), static_cast<float>(point[1]),
                                static_cast<float>(point[2])};
     }

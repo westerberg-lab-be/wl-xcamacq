@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import socket
 import subprocess
@@ -15,7 +16,7 @@ import pytest
 from test_page_store import LAB, config_text, picture, settings, step, table
 from wl_xspectator import pagemsg as m
 from wl_xspectator.page.__main__ import main
-from wl_xspectator.page.server import QUEUE_MAX, PageServer
+from wl_xspectator.page.server import BODY_MAX, QUEUE_MAX, PageServer
 from wl_xspectator.page.source import write_folder
 from wl_xspectator.page.store import Store
 
@@ -286,6 +287,63 @@ def test_a_stuck_browser_costs_the_others_nothing(serve):
     again = Live(server)  # reconnecting: the minute comes from /steps
     until(lambda: again.of("table"), "connected again")
     assert get_json(server, "/steps")[-1]["step"] == sent - 1
+
+
+def test_a_browser_that_is_dropped_gives_its_thread_back(serve, monkeypatch):
+    """Its thread waits in a write that never ends: being dropped wakes it. Else each stuck browser keeps a connection."""
+    server, store = serve()
+    monkeypatch.setattr(server.RequestHandlerClass, "timeout", 60.0)  # which would end it as well, but late
+    store.add_message(m.pack_table(table(names=tuple(f"s{i}" for i in range(64)))))
+    of, before = store.table(), set(threading.enumerate())
+    stuck = socket.socket()
+    stuck.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+    stuck.connect(("127.0.0.1", server.server_port))
+    stuck.sendall(b"GET /live HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")  # and reads nothing
+    until(lambda: server.browsers() == 1, "connected")
+    (browser,) = server._browsers
+    (writer,) = set(threading.enumerate()) - before
+    number = 0
+
+    def feed(count):
+        nonlocal number
+        for _ in range(count):
+            store.add_message(m.pack_step(step(number, of=of)))
+            number += 1
+
+    def taken() -> bool:  # whether the thread still empties the queue, so is not stuck yet
+        end = time.monotonic() + 0.5
+        while browser._queue and time.monotonic() < end:
+            time.sleep(0.005)
+        return not browser._queue
+
+    while taken():
+        assert number < 20_000, "the connection never filled"
+        feed(QUEUE_MAX // 4)
+    feed(QUEUE_MAX + 1)
+    assert browser._closed, "it was never dropped"
+    until(lambda: not writer.is_alive(), "its thread ended at once", 2.0)  # by itself it ends seconds later
+    stuck.close()
+
+
+@pytest.mark.parametrize("fault, said", [(ValueError("a real fault"), True), (ConnectionResetError("it left"), False)])
+def test_a_fault_is_told_and_a_browser_that_left_is_not(serve, capfd, fault, said):
+    server, _ = serve()
+    try:
+        raise fault
+    except Exception:
+        server.handle_error(None, ("127.0.0.1", 1))
+    assert (str(fault) in capfd.readouterr().err) is said
+
+
+def test_what_came_with_a_request_is_read_before_the_answer(serve):
+    """An answer sent over unread bytes can be lost when the connection closes."""
+    server, _ = serve()
+    handler = object.__new__(server.RequestHandlerClass)
+    for length, left in (("5", b"more"), (str(BODY_MAX + 7), b"x" * 7), ("no", b"hello")):
+        body = b"hellomore" if length == "5" else b"x" * (BODY_MAX + 7) if length != "no" else b"hello"
+        handler.headers, handler.rfile = {"Content-Length": length}, io.BytesIO(body)
+        handler._throw_away()
+        assert handler.rfile.read() == left
 
 
 def test_a_full_queue_loses_pictures_first_then_the_browser():

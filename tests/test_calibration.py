@@ -12,6 +12,7 @@ import math
 import re
 import subprocess
 import sys
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -453,6 +454,7 @@ def test_the_contract_names_every_key():
 # ---- The pairs' 3D points in the message ----------------------------------------------------------------------------
 
 NAMES = ("eye_l", "nose", "ear_l")
+FAR_OFF = 10.0  # ASSUMED, as in tests/fixtures/signals/example.toml
 
 
 def _table(calibration_id: str, **changes) -> message.Table:
@@ -493,9 +495,10 @@ def test_the_pairs_points_in_the_message_come_from_the_calibration(tmp_path):
     names = ("nose", "eye_l", "ear_l")
     for calibrated in (True, False):
         asked = {"table": str(tmp_path / "table.bin"), "calibrated": calibrated, "floor": 0.5 if calibrated else None,
+                 "far_off": FAR_OFF if calibrated else None,
                  "records": [{"status": s, "keypoints": k} for k, s in cases]}
         cpp = ask_cpp(tmp_path, EXAMPLE, pairs=asked)["pairs"]
-        points = cal.PairPoints(c if calibrated else None, table, 0.5 if calibrated else None)
+        points = cal.PairPoints(c if calibrated else None, table, *((0.5, FAR_OFF) if calibrated else (None, None)))
         for (keypoints, status), given, said in zip(cases, want, cpp, strict=True):
             made = points.step(keypoints, status)
             header = message.Header(message.Kind.PULSES, 1, message.table_id(table), 0)
@@ -512,25 +515,78 @@ def test_the_pairs_points_in_the_message_come_from_the_calibration(tmp_path):
 
 
 def test_the_pairs_points_refuse_what_they_cannot_use(tmp_path):
-    """No floor, a point one camera does not name, and a table that names another calibration, by name."""
+    """No floor, no far_off, a point one camera does not name, and a table that names another calibration, by name."""
     c = example()
     lacking = _table(c.id).cameras
     lacking = (lacking[0], replace(lacking[1], keypoints=("eye_l", "ear_l")), *lacking[2:])
-    for key, table, floor in (("pairs.floor", _table(c.id), None), ("pairs.floor", _table(c.id), 1.5),
-                              ("pairs.face", _table(c.id, cameras=lacking), 0.5),
-                              ("head.calibration", _table("another"), 0.5), ("head.calibration", _table(""), 0.5)):
+    for key, table, floor, far_off in (
+            ("pairs.floor", _table(c.id), None, FAR_OFF), ("pairs.floor", _table(c.id), 1.5, FAR_OFF),
+            ("pairs.far_off", _table(c.id), 0.5, None), ("pairs.far_off", _table(c.id), 0.5, 0.0),
+            ("pairs.face", _table(c.id, cameras=lacking), 0.5, FAR_OFF),
+            ("head.calibration", _table("another"), 0.5, FAR_OFF), ("head.calibration", _table(""), 0.5, FAR_OFF)):
         with pytest.raises(cal.CalibrationError) as refused:
-            cal.PairPoints(c, table, floor)
+            cal.PairPoints(c, table, floor, far_off)
         assert refused.value.key == key
         (tmp_path / "table.bin").write_bytes(rp.table_message(table))
-        asked = {"table": str(tmp_path / "table.bin"), "calibrated": True, "floor": floor, "records": []}
+        asked = {"table": str(tmp_path / "table.bin"), "calibrated": True, "floor": floor, "far_off": far_off,
+                 "records": []}
         assert ask_cpp(tmp_path, EXAMPLE, pairs=asked) == key
     no_points = tuple(replace(p, points=()) for p in _table(c.id).pairs)
-    assert cal.PairPoints(c, _table(c.id, pairs=no_points), None).step([()] * 5, (0,) * 5) == ((), ())
+    assert cal.PairPoints(c, _table(c.id, pairs=no_points), None, None).step([()] * 5, (0,) * 5) == ((), ())
 
 
-def test_the_floor_is_the_signal_files(tmp_path):
-    """`[pairs] floor` of the signal file, a number from 0 to 1; a file without `[pairs]` has none."""
+def _swapped(roll: float) -> tuple:
+    """A pair of eyes 30 mm apart and level but for `roll` degrees, all else as `_seen`, and the two swapped in the right
+    camera. Gives the table, the keypoints before and after the swap, and the two places."""
+    c = example()
+    names = ("eye_l", "eye_r")
+    cameras = tuple(message.CameraEntry(k, ROLES[k], "truth@1", names) for k in range(SLOTS))
+    table = message.Table(cameras, (message.PairEntry("face", (0, 1), names),), (), (), message.HeadEntry("", c.id))
+    left = 15 * np.array([math.cos(math.radians(roll)), math.sin(math.radians(roll)), 0])
+    right_way = [[[*c.project(k, p), 0.9] for p in (left, -left)] for k in range(SLOTS)]
+    swapped = copy.deepcopy(right_way)
+    swapped[RIGHT].reverse()
+    return table, right_way, swapped, left
+
+
+def _both_pairs(folder, table, records, far_off) -> list:
+    """The first pair's points of each record, in both readings, which must agree; None where not given."""
+    (folder / "table.bin").write_bytes(rp.table_message(table))
+    asked = {"table": str(folder / "table.bin"), "calibrated": True, "floor": 0.5, "far_off": far_off,
+             "records": [{"status": (0,) * 5, "keypoints": k} for k in records]}
+    points = cal.PairPoints(example(), table, 0.5, far_off)
+    out = []
+    for keypoints, (cpp, *_) in zip(records, ask_cpp(folder, EXAMPLE, pairs=asked)["pairs"], strict=True):
+        python = [None if math.isnan(p[0]) else p for p in points.step(keypoints, (0,) * 5)[0]]
+        for a, b in zip(python, cpp, strict=True):
+            assert (a is None) == (b is None)
+            assert a is None or a == pytest.approx(b, abs=1e-3)
+        out.append(cpp)
+    return out
+
+
+def test_a_point_swapped_left_for_right_in_one_camera_is_not_given(tmp_path):
+    """The head tilted by 10 degrees: the lines of a swapped point pass each other by tens of px, and it is NaN. The same
+    points the right way round are given, and so are the swapped ones under a `far_off` above their miss."""
+    table, right_way, swapped, left = _swapped(10)
+    given, refused = _both_pairs(tmp_path, table, [right_way, swapped], FAR_OFF)
+    assert given[0] == pytest.approx(left, abs=0.001) and given[1] == pytest.approx(-left, abs=0.001)
+    assert refused == [None, None]
+    assert None not in _both_pairs(tmp_path, table, [swapped], 1000.0)[0]
+
+
+def test_a_swap_along_the_same_line_cannot_be_seen(tmp_path):
+    """**The case `far_off` does not catch.** Both side cameras stand at eye height, so with a level head the two eyes lie
+    in one plane with both cameras: the lines of the swapped points meet exactly, at a wrong place. By hand: the left
+    camera's line to one eye and the right one's to the other cross on the middle plane, off by 15 mm sideways."""
+    table, _, swapped, left = _swapped(0)
+    (first, second), = _both_pairs(tmp_path, table, [swapped], FAR_OFF)
+    assert first == pytest.approx([0, 0, first[2]], abs=0.01) and second == pytest.approx([0, 0, second[2]], abs=0.01)
+    assert abs(first[2]) > 5 and first[2] * second[2] < 0, "before and behind the eyes: given, and wrong"
+
+
+def test_the_pairs_settings_are_the_signal_files(tmp_path):
+    """`[pairs]` of the signal file: `floor`, a number from 0 to 1, and `far_off`, above 0; a file without it has none."""
     table = _table("")
     sound = rp.toml_text(rp.SOUND, {})
 
@@ -538,11 +594,17 @@ def test_the_floor_is_the_signal_files(tmp_path):
         file = tmp_path / "signals.toml"
         file.write_text(sound + text)
         try:
-            return signalsref.load(file, table).pairs_floor
+            found = signalsref.load(file, table)
+            return found.pairs_floor, found.pairs_far_off
         except signalsref.SignalsError as e:
             return e.key
 
-    assert load("") is None
-    assert load("\n[pairs]\nfloor = 0.6\n") == 0.6
-    assert load("\n[pairs]\n") == load("\n[pairs]\nfloor = 1.1\n") == load("\n[pairs]\nfloor = true\n") == "pairs.floor"
-    assert load("\n[pairs]\nfloor = 0.6\nroof = 1\n") == "pairs.roof"
+    assert load("") == (None, None)
+    assert load("\n[pairs]\nfloor = 0.6\nfar_off = 8\n") == (0.6, 8.0)
+    for floor in ("", "floor = 1.1", "floor = true"):
+        assert load(f"\n[pairs]\nfar_off = 8.0\n{floor}\n") == "pairs.floor"
+    for far_off in ("", "far_off = 0", "far_off = -1.0", "far_off = inf", "far_off = '8'"):
+        assert load(f"\n[pairs]\nfloor = 0.6\n{far_off}\n") == "pairs.far_off"
+    assert load("\n[pairs]\nfloor = 0.6\nfar_off = 8.0\nroof = 1\n") == "pairs.roof"
+    fixture = tomllib.loads((ROOT / "tests" / "fixtures" / "signals" / "example.toml").read_text())["pairs"]
+    assert fixture == {"floor": 0.5, "far_off": FAR_OFF}

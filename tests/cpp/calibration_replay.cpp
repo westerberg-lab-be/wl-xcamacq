@@ -1,12 +1,13 @@
-// xspectator_calibration_replay: the C++ half of tests/test_calibration.py. It asks a calibration what the test asks
-// wl_xspectator/calibration.py, and the two must answer alike.
+// xspectator_calibration_replay: the C++ half of tests/test_calibration.py and tests/test_head_shape.py. It asks a
+// calibration what the tests ask wl_xspectator/calibration.py, and the two must answer alike.
 //
 //   xspectator_calibration_replay ASKED.json ANSWERS.json
 //
 // ASKED: {"file": path, "rig": [{"role", "serial", "width_px", "height_px"} x 5], "project": [[slot, x, y, z], ...],
 //   "ray": [[slot, x, y], ...], "triangulate": [[[slot, x, y, sigma_px], ...], ...], "meet_screen": [[from, to], ...],
-//   "pairs": {"table": path of a table message, "calibrated": bool, "floor": number or null,
+//   "pairs": {"table": path of a table message, "calibrated": bool, "floor": number or null, "far_off": number or null,
 //             "records": [{"status": [...], "keypoints": [[[x, y, likelihood], ...] x 5]}, ...]} (optional)}
+//   "shapes": [path, ...] (optional): each is answered with what the head shape's file holds, or {"refused": key}
 // ANSWERS: the id, and a list for each question, null where C++ said false; a pair's point is [x, y, z] or null. A
 // calibration, table or setting that is refused exits 2 with the key on stderr's first line and the words after it.
 // A null among the numbers asked is a NaN. A test tool, never in a session.
@@ -24,6 +25,7 @@
 #include <nlohmann/json.hpp>
 
 #include "xspectator/calibration.hpp"
+#include "xspectator/head_shape.hpp"
 #include "xspectator/message.hpp"
 
 using namespace xspectator;
@@ -39,9 +41,10 @@ Json pairs(const Json& asked, const Calibration& calibration) {
   const std::string chars{std::istreambuf_iterator<char>(in), {}};
   const auto table = message::unpack_table(std::as_bytes(std::span(chars)));
   if (!table) throw std::runtime_error("not a table message");
-  std::optional<double> floor;
+  std::optional<double> floor, far_off;
   if (!asked.at("floor").is_null()) floor = asked.at("floor").get<double>();
-  const PairPoints points(asked.at("calibrated").get<bool>() ? &calibration : nullptr, *table, floor);
+  if (!asked.at("far_off").is_null()) far_off = asked.at("far_off").get<double>();
+  const PairPoints points(asked.at("calibrated").get<bool>() ? &calibration : nullptr, *table, floor, far_off);
   message::RecordStorage storage{message::Layout(*table)};
   message::RecordView& view = storage.view();
   Json out = Json::array();
@@ -65,6 +68,19 @@ Json pairs(const Json& asked, const Calibration& calibration) {
     out.push_back(std::move(said));
   }
   return out;
+}
+
+Json shape(const std::string& path) {
+  try {
+    const Shape found = Shape::load(path);
+    Json points = Json::array();
+    for (const HeadPoint& p : found.points())
+      points.push_back({{"name", p.name}, {"mm", p.mm}, {"error_mm", p.error_mm}});
+    return {{"label", found.label()}, {"provisional", found.provisional()},
+            {"zero_error_deg", found.zero_error_deg()}, {"points", std::move(points)}};
+  } catch (const HeadShapeError& e) {
+    return {{"refused", e.key()}};
+  }
 }
 
 Json answers(const Json& asked) {
@@ -101,6 +117,8 @@ Json answers(const Json& asked) {
     out["meet_screen"].push_back(ok ? Json(mm) : Json());
   }
   if (asked.contains("pairs")) out["pairs"] = pairs(asked.at("pairs"), calibration);
+  if (asked.contains("shapes"))
+    for (const Json& path : asked.at("shapes")) out["shapes"].push_back(shape(path.get<std::string>()));
   return out;
 }
 

@@ -52,6 +52,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | ONNX Runtime may be used with the Eigen it bundles, under MPL-2.0 (a file-level copyleft) | "Yes, use it" |
 | 2026-12-24 | The page's typefaces, under the SIL Open Font License 1.1, stay in this public repository with their license texts | "Yes, keep them" |
 | 2026-12-24 | The shared layer (`xcore`) is merged in wl-xgaze before XY-076, which replaces "Wait for XY-076" (2026-12-19) | "Merge now", asked and reported by wl-xgaze's session |
+| 2026-12-25 | OpenCV's ready-made package may be used for the calibration tool with what it bundles: FFmpeg (LGPL-2.1) and, on Linux, Intel's closed IPP; installed only where a calibration is made (closes XA-019) | "Yes, for calibration only" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

@@ -42,6 +42,9 @@ inline constexpr int kRounds = 20;
 /// The sine of 2 degrees, the least angle between two lines that meet. At 2 degrees a place is already 29 times
 /// (1 / sin 2) less certain along the lines than across them.
 inline constexpr double kLeastSine = 0.03489949670250097;
+/// What one error of a pair's keypoint is, px: the unit `pairs.far_off` counts in. The model gives a keypoint no error
+/// of its own; the place does not depend on it, since both cameras count alike.
+inline constexpr double kPairErrorPx = 1.0;
 
 /// What a calibration needs of a rig's slot, to tell that it is this rig's. The plan's Task 3b fills it from its
 /// `load_rig`, which reads the rig file in C++; until then the tests do. Python takes `rig.Rig`.
@@ -103,6 +106,8 @@ class Calibration {
   /// The pixel a point is seen at, also outside the picture. False beside or behind the camera, and past where its
   /// lens model turns back on itself.
   bool project(std::size_t slot, const Vec3& point, Vec2& pixel) const noexcept;
+  /// The same, and the pixel's derivatives by the point's x, y and z, px per mm: `by[0]` those of its x, `by[1]` of its y.
+  bool project(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept;
 
   /// The line seen at a pixel: `from` is the camera's center, `to` the point 1 mm along it. False where the lens
   /// errors cannot be undone.
@@ -111,6 +116,8 @@ class Calibration {
   /// The point that fits every line best, each by its sigma, and one standard deviation of it along x, y and z. False
   /// for fewer than two cameras, a camera named twice, nearly parallel lines, or a point behind a camera.
   bool triangulate(std::span<const Seen> seen, Vec3& point, Vec3& error) const noexcept;
+  /// The same, and the misfit: how far the lines miss each other, in their own errors. About 1 when `sigma_px` is right.
+  bool triangulate(std::span<const Seen> seen, Vec3& point, Vec3& error, double& misfit) const noexcept;
 
   /// Where the line from `from` through `to` meets the screen's plane ahead, mm from the screen's center: x to the
   /// animal's right, y up; also outside the screen. False along the screen or away from it.
@@ -122,7 +129,6 @@ class Calibration {
     Vec3 toward{};
     double squares = 0;
   };
-  bool sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept;
   bool direction(std::size_t slot, const Vec2& pixel, Vec3& unit) const noexcept;
   bool fit_at(std::span<const Seen> seen, const Vec3& point, Fit& fit) const noexcept;
 
@@ -140,9 +146,10 @@ std::string calibration_id(const CalibrationData& data);
 class PairPoints {
  public:
   /// `calibration` may be null: every point is then NaN. With one, throws CalibrationError if the table does not name
-  /// its id, if a pair's point is not a keypoint of both its cameras, or if a pair has points and `floor`, the signal
-  /// file's `pairs.floor` (SignalSet::pairs_floor), is missing.
-  PairPoints(const Calibration* calibration, const message::Table& table, std::optional<double> floor);
+  /// its id, if a pair's point is not a keypoint of both its cameras, or if a pair has points and one of the signal
+  /// file's `pairs.floor` and `pairs.far_off` (SignalSet::pairs_floor and pairs_far_off) is missing.
+  PairPoints(const Calibration* calibration, const message::Table& table, std::optional<double> floor,
+             std::optional<double> far_off);
 
   /// Writes every point of the record, from its keypoints and status. The record is one of the table's layout.
   void step(message::RecordView& record) const noexcept;
@@ -154,7 +161,7 @@ class PairPoints {
   };
   std::optional<Calibration> calibration_;
   std::vector<Pair> pairs_;
-  double floor_ = 0;
+  double floor_ = 0, far_off_ = 0;
 };
 
 }  // namespace xspectator

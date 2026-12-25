@@ -22,7 +22,7 @@ both again (below).
   `.venv/bin/python tools/make_page_session.py --serve` and open the address it prints. A simulated animal.
 - **Done on `build-1`: the whole-build review's fixes to the behavior page.** Each state says what it is judged without
   and against which usual; the page calls nothing calm while a state is not known. "Today" is the first
-  minutes really measured. What stays open is XA-015 to XA-018.
+  minutes really measured. What stays open is XA-015 to XA-017.
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files
@@ -72,6 +72,11 @@ both again (below).
   whether the stereoscope is in; "not due" keeps signals, lines and states as they were, "blocked" is said as itself.
 - **Done on `head-tracking-4`: its Task 4.** One calibration file puts all cameras in one frame (`docs/contracts/calibration.md`,
   `wl_xspectator/calibration.py`, `include/xspectator/calibration.hpp`); `PairPoints` gives the pairs' 3D points from it.
+- **Done on `head-tracking-4`: its Task 5.** An animal's head shape, from a scan's marks or from video,
+  its zero from four marked places either way (`docs/contracts/head-shape.md`,
+  `wl_xspectator/headshape.py`, `include/xspectator/head_shape.hpp`), and a simulated head that moves (`wl_xspectator/simhead.py`).
+- **Done on `head-tracking-4`: its Task 6.** The head's place and angles with their errors from one set's points
+  (`docs/contracts/head-fit.md`, `include/xspectator/head_fit.hpp`, `wl_xspectator/headref.py`), in simulation.
 - **Done on `head-tracking-1`: its Task 8.** `tools/calibrate.py` makes and checks the calibration file from pictures of a printed
   board (`docs/calibrating.md`, `board/example.toml`), tried on drawn pictures only. It needs the extra `calibrate` (OpenCV).
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
@@ -89,7 +94,7 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
-  to 4 and 8 are built; 5 to 7 and 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
+  to 6 and 8 are built; 7 and 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

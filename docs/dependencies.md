@@ -89,7 +89,7 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
   `--enable-gpl`). They are separate shared libraries, loaded with OpenCV; we use none of its video functions. The Linux wheel
   also carries `libquadmath` and `libgfortran`, GCC's, which `LICENSE-3RD-PARTY.txt` does not name (their licenses: UNVERIFIED), and,
   linked in, **Intel's IPP ICV, closed**, under the Intel Simplified Software License in that file. The PI's yes to OpenCV for this
-  tool: 2026-12-24 (`docs/decisions.md`). **The PI has not been told of these bundled libraries (XA-019).** We give no
+  tool: 2026-12-24 (`docs/decisions.md`). The PI's yes to what it bundles: 2026-12-25. We give no
   copy of the wheel away.
 
 ## The page program (`python -m wl_xspectator.page`; its own extra, `page`)

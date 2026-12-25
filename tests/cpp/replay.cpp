@@ -3,6 +3,7 @@
 //
 //   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
 //                     [--steps FILE [--lab FILE] [--heads FILE]]
+//                     [--head FILE [--calibration FILE --rig FILE] [--shape FILE]]
 //                     [--states FILE [--usual FILE --animal ID [--day YYYY-MM-DD]]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
@@ -10,7 +11,10 @@
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
 // its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown), and
-// --heads its head, the 56 bytes of a pulse record (not measured without it). With --states
+// --heads its head, the 56 bytes of a pulse record (not measured without it). With --head,
+// HeadFit finds each set's head from its keypoints, the signal file's [head], the calibration (--rig is its rig's
+// cameras, a JSON list of {"role", "serial", "width_px", "height_px"}) and the head shape, and writes it there as those
+// 56 bytes; what is wrong at open exits 2 with its key, as above. With --states
 // (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
 // is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
 // saved at the end with this session added, unless its file could not be used. A test tool, never in a session.
@@ -26,7 +30,10 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "xspectator/daq.hpp"
+#include "xspectator/head_fit.hpp"
 #include "xspectator/lines.hpp"
 #include "xspectator/message.hpp"
 #include "xspectator/signals.hpp"
@@ -72,6 +79,38 @@ int run(std::map<std::string, std::string>& args) {
     return 2;
   }
   Signals signals(set, std::stod(args["--rate"]));
+
+  std::optional<HeadFit> head_fit;
+  std::ofstream found_heads;
+  if (args.count("--head")) {
+    try {
+      std::optional<Calibration> calibration;
+      std::optional<Shape> shape;
+      if (args.count("--calibration")) {
+        std::ifstream in(args["--rig"]);
+        const auto cameras = nlohmann::json::parse(in);
+        RigCameras rig;
+        for (std::size_t slot = 0; slot < rig.size(); ++slot) {
+          const auto& c = cameras.at(slot);
+          rig[slot] = {c.at("role").get<std::string>(), c.at("serial").get<std::string>(), c.at("width_px").get<int>(),
+                       c.at("height_px").get<int>()};
+        }
+        calibration = Calibration::load(args["--calibration"], rig);
+      }
+      if (args.count("--shape")) shape = Shape::load(args["--shape"]);
+      head_fit.emplace(calibration ? &*calibration : nullptr, shape ? &*shape : nullptr, set.head, *table);
+    } catch (const CalibrationError& e) {
+      std::cerr << e.key() << "\n" << e.what() << "\n";
+      return 2;
+    } catch (const HeadShapeError& e) {
+      std::cerr << e.key() << "\n" << e.what() << "\n";
+      return 2;
+    } catch (const HeadFitError& e) {
+      std::cerr << e.key() << "\n" << e.what() << "\n";
+      return 2;
+    }
+    found_heads.open(args["--head"], std::ios::binary);
+  }
 
   std::optional<States> judge;
   bool usual_ok = true;
@@ -177,6 +216,14 @@ int run(std::map<std::string, std::string>& args) {
     view.mid_rig_ns = start + (end - start) / 2;
     if (!lab.empty()) std::memcpy(&view.mid_lab_ns, lab.data() + at / record * 8, 8);
     if (!heads.empty()) std::memcpy(&view.head, heads.data() + at / record * sizeof view.head, sizeof view.head);
+    if (head_fit) {
+      head_fit->fit(number, k, std::span<const std::uint8_t, message::kSlots>(status), view.head);
+      const message::Head& h = view.head;
+      for (const std::uint8_t v : {h.state, h.why, h.flags, h.cameras, h.used, h.left_out, std::uint8_t{0}, std::uint8_t{0}})
+        put(found_heads, v);
+      for (const auto* numbers : {&h.mm, &h.mm_error, &h.deg, &h.deg_error})
+        for (const float v : *numbers) put(found_heads, v);
+    }
     view.status = status;
     for (std::size_t slot = 0, from = 0; slot < message::kSlots; ++slot) {
       const std::size_t n = table->cameras[slot].keypoints.size();

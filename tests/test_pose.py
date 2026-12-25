@@ -6,8 +6,11 @@ tools/make_fixture_net.py writes (its network part on a development machine with
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import math
 import re
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -234,20 +237,51 @@ def test_the_truth_file_round_trips():
     assert back.first_trigger == 7 and back.slots == small.slots and back.sets == 3
     assert np.array_equal(back.x, small.x) and np.array_equal(back.y, small.y)
     assert np.array_equal(back.visible, small.visible)
+    assert np.array_equal(back.head, small.head, equal_nan=True) and np.isnan(back.head[1]).all()
+
+
+def test_a_run_with_no_head_says_so_in_every_set():
+    """The puppet of `simrig` has no head in 3D: NaN, never a head at 0."""
+    back = truth.decode(truth.encode(dataclasses.replace(fixture.small_truth(), head=None)))
+    assert back.head.shape == (3, 6) and np.isnan(back.head).all()
+
+
+@pytest.mark.parametrize("bad", [np.zeros((2, 6)), np.array([[0, 0, 0, 0, 0, np.nan]] * 3), np.full((3, 6), np.inf)])
+def test_a_head_half_known_is_not_written(bad):
+    with pytest.raises(truth.TruthError) as refused:
+        truth.encode(dataclasses.replace(fixture.small_truth(), head=bad))
+    assert refused.value.field == "head"
 
 
 @pytest.mark.parametrize(
     "field, damage",
     [
         ("magic", lambda b: b"Y" + b[1:]),
-        ("version", lambda b: b[:4] + b"\x02" + b[5:]),
+        ("version", lambda b: b[:4] + b"\x01" + b[5:]),  # the version before
         ("records", lambda b: b[:-1]),
-        ("records", lambda b: b[:-4] + b"\x02" + b[-3:]),
+        ("records", lambda b: b[:-28] + b"\x02" + b[-27:]),  # the last keypoint's visible byte, before the head
+        ("head", lambda b: b[:-4] + struct.pack("<f", math.nan)),
+        ("head", lambda b: b[:-4] + struct.pack("<f", math.inf)),
     ],
 )
 def test_a_damaged_truth_file_is_refused_by_name(field, damage):
     with pytest.raises(truth.TruthError) as refused:
         truth.decode(damage((GOLDEN / "truth.bin").read_bytes()))
+    assert refused.value.field == field
+
+
+@pytest.mark.parametrize("field, change", [
+    ("slots", lambda slots: slots[:-1]),
+    ("slots[0].role", lambda slots: (slots[0], (slots[0][0], slots[1][1])) + slots[2:]),
+    ("slots[0].role", lambda slots: (("", slots[0][1]),) + slots[1:]),
+    ("slots[0].keypoints", lambda slots: ((slots[0][0], ("a", "a")),) + slots[1:]),
+    ("slots[0].keypoints", lambda slots: ((slots[0][0], ("n" * 17,)),) + slots[1:]),
+    ("slots[0].keypoints", lambda slots: ((slots[0][0], tuple(f"k{i}" for i in range(truth.MAX_KEYPOINTS + 1))),) + slots[1:]),
+])
+def test_a_truth_with_wrong_slots_is_never_written(field, change):
+    good = truth.decode((GOLDEN / "truth.bin").read_bytes())
+    with pytest.raises(truth.TruthError) as refused:
+        truth.encode(dataclasses.replace(good, slots=change(good.slots)))
     assert refused.value.field == field
 
 

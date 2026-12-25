@@ -1,0 +1,14 @@
+{"about": "INVENTED, for the simulated head only: no part of a head shape",
+"outward": {
+  "eye_in_l": [-0.1, 0.0, 1.0],
+  "eye_out_l": [0.7, 0.0, 0.7],
+  "eye_in_r": [0.1, 0.0, 1.0],
+  "eye_out_r": [-0.7, 0.0, 0.7],
+  "bridge": [0.0, 0.1, 1.0],
+  "nose": [0.0, 0.0, 1.0],
+  "brow_l": [0.3, 0.5, 0.8],
+  "brow_r": [-0.3, 0.5, 0.8],
+  "ear_l": [0.95, 0.0, 0.1],
+  "ear_r": [-0.95, 0.0, 0.1],
+  "crown": [0.0, 0.9, 0.4]
+}}

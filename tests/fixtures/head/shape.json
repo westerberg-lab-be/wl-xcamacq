@@ -1,0 +1,15 @@
+{"version": 1, "name": "invented", "made_from": "scan", "provisional": false, "accepted_by_person": true,
+"zero_error_deg": [1.061033, 1.005189, 1.061033],
+"points": [
+  {"name": "eye_in_l", "mm": [9.0, -1.0, 1.0], "error_mm": 0.5},
+  {"name": "eye_out_l", "mm": [21.0, 1.0, -1.0], "error_mm": 0.5},
+  {"name": "eye_in_r", "mm": [-9.0, -1.0, 1.0], "error_mm": 0.5},
+  {"name": "eye_out_r", "mm": [-21.0, 1.0, -1.0], "error_mm": 0.5},
+  {"name": "bridge", "mm": [0.5, 2.0, 9.0], "error_mm": 0.5},
+  {"name": "nose", "mm": [-0.5, -28.0, 26.0], "error_mm": 0.5},
+  {"name": "brow_l", "mm": [15.0, 14.0, 6.0], "error_mm": 2.0},
+  {"name": "brow_r", "mm": [-16.0, 14.0, 6.0], "error_mm": 2.0},
+  {"name": "ear_l", "mm": [47.0, 6.0, -50.0], "error_mm": 2.0},
+  {"name": "ear_r", "mm": [-48.0, 6.0, -52.0], "error_mm": 2.0},
+  {"name": "crown", "mm": [1.0, 48.0, -24.0], "error_mm": 3.0}
+]}

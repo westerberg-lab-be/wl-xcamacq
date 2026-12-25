@@ -24,9 +24,10 @@ namespace {
 using Json = nlohmann::json;
 constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
 constexpr char kMagic[4] = {'X', 'S', 'T', 'R'};
-constexpr std::uint16_t kTruthVersion = 1;
+constexpr std::uint16_t kTruthVersion = 2;
 constexpr std::size_t kPrefixBytes = 12;  // magic, version, reserved, header length
 constexpr std::size_t kKeypointBytes = 12;  // f32 x, f32 y, u8 visible, 3 bytes 0
+constexpr std::size_t kHeadFloats = 6, kHeadBytes = 24;  // after each set's keypoints: x, y, z, turn, nod, tilt
 
 std::uint32_t u32_le(const unsigned char* p) {
   return std::uint32_t{p[0]} | std::uint32_t{p[1]} << 8 | std::uint32_t{p[2]} << 16 | std::uint32_t{p[3]} << 24;
@@ -69,7 +70,7 @@ TruthFile read_truth_header(const std::string& path) {
   if (!in.read(reinterpret_cast<char*>(prefix), kPrefixBytes)) refuse(path, "magic", "is missing: file too short");
   if (std::memcmp(prefix, kMagic, 4) != 0) refuse(path, "magic", "is not XSTR");
   const std::uint16_t version = static_cast<std::uint16_t>(prefix[4] | prefix[5] << 8);
-  if (version != kTruthVersion) refuse(path, "version", "is " + std::to_string(version) + ", not 1");
+  if (version != kTruthVersion) refuse(path, "version", "is " + std::to_string(version) + ", not " + std::to_string(kTruthVersion));
   if (prefix[6] != 0 || prefix[7] != 0) refuse(path, "reserved", "is not 0");
   const std::uint32_t json_bytes = u32_le(prefix + 8);
   std::string text(json_bytes, '\0');
@@ -111,7 +112,7 @@ TruthFile read_truth_header(const std::string& path) {
       refuse(path, where + ".keypoints", "holds more than " + std::to_string(message::kMaxKeypoints));
   }
   const auto size = std::filesystem::file_size(path);
-  const auto want = t.body_offset + t.sets * t.keypoints() * kKeypointBytes;
+  const auto want = t.body_offset + t.sets * (t.keypoints() * kKeypointBytes + kHeadBytes);
   if (size != want)
     refuse(path, "records", "are " + std::to_string(size - std::min<std::uintmax_t>(size, t.body_offset)) +
                                 " bytes; the header says " + std::to_string(want - t.body_offset));
@@ -139,20 +140,32 @@ void TruthPose::start() {
   const TruthFile t = read_truth_header(path_);
   std::ifstream in(path_, std::ios::binary);
   in.seekg(static_cast<std::streamoff>(t.body_offset));
-  const std::size_t k = t.keypoints();
-  std::vector<unsigned char> bytes(t.sets * k * kKeypointBytes);
+  const std::size_t k = t.keypoints(), set_bytes = k * kKeypointBytes + kHeadBytes;
+  std::vector<unsigned char> bytes(t.sets * set_bytes);
   if (!bytes.empty() && !in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
     refuse(path_, "records", "cannot be read");
   truth_.assign(t.sets * k * 3, 0.0f);
-  for (std::size_t i = 0; i < t.sets * k; ++i) {
-    const unsigned char* p = bytes.data() + i * kKeypointBytes;
-    const unsigned char visible = p[8];
-    if (visible > 1 || p[9] != 0 || p[10] != 0 || p[11] != 0)
-      refuse(path_, "record " + std::to_string(i / std::max<std::size_t>(k, 1)),
-             "has a visible byte other than 0 or 1, or padding not 0");
-    truth_[3 * i] = f32_le(p);
-    truth_[3 * i + 1] = f32_le(p + 4);
-    truth_[3 * i + 2] = visible;
+  for (std::size_t s = 0; s < t.sets; ++s) {
+    const unsigned char* const set = bytes.data() + s * set_bytes;
+    for (std::size_t i = 0; i < k; ++i) {
+      const unsigned char* p = set + i * kKeypointBytes;
+      const unsigned char visible = p[8];
+      if (visible > 1 || p[9] != 0 || p[10] != 0 || p[11] != 0)
+        refuse(path_, "record " + std::to_string(s), "has a visible byte other than 0 or 1, or padding not 0");
+      float* const out = truth_.data() + 3 * (s * k + i);
+      out[0] = f32_le(p);
+      out[1] = f32_le(p + 4);
+      out[2] = visible;
+    }
+    // The head's true place is for the judges, which read it in Python; here it is only held to the contract.
+    std::size_t finite = 0, nan = 0;
+    for (std::size_t i = 0; i < kHeadFloats; ++i) {
+      const float v = f32_le(set + k * kKeypointBytes + 4 * i);
+      finite += std::isfinite(v) ? 1 : 0;
+      nan += std::isnan(v) ? 1 : 0;
+    }
+    if (finite != kHeadFloats && nan != kHeadFloats)
+      refuse(path_, "head", "of record " + std::to_string(s) + " is neither all numbers nor all NaN");
   }
   state_ = seed_;
   spare_ready_ = false;

@@ -24,6 +24,7 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr const char* kSoundKeys[] = {"window_ms", "shaking_high_pass_hz", "sentinel_tolerance_v", "sentinel_hold_ms"};
+constexpr const char* kHeadKeys[] = {"likelihood_floor", "point_px", "points_least", "far_off", "rounds_most"};
 constexpr const char* kBandKeys[] = {"band1_low_hz", "band1_high_hz", "band2_low_hz", "band2_high_hz"};
 
 struct KindKeys {
@@ -134,15 +135,42 @@ class Reader {
     return s;
   }
 
-  /// `[pairs] floor`, or nothing with no `[pairs]`: PairPoints refuses that when it needs it.
-  std::optional<double> pairs_floor(const Json& document) const {
-    if (!document.contains("pairs")) return std::nullopt;
+  /// `[pairs]`'s `floor` and `far_off`; neither with no `[pairs]`: PairPoints refuses that when it needs them.
+  void pair_settings(const Json& document, SignalSet& set) const {
+    if (!document.contains("pairs")) return;
     const Json& values = document.at("pairs");
     if (!values.is_object()) fail("pairs", "is not a table");
-    if (!values.contains("floor")) fail("pairs.floor", "is missing");
+    for (const char* key : {"floor", "far_off"})
+      if (!values.contains(key)) fail(std::string("pairs.") + key, "is missing");
     for (const auto& [key, v] : values.items())  // in the order of their names
-      if (key != "floor") fail("pairs." + key, "is unknown");
-    return number(values, "pairs", "floor", between(0.0, 1.0));
+      if (key != "floor" && key != "far_off") fail("pairs." + key, "is unknown");
+    set.pairs_floor = number(values, "pairs", "floor", between(0.0, 1.0));
+    set.pairs_far_off = number(values, "pairs", "far_off", more_than(0.0));
+  }
+
+  /// `[head]`, or nothing without it: HeadFit then has no head.
+  std::optional<HeadSettings> head_settings(const Json& document) const {
+    if (!document.contains("head")) return std::nullopt;
+    const Json& values = document.at("head");
+    if (!values.is_object()) fail("head", "is not a table");
+    for (const char* key : kHeadKeys)
+      if (!values.contains(key)) fail(std::string("head.") + key, "is missing");
+    for (const auto& [key, v] : values.items())  // in the order of their names
+      if (std::none_of(std::begin(kHeadKeys), std::end(kHeadKeys), [&](const char* k) { return key == k; }))
+        fail("head." + key, "is unknown");
+    const auto whole = [&](const char* key, double low, double high) {
+      const double x = number(values, "head", key, between(low, high));
+      if (x != std::floor(x)) fail(std::string("head.") + key, "is not a whole number");
+      return x;
+    };
+    HeadSettings s;
+    s.likelihood_floor = number(values, "head", "likelihood_floor", between(0.0, 1.0));
+    s.point_px = number(values, "head", "point_px", more_than(0.0));
+    s.points_least = static_cast<std::size_t>(
+        whole("points_least", static_cast<double>(kLeastHeadPoints), static_cast<double>(message::kMaxKeypoints)));
+    s.far_off = number(values, "head", "far_off", more_than(kPullsLess));
+    s.rounds_most = static_cast<int>(whole("rounds_most", 1, kMostRounds));
+    return s;
   }
 
   /// The names a camera (a role) or a pair offers, and where a camera's keypoints begin among all of them.
@@ -210,7 +238,7 @@ class Reader {
         for (const auto& c : table_.cameras)
           if (c.role == camera) r.slot = c.slot;
       } else if (key == "keypoint") {
-        r.keypoints = {keypoint(where, key_c, v, camera)};
+        r.keypoints.assign(1, keypoint(where, key_c, v, camera));
       } else if (key == "keypoints") {
         r.keypoints = keypoint_list(where, key_c, values, camera, r.kind == RuleKind::apart ? 2 : 0);
       } else if (key == "reference") {
@@ -303,12 +331,13 @@ SignalSet load_signals(const std::string& path, const message::Table& table) {
   }
   std::vector<std::string> unknown;
   for (const auto& [key, v] : document.items())
-    if (key != "sound" && key != "signal" && key != "pairs") unknown.push_back(key);
+    if (key != "sound" && key != "signal" && key != "pairs" && key != "head") unknown.push_back(key);
   std::sort(unknown.begin(), unknown.end());
-  if (!unknown.empty()) reader.fail(unknown.front(), "is unknown: a signal file holds [sound], [pairs] and [signal.<name>]");
+  if (!unknown.empty()) reader.fail(unknown.front(), "is unknown: a signal file holds [sound], [pairs], [head] and [signal.<name>]");
   SignalSet set;
   set.sound = reader.sound(document);
-  set.pairs_floor = reader.pairs_floor(document);
+  reader.pair_settings(document, set);
+  set.head = reader.head_settings(document);
   const Json defined = document.contains("signal") ? document.at("signal") : Json::object();
   if (!defined.is_object()) reader.fail("signal", "is not a table of signals");
   const std::vector<std::string>& names = table.signals;

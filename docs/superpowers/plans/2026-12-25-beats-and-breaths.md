@@ -1,0 +1,118 @@
+# Heartbeats and Breaths Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development. **The PI's process rule replaces its per-task review: a fresh builder per task, one
+> whole-build review at the end, then one fix wave and a scoped re-check.** Steps use checkbox (`- [ ]`) syntax.
+
+**Goal:** Find each heartbeat and each breath, live, from the pulse clip's and breath probe's voltages, with a time, an error and a prediction of the next, on simulated signals.
+
+**Architecture:** The camera computer's input card gets two more channels, PULSE and BREATH. For each, one fixed filter undoes the sensor's own circuit, and a finder marks events in the result. A Python reference
+is written first from the contract; the C++ must give the same events in replay, as sound and the head do today.
+
+**Tech Stack:** C++20, Python 3 with NumPy, GoogleTest, pytest. No new dependency.
+
+**Spec:** `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`, §2 and §3. Facts and sources: `docs/research/2026-12-25-devices-pulse-breath.md`.
+
+**Starts from:** `main` with head tracking merged. Closes XA-027.
+
+## Global Constraints
+
+- Simulation only. No number for a sensor is in the code: it comes from the sensor's file (`sensors/<name>.toml`), and the example file says that nothing in it was measured.
+- **A signal that is not known is never sent as known.** Every "not measured" has its reason. A missing sensor warns; the session goes on.
+- Hot path: no allocation after start, no file or log writing, no lock, no unbounded loop. Every buffer is made in the constructor.
+- Times are placed as sound is (`daq::sample_ns`, `delay_ms`, "by arrival" when the delay is not stated), then the sensor's delay is taken off.
+- US English, public repository, no home paths or names. No timing claim without a record under `docs/measurements/`.
+- Animal's rates: heart 90 to 300 a minute, breath 10 to 90 a minute. They are settings with these examples, not constants.
+- **Limits, set before any result [call]:** in the simulated standard session, at least 95 % of beats and of breaths are found; at most 2 % of those sent are false; 95 % of beats lie within 25 ms and of breaths within
+  100 ms of the truth. 95 % of true times lie within twice the stated error, by the head's rule (90 to 99 passes).
+
+## Review Focus
+
+1. The sync box off or its cable out: the card reads about 0 V, which looks like a real value. Expected: not measured, by the missing barcode, within 1 s.
+2. The clip falls off and lies on the chair: a flat or slowly drifting signal with hum. Expected: not measured, no invented beats.
+3. A heart rate that jumps from 120 to 200 within three beats. Expected: beats still found; the prediction's error grows and says so.
+4. Juice drops on the breath probe, at the reward's times. Expected: not measured from the drop until breaths are plain again; no breath made of the drop.
+5. Lost blocks of samples in the middle of a beat. Expected: that beat is not sent, and later beats keep their true times.
+
+---
+
+### Task 1: The card's two new channels, and the sensor's file
+
+**Files:** Modify `include/xspectator/daq.hpp`, `src/daq_file.cpp`, `src/daq_sim.cpp`, `src/sound.cpp`, `wl_xspectator/simsound.py`, `wl_xspectator/signalsref.py`, `daq/example.toml`, `docs/contracts/signals.md`. Create
+`sensors/example-pulse.toml`, `sensors/example-breath.toml`, `include/xspectator/sensor.hpp`, `src/sensor_file.cpp`, `docs/contracts/beats-and-breaths.md`. Test `tests/cpp/daq_test.cpp`, `tests/cpp/sensor_test.cpp`, `tests/test_sound.py`.
+
+**Interfaces, produced:**
+- `daq::Channel` gains `pulse = 4, breath = 5`; `kChannels = 6`, names `"PULSE"`, `"BREATH"`. `DaqFacts::column` becomes `std::array<std::optional<std::uint8_t>, kChannels>`: a card's `channels` lists the four of today, and
+  either, both or neither of the new two. `DaqFacts::width()` is the number listed. The data file's version becomes 2 with `width` floats a frame; version 1 is refused by name.
+- `struct SensorFacts { std::string name; double gain; std::vector<double> zeros_hz, poles_hz; double delay_ms; double band_low_hz, band_high_hz; double volts_low, volts_high; }`: the sensor's circuit as real zeros and poles
+  in Hz, its pure delay, the band in which it is to be undone, and the voltages at which it stops. `SensorFacts load_sensor(const std::string& path)`, throwing `SensorError` with `key()`.
+- `bool barcode_alive(...)` in `sensor.hpp`: a class `BarcodeAlive(double rate_hz, double quiet_ms)` with `void block(std::span<const float> volts) noexcept` and `bool alive() const noexcept`. Alive while the line has crossed the middle
+  of its range in the last `quiet_ms`. It reads no code; it only tells whether one is running.
+
+- [ ] Write the failing tests: a card's file with 4, 5 and 6 channels loads, and with PULSE twice is refused naming `channels`; a data file of 6 channels plays back the same volts; the existing sound goldens are unchanged on a 4-channel and a 6-channel card;
+  a sensor's file with a missing, unknown or negative key is refused by that key; `barcode_alive_after_a_pulse_and_not_after_quiet`.
+- [ ] Run them, see them fail. Implement. Run `ctest` and `pytest tests/test_sound.py`: all pass.
+- [ ] Write the contract's first part: the channels, the sensor's file, "not measured" at or below -4.90 V, and the barcode rule. Commit.
+
+### Task 2: Simulated pulse and breath, and the Python judge
+
+**Files:** Create `wl_xspectator/simbody.py`, `wl_xspectator/bodyref.py`, `tests/test_body.py`. Modify `docs/contracts/beats-and-breaths.md`.
+
+**Interfaces, produced:**
+- `simbody.draw(script, pulse: SensorFacts, breath: SensorFacts, daq, seconds, seed) -> Body` with `Body.volts: dict[str, ndarray]`, `Body.beats_s`, `Body.breaths_s` (the true times: the foot of each pulse wave; the start of each breath in).
+  The script holds rate over time, rate jumps, clip off, juice drops, movement bursts, lost blocks, box off, and lamp light leaking in. The sensor's circuit is applied to the clean wave by its zeros and poles.
+- `bodyref.find(volts, rate_hz, facts, settings, barcode, gaps) -> list[Event]`, `Event(time_s, error_ms, found_s, next_s, next_error_ms)`, and `bodyref.spans(...)`, the stretches that are not measured with their `Why`.
+
+**The method, which the contract states in full:**
+1. Average the card's samples down to 1000 a second (mean of whole groups).
+2. Undo the sensor: one linear-phase target (low-pass at `band_high_hz`, high-pass at `band_low_hz`) divided by the circuit's response, made into a FIR of odd length L at load, by least squares on a fixed frequency grid. Its delay is the target's, (L - 1) / 2 samples, and
+  is taken off with `delay_ms`. A sensor that cannot be undone within 5 % over its band is refused at load.
+3. **Beat:** its time is the foot, where the tangent at the steepest rise meets the lowest value before it. A rise counts when it is over half the median of the last eight rises, and later than the shortest beat allowed after the last.
+4. **Breath:** the temperature falls when air goes in. Its time is where the fall starts, by the same rule on the turned signal, with the breath's own limits.
+5. **Error stated:** from the noise of the signal in the last quiet stretch, divided by the slope, together with the sensor's delay's own error from its file (`delay_error_ms`, a required key added in this task).
+6. **Next one:** the last time plus the median of the last five intervals; its error is the root mean square of the last ten predictions' misses. Before ten, no prediction is sent.
+7. **Not measured, with its reason:** card lost; sentinel; no barcode; `flat` (no rise in the longest beat allowed); `clipped` (at `volts_low` or `volts_high`); `unsteady` (three of the last eight intervals outside the allowed rates); `starting` (fewer than eight events since the last gap).
+
+- [ ] Write the failing tests, one for each line of Review Focus, one for each reason in 7, `test_the_standard_session_keeps_its_limits` (10 min, 20 seeds, the Global Constraints' limits), and
+  `test_the_circuit_is_undone`: at 90, 120, 180, 240 and 300 beats a minute the mean foot moves by less than 5 ms, and by more than 20 ms between 120 and 180 with the undoing turned off.
+- [ ] See them fail. Implement `simbody`, then `bodyref`. Never change a limit to pass: if one is missed, stop and report it.
+- [ ] Commit.
+
+### Task 3: The same in C++
+
+**Files:** Create `include/xspectator/body.hpp`, `src/body.cpp`, `tests/cpp/body_test.cpp`. Modify `tests/cpp/replay.cpp`, `tests/test_body.py`, `CMakeLists.txt`.
+
+**Interfaces, produced:**
+```cpp
+enum class BodyKind : std::uint8_t { beat = 1, breath = 2 };
+enum class BodyWhy : std::uint8_t { none, card, sentinel, no_barcode, flat, clipped, unsteady, starting };
+struct BodyEvent { BodyKind kind; std::uint64_t number; std::int64_t time_ns, found_ns; float error_ms;
+                   std::optional<std::int64_t> next_ns; float next_error_ms; bool by_arrival; };
+class Body {  // one for the pulse, one for the breath
+ public:
+  Body(BodyKind kind, const daq::DaqFacts&, const SensorFacts&, const BodySettings&);
+  std::span<const BodyEvent> block(const daq::Block&, bool barcode_alive) noexcept;  // the events this block completed
+  BodyWhy why() const noexcept;   // none while measured
+  void lost() noexcept;           // the card is gone
+};
+```
+- [ ] Failing tests: C++ and Python give the same events and spans on every scripted session, times within 0.05 ms; blocks of 1, 7, 500 and 5000 frames give the same events; no allocation after the constructor (`allocations.hpp`); a `Body` for a card without that channel is refused.
+- [ ] Implement, run `ctest` and `pytest tests/test_body.py`, commit.
+
+### Task 4: The message, the saved file and the console's line
+
+**Files:** Create `include/xspectator/body_message.hpp`, `src/body_message.cpp`, `wl_xspectator/bodymsg.py`, `docs/contracts/body-message.md`, `tests/test_body_message.py`, golden files. Modify `tests/cpp/replay.cpp`.
+
+**Interfaces, produced:** one fixed 64-byte message per event or change of `why` (kind, number, time on the lab clock, when found, error, next, its error, why, flags), with version and checksum by the rules of `signals-message.md`; `encode` and `decode` in both languages. The
+session's file `body.bin` is the same messages in order, after a header naming the sensors' files with their SHA-256. A second finding made later goes into a folder of its own, never over this one (wl-xsavefile's rule). The channel's name and number are in the header.
+
+- [ ] Failing tests: golden bytes in both languages; every field out of range refused; `body.bin` cut short is read up to its last whole message and says so. Implement, commit.
+
+### Task 5: The record and the documents
+
+**Files:** Create `tools/measure_body.py`, `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`. Modify `docs/backlog.md`, `docs/CHECKPOINT.md`, `docs/asks/` (what wl-xcon must take: the message, and a line "heart" and "breath" for the behavior page, its sketch to the PI first).
+
+- [ ] The record states, for steady, rising and restless simulated animals: found, false, time error, the prediction's error, how long after its foot a beat is known, the share not measured. It names the machine and says that no real sensor was involved.
+- [ ] Full checks: Mac, Linux, sanitizers. Commit. Then the whole-build review.
+
+## What this does not do
+No sensor's true delay (bench test A), no heart rate from radar or cameras (XA-020, XA-021), no stimulus timed to a beat, no page line before the PI has seen a sketch.

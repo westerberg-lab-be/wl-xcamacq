@@ -486,6 +486,18 @@ def test_the_page_has_the_side_and_no_line(tmp_path):
     assert _python_steps(table, path, s) == got[1:]
 
 
+def test_with_both_sides_on_the_page_has_no_side(tmp_path):
+    """The holds of two signals can overlap: turned to its right while the left one is still held on."""
+    heads = [head(turn=80.0)] * 10 + [head(turn=-80.0)] * 20
+    path = changed(tmp_path, ("turned_left", "off_after_ms", "100.0"))
+    s = script(heads)
+    said = judge(tmp_path, s, path, steps_file=tmp_path / "steps.jsonl")
+    assert set(said["turned_left"][10:20]) == {(ON, 0)} == set(said["turned_right"][10:]), "both, for ten sets"
+    got = [pagemsg.unpack(m) for m in (tmp_path / "steps.jsonl").read_bytes().splitlines()][1:]
+    assert [step.head.side for step in got] == ["left", "left", None, None, "right"]
+    assert _python_steps(the_table(), path, s) == got
+
+
 def _python_steps(table, path, s) -> list:
     signal_set = signalsref.load(path, table)
     signals, lines = signalsref.Signals(signal_set, RATE, RIG), linesref.Lines(signal_set)

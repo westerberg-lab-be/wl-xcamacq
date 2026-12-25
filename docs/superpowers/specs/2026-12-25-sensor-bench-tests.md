@@ -35,7 +35,8 @@ before any result is seen; those marked **[call]** are this document's. Each tes
 | **E** | **Breath on a person.** Probe above a juice tube at 0, 5 and 10 mm in front of the nostril; the air tube; the heat camera. A chest band is the reference. With and without drinking | 95 % of breaths found, 2 % false at most **[call]**; the delay and its spread are written down |
 | **F** | **Force.** Known weights on the lever cell and on the four chair cells, up and down, then an hour of rest | lever within 3 % of full range; chair within 0.1 kg after an hour **[call]** |
 | **G** | **Motion of the empty chair**, below | see below |
-| **H** | **Radar in the empty booth.** As B, with the radar off, on but silent, sending into an absorber, and sending at the chest's place, at 0.3, 0.6 and 1 m. Its tuning pin holds it above 24.15 GHz, as the EU rules need | as B |
+| **H** | **Radar in the empty booth.** As B, with the radar off, on but silent, sending into an absorber, and sending at the chest's place, at 0.3, 0.6 and 1 m, on a battery of its own. Its tuning pin holds it above 24.15 GHz, as the EU rules need | as B |
+| **I** | **Broken wires**, asked for by wl-xmultitap's add-on board design (its §10). Clip and accelerometer: supply current and outputs with each wire cut, each pair shorted, ground cut and unplugged; the clip also worn, idle, dark, knocked, and after power goes. Load cells: zero and full scale of each, the chair's four at 2.5 V too, and what the empty chair puts on each. Probe: its plug, resistance, slowest drift. Air tube: blocked and wet. Radar: output range and tuning voltage | no limit: the numbers decide which faults the board can recognize |
 
 **G, by wl-xtilt's advice.** The evaluation board is mounted where the chair sensor will sit, at the same bolt: metal to metal on a small thick plate with short metal standoffs, one of them close to the sensor, insulated
 from the plate, the cable fixed close by. The upward axis reads 1 g at rest. Then:
@@ -47,4 +48,4 @@ from the plate, the cable fixed close by. The upward axis reads 1 g at rest. The
 An animal in its normal session comes after that, and only with the PI's yes to how the board is fixed out of its reach.
 
 ## 3. Order
-A, F and G need no person or recording system and come first. Then B and H together, since both need the headstage. Then C, D and E. The heat camera is needed for its part of B and E only.
+A, F, G and I need no recording system and come first (the parts of I that need the clip worn wait for D's electrical check). Then B and H together, since both need the headstage. Then C, D and E. The heat camera is needed for its part of B and E only.

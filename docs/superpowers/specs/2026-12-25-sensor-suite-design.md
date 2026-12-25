@@ -56,7 +56,7 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
   signals. The recording card stays the PXIe-6353 with room for a second.
   From the add-on board's input the delay is constant (calculated by wl-xmultitap and wl-sync, both designs still open): pulse about 1.23 ms to the recording card and 1.26 ms to the camera computer, breath probe
-  1.43 and 1.46 ms. The sensors' own delays come on top.
+  1.54 and 1.57 ms. The sensors' own delays come on top.
 - **Which seven are sent** is chosen when a session opens, saved with it, and fixed until it ends. If the hub's link falls back to half speed, all seven are "not measured".
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).

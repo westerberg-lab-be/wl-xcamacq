@@ -561,6 +561,44 @@ def test_the_tool_says_when_a_camera_fits_nowhere(monkeypatch, capsys):
         assert words in said and "face_front: NOT CHECKED" in said
 
 
+def swung(calibration, slot, degrees, axis):
+    """The calibration with one camera swung on its arm about the usual place between the eyes, still aimed at it."""
+    turn, camera = c._turn(np.radians(degrees) * np.array(axis, float)), calibration.cameras[slot]
+    away = turn @ camera.center()
+    R = camera.matrix() @ turn.T
+    moved = replace(camera, R=tuple(map(tuple, R.tolist())), t=tuple((-R @ away).tolist()))
+    return (replace(calibration, cameras=tuple(moved if k == slot else k_ for k, k_ in enumerate(calibration.cameras))),
+            float(np.linalg.norm(away - camera.center())))
+
+
+@pytest.mark.parametrize("slot, axis", [(LEFT, (0, 1, 0)), (RIGHT, (1, 0, 0)), (FRONT, (0, 1, 0)), (FRONT, (1, 0, 0))])
+def test_a_camera_swung_about_the_head_is_found_from_one_degree_on(board, slot, axis):
+    """The move that shows least: it still points at the head. docs/calibrating.md says how small a one is not seen."""
+    moved, _ = swung(example(), slot, 1.0, axis)
+    now = c.compare(later(board, moved), board, example())
+    assert list(now.moved) == [slot] and not now.fits
+    moved, mm = swung(example(), slot, 0.5, axis)
+    now = c.compare(later(board, moved), board, example())
+    assert now.fits and 1.5 < mm < 5.5, "WHAT IS TRUE, NOT WHAT IS WANTED: when this is seen, say so in the docs"
+
+
+def test_a_check_with_too_few_pictures_is_refused(session, cv2, board, tmp_path):
+    """Two boards or five can agree with a camera that moved. A picture without a board seen by two cameras does not count."""
+    folder, _, _ = session
+    names = ["mark_middle", "face_0", "face_2", "chest_1", "chest_4", "chest_6"]
+    for slot in range(SLOTS):
+        (tmp_path / str(slot)).mkdir()
+        for name in names[:5]:
+            (tmp_path / str(slot) / f"{name}.pgm").write_bytes((folder / "pictures" / str(slot) / f"{name}.pgm").read_bytes())
+        camera = example().cameras[slot]
+        cv2.imwrite(str(tmp_path / str(slot) / "empty.pgm"), np.zeros((camera.height_px, camera.width_px), np.uint8))
+    with pytest.raises(c.CalibrateError, match="two cameras see the board in 5 of the pictures, and at least 6 are needed"):
+        c.check(tmp_path, folder / "rig.json")
+    for slot in range(SLOTS):
+        (tmp_path / str(slot) / "chest_6.pgm").write_bytes((folder / "pictures" / str(slot) / "chest_6.pgm").read_bytes())
+    assert c.check(tmp_path, folder / "rig.json")[1].fits
+
+
 def test_a_check_without_its_record_is_refused(session, tmp_path):
     folder, _, _ = session
     alone = tmp_path / "rig.json"

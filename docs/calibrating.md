@@ -79,11 +79,17 @@ together; the check needs it. Neither is ever written over.
 
     python tools/calibrate.py --check <pictures> <file>.json
 
-Six or more new pictures, of boards held anywhere two or more cameras see them, in the same five folders. For each camera it says how
+Six or more new pictures, of boards held anywhere two or more cameras see them, in the same five folders; fewer are refused. For each camera it says how
 far off it is in pixels and, when it no longer fits (`[check] most_off_px`), which camera moved and by about how much. It changes nothing.
 Exit 0: it fits. 1: it does not, or a camera shared no board and was not checked. 2: refused.
 
 - It names a camera only when at least three others still fit each other. Else it says that it cannot tell.
+- **How small a move it sees** (drawn corners, the fixture's cameras, `most_off_px` = 1.5): a face camera turned in place by 0.2 degrees
+  or shifted across its view by 1 mm, a body camera turned by 0.1 or shifted by 1 mm. **It sees least when a camera swung on its arm about
+  the head and still points at it:** 0.5 degrees of that, 2 to 5 mm of the camera's place, is said to fit; 1 degree, 3.5 to 10.5 mm, is
+  found. Look at the arms and their locks, too.
+- **A picture does not say which camera took it.** The check goes by the folders and the pictures' sizes, not by serial numbers: after a
+  camera was exchanged for another of its kind, calibrate again.
 - **It does not show cameras that all moved together, or a moved screen.** When the frame the cameras stand on, the chair or the screen was
   moved, calibrate again.
 

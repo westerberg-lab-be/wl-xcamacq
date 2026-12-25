@@ -36,6 +36,7 @@ RECORD_VERSION = 1
 ROUNDS = 60  # of the solve, at most, for one set of weights
 SETTLED = 1e-4  # of the solve: what is still to be gained, in squared errors: a hundredth of an error
 FLOOR_PX = 0.01  # no corner is believed better than this
+LEAST_CHECKED = 6  # pictures with a board that two cameras see, for a check to say anything
 DRAWN_PX = 160  # a square of the board drawn for printing
 SCALE_ERRORS = 3  # the print is refused when the marks say its size is off by more than this many of their own errors
 
@@ -873,6 +874,10 @@ def check(folder, file, board_file=None) -> tuple[cal.Calibration, Checked]:
     else:
         board = load_board(board_file)
     views = find(folder, board, [(c.role, c.width_px, c.height_px) for c in found.cameras])
+    shared = sum(n >= 2 for n in Counter(v.picture for v in views).values())
+    if shared and shared < LEAST_CHECKED:  # with none, `compare` says what to do
+        raise CalibrateError(f"{folder}: two cameras see the board in {shared} of the pictures, and at least {LEAST_CHECKED} are "
+                             "needed to say whether the calibration still fits")
     return found, compare(views, board, found)
 
 

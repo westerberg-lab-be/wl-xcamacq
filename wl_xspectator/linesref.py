@@ -3,7 +3,7 @@ judge that `include/xspectator/lines.hpp` is held to.
 
 - `page_table(signal_set, table, run)` gives the page's table: each signal's kind of line, each keypoint's floor.
 - `Lines(signal_set).step(keypoints, status, features)` gives each signal's confidence or level and its threshold.
-- `Steps(signals, step_ns).add(record, lines)` gathers the sets of a step into one `PageStep`.
+- `Steps(signals, step_ns, head).add(record, lines)` gathers the sets of a step into one `PageStep`.
 
 Plain and slow on purpose: a judge, never in a session.
 """
@@ -125,11 +125,14 @@ def _or_none(value: float) -> float | None:
 class Steps:
     """The reference of C++ `Steps`. `add` gives the step before this set's, once a set of a later one arrives."""
 
-    def __init__(self, signals: int, step_ns: int):
+    def __init__(self, signals: int, step_ns: int, head: message.HeadEntry):
+        """`head` is the signals message's table's: with neither a shape nor a calibration, no step says anything of a
+        head."""
         if step_ns <= 0:
             raise ValueError("step_ns is not above 0")
         self.signals = signals
         self.step_ns = step_ns
+        self.heads = bool(head.shape or head.calibration)
         self.number: int | None = None
 
     def add(self, record: message.Record, lines) -> pagemsg.PageStep | None:
@@ -143,11 +146,20 @@ class Steps:
             self.number, self.lab_us = number, 0
             # Per signal: was it on, its lowest why, and the line kept.
             self.rows = [[False, 0, Line(math.nan, math.nan, False)] for _ in range(self.signals)]
+            self.head: message.Head | None = None  # of the last set measured, else of the last set
+            self.head_set, self.head_why = -1, 0  # its set; the lowest why so far
         elif number < self.number:
             return None  # a set of an earlier step: that number is not sent twice
         if self.lab_us == 0 and record.mid_lab_ns != 0:
             start = record.mid_lab_ns - (record.mid_rig_ns - number * self.step_ns)
             self.lab_us = max(start // 1000, 0)
+        head = record.head
+        measured = head.state != message.State.NOT_MEASURED
+        if not measured:
+            self.head_why = min(self.head_why or head.why, head.why)
+        # A head that was measured beats one that was not; of two alike, the later set's.
+        if self.head is None or (measured, record.set) > (self.head.state != message.State.NOT_MEASURED, self.head_set):
+            self.head, self.head_set = head, record.set
         for row, state, line in zip(self.rows, record.signals, lines):
             if state.state == message.State.ON:
                 row[0] = True
@@ -167,4 +179,12 @@ class Steps:
             state = message.State.ON if on else message.State.NOT_MEASURED if why else message.State.OFF
             signals.append(pagemsg.PageSignal(int(state), 0 if on else why, _or_none(line.value),
                                               _or_none(line.threshold)))
-        return pagemsg.PageStep(0, 0, self.number, self.lab_us, tuple(signals), ())
+        return pagemsg.PageStep(0, 0, self.number, self.lab_us, tuple(signals), (), self._head())
+
+    def _head(self) -> pagemsg.PageHead | None:
+        if not self.heads:
+            return None
+        provisional = bool(self.head.flags & message.HEAD_PROVISIONAL)
+        if self.head.state == message.State.NOT_MEASURED:
+            return pagemsg.PageHead(int(message.State.NOT_MEASURED), self.head_why, None, None, provisional, None)
+        return pagemsg.PageHead(0, 0, self.head.deg, self.head.deg_error, provisional, None)

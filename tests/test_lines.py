@@ -5,6 +5,7 @@ reference (`wl_xspectator.linesref`), which must write the same bytes."""
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -40,31 +41,43 @@ def _offset(run, role: str, name: str) -> int:
     return sum(len(n) for n in run.names[:k]) + run.names[k].index(name)
 
 
-def _record(inputs, said, i: int, lab_ns: int) -> message.Record:
+HEAD = message.HeadEntry("scan-a@3", "9f3c0a11d2e47b58")
+
+
+def _head(turn: float, flags: int = 0) -> message.Head:
+    return message.Head(0, 0, flags, 1, 6, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), (turn, -4.0, 0.25), (0.75, 1.5, 2.0))
+
+
+def _lost(why: int, flags: int = 0) -> message.Head:
+    return message.Head(why=why, flags=flags)
+
+
+def _record(inputs, said, i: int, lab_ns: int, head: message.Head = message.Head()) -> message.Record:
     signals = tuple(message.SignalState(int(s), int(w), int(c))
                     for s, w, c in zip(said.state[i], said.why[i], said.changes[i]))
     mid = int(inputs.start_ns[i]) + (int(inputs.end_ns[i]) - int(inputs.start_ns[i])) // 2
-    return message.Record(int(inputs.sets[i]), mid, 0, lab_ns, 0, 0, 0, 15, (0, 0, 0, 0), (), (), signals, ())
+    return message.Record(int(inputs.sets[i]), mid, 0, lab_ns, 0, 0, 0, 15, (0, 0, 0, 0), (), (), signals, (), head)
 
 
-def _both(tmp_path: Path, path: Path, run, inputs, data=None, lab_ns=None):
+def _both(tmp_path: Path, path: Path, run, inputs, data=None, lab_ns=None, heads=None, named=message.HeadEntry()):
     """C++'s page messages and the Python reference's, which must be the same bytes: returns the table, the steps, and
-    what the judge said of each set."""
-    table = signalsref.table_of(run, signalsref.signal_names(path))
+    what the judge said of each set. `heads` has each set's head, and `named` is what the table says of the head."""
+    table = replace(signalsref.table_of(run, signalsref.signal_names(path)), head=named)
     signal_set = signalsref.load(path, table)
     steps_file = tmp_path / "steps.jsonl"
     said = rp.cpp(tmp_path, path, table, run.rate_hz, inputs, tmp_path / "card.xsdq" if data is not None else None,
-                  40.0, steps_file=steps_file, lab_ns=lab_ns)
+                  40.0, steps_file=steps_file, lab_ns=lab_ns, heads=heads)
     judged = rp.python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival)
     rp.assert_same(said, judged)
 
     page_table = linesref.page_table(signal_set, table, RUN)
     lines = linesref.Lines(signal_set)
-    steps = linesref.Steps(len(signal_set.rules), STEP_NS)
+    steps = linesref.Steps(len(signal_set.rules), STEP_NS, table.head)
     expected = [pagemsg.pack_table(page_table)]
     for i in range(len(inputs.sets)):
         row = lines.step(inputs.keypoints[i], inputs.status[i], judged.features[i])
-        step = steps.add(_record(inputs, judged, i, 0 if lab_ns is None else int(lab_ns[i])), row)
+        step = steps.add(_record(inputs, judged, i, 0 if lab_ns is None else int(lab_ns[i]),
+                                 *(heads[i:i + 1] if heads else [])), row)
         if step is not None:
             expected.append(pagemsg.pack_step(rp.filled(step, page_table)))
     got = steps_file.read_bytes().splitlines()
@@ -290,8 +303,82 @@ def test_lab_time_is_the_first_set_that_knows_it(tmp_path):
     assert [s.lab_us for s in steps[:3]] == [0, (base + 50_000_000) // 1000, 0]
 
 
+def _five_a_step(run) -> rp.Inputs:
+    """Set i in step i // 5, however the sets are then put in order."""
+    inputs = rp.inputs_of(run)
+    inputs.start_ns[:] = inputs.sets.astype(np.int64) * 10_000_000 + 2_000_000
+    inputs.end_ns[:] = inputs.start_ns + 2_000_000
+    return inputs
+
+
+def _ordered(inputs, order) -> None:
+    for name in ("sets", "start_ns", "end_ns", "status", "keypoints", "features"):
+        setattr(inputs, name, getattr(inputs, name)[order])
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+@pytest.mark.parametrize("named", [HEAD, message.HeadEntry(), message.HeadEntry("scan-a@3", ""),
+                                   message.HeadEntry("", HEAD.calibration)])
+def test_cpp_and_python_agree_on_heads_that_come_and_go(tmp_path, named, seed):
+    """Random heads, in sets that come out of their order within a step: the same bytes from both."""
+    rng = np.random.default_rng(seed)
+    run = _run(seconds=10.0)
+    inputs = _five_a_step(run)
+    _ordered(inputs, np.concatenate([rng.permutation(5) + k for k in range(0, run.sets, 5)]))
+    whys = [int(w) for w in message.Why if w]
+    heads = []
+    for i in range(run.sets):
+        often = (0.0, 0.3, 1.0)[int(inputs.sets[i]) // 5 % 3]  # steps with none, with some and with all measured
+        flags = int(rng.integers(2))
+        if named == HEAD and rng.random() < often:
+            deg, error = rng.normal(0, 40, 3), rng.exponential(1.0, 3) * rng.choice([1e-5, 1.0], 3) + 1e-9
+            heads.append(message.Head(0, 0, flags, 3, 7, 1, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5),
+                                      tuple(map(float, np.float32(deg))), tuple(map(float, np.float32(error)))))
+        else:
+            some = whys if inputs.sets[i] // 5 % 2 else [10, 11]
+            heads.append(_lost(int(rng.choice(some)) if named == HEAD else int(rng.choice([5, 6])), flags))
+    _, steps, _ = _both(tmp_path, _file(tmp_path, {"tongue": TONGUE}), run, inputs, heads=heads, named=named)
+    said = [step.head for step in steps]
+    if named == message.HeadEntry():
+        assert said == [None] * len(steps), "nothing to say of a head that no table names"
+    elif named != HEAD:
+        assert {h.state for h in said} == {2} and {h.why for h in said} == {5, 6}
+    else:
+        assert {h.state for h in said} == {0, 2} and {h.provisional for h in said} == {True, False}
+        assert {0, 1, 10} <= {h.why for h in said} and all(h.side is None for h in said)
+
+
+def test_a_step_keeps_the_last_measured_head_of_its_sets(tmp_path):
+    """The last by the sets' own numbers, not by when they came; and none is made up where none was measured."""
+    run = _run(seconds=1.0)
+    inputs = _five_a_step(run)
+    heads = [_lost(5)] * run.sets
+    heads[0], heads[2], heads[3], heads[4] = _head(10.0), _head(30.0, message.HEAD_PROVISIONAL), _head(20.0), _lost(1)
+    heads[5:10] = [_lost(11, 1), _lost(10, 1), _lost(7, 1), _lost(11, 1), _lost(11)]  # the reason of the lowest number
+    heads[10:15] = [_lost(11), _lost(11), _lost(11), _lost(10), _lost(11, 1)]
+    order = np.arange(run.sets)
+    order[[2, 3]] = [3, 2]  # set 3 before set 2
+    order[[13, 14]] = [14, 13]
+    _ordered(inputs, order)
+    _, steps, _ = _both(tmp_path, _file(tmp_path, {"tongue": TONGUE}), run, inputs, heads=[heads[i] for i in order],
+                        named=HEAD)
+    assert steps[0].head == pagemsg.PageHead(0, 0, (20.0, -4.0, 0.25), (0.75, 1.5, 2.0), False, None)
+    assert steps[1].head == pagemsg.PageHead(2, 7, None, None, False, None)
+    assert steps[2].head == pagemsg.PageHead(2, 10, None, None, True, None)
+    assert steps[3].head == pagemsg.PageHead(2, 5, None, None, False, None), "nothing of the step before"
+
+
+def test_a_blocked_camera_says_so_in_its_step(tmp_path):
+    run = _run(seconds=1.0)
+    path = _file(tmp_path, {"hand": {"kind": "seen", "keypoint": "hand_l", **BODY}, "tongue": TONGUE})
+    status = np.zeros((run.sets, message.SLOTS), np.uint8)
+    status[:, 2] = message.Status.BLOCKED
+    _, steps, _ = _both(tmp_path, path, run, rp.inputs_of(run, status=status))
+    assert {(s.signals[0].state, s.signals[0].why) for s in steps} == {(NM, pagemsg.Why.BLOCKED)}
+
+
 def test_a_step_refuses_rows_of_another_length():
-    steps = linesref.Steps(2, STEP_NS)
+    steps = linesref.Steps(2, STEP_NS, message.HeadEntry())
     record = message.Record(0, 0, 0, 0, 0, 0, 0, 15, (0, 0, 0, 0), (), (), (message.SignalState(0, 0, 0),), ())
     with pytest.raises(ValueError):
         steps.add(record, [linesref.Line(math.nan, 0.5, False)] * 2)

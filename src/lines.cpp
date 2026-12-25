@@ -52,6 +52,10 @@ std::optional<double> or_none(float v) {
   return std::isnan(v) ? std::nullopt : std::optional<double>(static_cast<double>(v));
 }
 
+bool measured(const message::Head& head) noexcept {
+  return head.state != static_cast<std::uint8_t>(message::State::not_measured);
+}
+
 std::int64_t floor_div(std::int64_t a, std::int64_t b) noexcept { return a / b - (a % b < 0 ? 1 : 0); }  // b > 0
 
 }  // namespace
@@ -121,7 +125,8 @@ Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
   return {all_finite ? least : kNaN, threshold, false};
 }
 
-Steps::Steps(std::size_t signals, std::int64_t step_ns) : rows_(signals), step_ns_(step_ns) {
+Steps::Steps(std::size_t signals, std::int64_t step_ns, const message::HeadEntry& head)
+    : rows_(signals), step_ns_(step_ns), heads_(!head.shape.empty() || !head.calibration.empty()) {
   if (step_ns <= 0) throw std::invalid_argument("Steps: step_ns is not above 0");
 }
 
@@ -135,6 +140,8 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
     number_ = number;
     lab_us_ = 0;
     std::fill(rows_.begin(), rows_.end(), Row{false, 0, {kNaN, kNaN, false}});
+    head_.reset();
+    head_why_ = 0;
   } else if (number < *number_) {
     return std::nullopt;  // a set of an earlier step: that number is not sent twice
   }
@@ -142,6 +149,7 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
     const std::int64_t start = record.mid_lab_ns - (record.mid_rig_ns - number * step_ns_);
     lab_us_ = std::max<std::int64_t>(floor_div(start, 1000), 0);
   }
+  add_head(record);
   for (std::size_t r = 0; r < rows_.size(); ++r) {
     Row& row = rows_[r];
     const message::SignalState& now = record.signals[r];
@@ -159,6 +167,15 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
   return done;
 }
 
+void Steps::add_head(const message::RecordView& record) noexcept {
+  const message::Head& now = record.head;
+  if (!measured(now)) head_why_ = head_why_ == 0 ? now.why : std::min(head_why_, now.why);
+  // A head that was measured beats one that was not; of two alike, the later set's.
+  if (head_ && (measured(*head_) != measured(now) ? measured(*head_) : record.set <= head_set_)) return;
+  head_ = now;
+  head_set_ = record.set;
+}
+
 page::PageStep Steps::step() const {
   page::PageStep out;
   out.step = *number_;
@@ -168,6 +185,18 @@ page::PageStep Steps::step() const {
     const auto state = row.on ? message::State::on : row.why ? message::State::not_measured : message::State::off;
     out.signals.push_back({static_cast<std::uint8_t>(state), static_cast<std::uint8_t>(row.on ? 0 : row.why),
                            or_none(row.line.value), or_none(row.line.threshold)});
+  }
+  if (heads_ && head_) {
+    page::PageHead& head = out.head.emplace();
+    head.provisional = (head_->flags & message::kHeadProvisional) != 0;
+    head.state = head_->state;
+    head.why = measured(*head_) ? std::uint8_t{0} : head_why_;
+    if (measured(*head_)) {
+      head.deg.emplace();
+      head.deg_error.emplace();
+      std::copy(head_->deg.begin(), head_->deg.end(), head.deg->begin());
+      std::copy(head_->deg_error.begin(), head_->deg_error.end(), head.deg_error->begin());
+    }
   }
   return out;
 }

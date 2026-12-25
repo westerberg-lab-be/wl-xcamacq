@@ -2,13 +2,15 @@
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
 //   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
-//                     [--steps FILE [--lab FILE]] [--states FILE [--usual FILE --animal ID [--day YYYY-MM-DD]]]
+//                     [--steps FILE [--lab FILE] [--heads FILE]]
+//                     [--states FILE [--usual FILE --animal ID [--day YYYY-MM-DD]]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
-// its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown). With --states
+// its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown), and
+// --heads its head, the 56 bytes of a pulse record (not measured without it). With --states
 // (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
 // is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
 // saved at the end with this session added, unless its file could not be used. A test tool, never in a session.
@@ -115,12 +117,12 @@ int run(std::map<std::string, std::string>& args) {
   std::vector<float> f(features);
   std::vector<message::SignalState> states(count);
   Lines lines(set);
-  Steps steps(count, std::int64_t{page::kStepMs} * 1'000'000);
+  Steps steps(count, std::int64_t{page::kStepMs} * 1'000'000, table->head);
   std::vector<Line> drawn(count);
   const auto page_table = page::page_table(set, *table, 1);
   const std::uint32_t page_id = page::table_id(page_table);
   std::ofstream messages;
-  std::vector<std::byte> lab;
+  std::vector<std::byte> lab, heads;
   if (args.count("--steps")) {
     messages.open(args["--steps"], std::ios::binary);
     const std::string packed = page::pack(page_table);
@@ -130,6 +132,12 @@ int run(std::map<std::string, std::string>& args) {
   if (args.count("--lab")) {
     lab = bytes_of(args["--lab"]);
     if (lab.size() != sets.size() / record * 8) throw std::runtime_error("the lab file is not one time a set");
+  }
+  static_assert(sizeof(message::Head) == 56);
+  if (args.count("--heads")) {
+    heads = bytes_of(args["--heads"]);
+    if (heads.size() != sets.size() / record * sizeof(message::Head))
+      throw std::runtime_error("the heads file is not one head a set");
   }
   std::optional<daq::Block> pending;
   bool card_over = false;
@@ -168,6 +176,7 @@ int run(std::map<std::string, std::string>& args) {
     view.set = number;
     view.mid_rig_ns = start + (end - start) / 2;
     if (!lab.empty()) std::memcpy(&view.mid_lab_ns, lab.data() + at / record * 8, 8);
+    if (!heads.empty()) std::memcpy(&view.head, heads.data() + at / record * sizeof view.head, sizeof view.head);
     view.status = status;
     for (std::size_t slot = 0, from = 0; slot < message::kSlots; ++slot) {
       const std::size_t n = table->cameras[slot].keypoints.size();

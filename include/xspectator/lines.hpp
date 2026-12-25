@@ -49,12 +49,13 @@ class Lines {
 
 class Steps {
  public:
+  /// `head` is the signals message's table's: with neither a shape nor a calibration, no step says anything of a head.
   /// Throws std::invalid_argument if `step_ns` is not above 0.
-  Steps(std::size_t signals, std::int64_t step_ns);
+  Steps(std::size_t signals, std::int64_t step_ns, const message::HeadEntry& head);
 
-  /// Takes a set's states (`record.signals`) and times, and its lines. Gives the step before it once a set of a later
-  /// step arrives; its `run`, `table_id` and `states` are left for the caller to fill. Throws std::invalid_argument if
-  /// the states or the lines are not one a signal.
+  /// Takes a set's states (`record.signals`), its head and times, and its lines. Gives the step before it once a set
+  /// of a later step arrives; its `run`, `table_id` and `states` are left for the caller to fill. Throws
+  /// std::invalid_argument if the states or the lines are not one a signal.
   std::optional<page::PageStep> add(const message::RecordView& record, std::span<const Line> lines);
 
  private:
@@ -64,11 +65,16 @@ class Steps {
     Line line{};
   };
   page::PageStep step() const;
+  void add_head(const message::RecordView& record) noexcept;
 
   std::vector<Row> rows_;
   std::int64_t step_ns_;
   std::optional<std::int64_t> number_;
   std::int64_t lab_us_ = 0;
+  bool heads_;                         // whether a step says anything of a head
+  std::optional<message::Head> head_;  // of the step's last set measured, else of its last set
+  std::uint64_t head_set_ = 0;         // that set
+  std::uint8_t head_why_ = 0;          // the lowest why so far
 };
 
 namespace page {

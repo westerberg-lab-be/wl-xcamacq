@@ -27,10 +27,10 @@ const JUDGED = ["drowsy", "restless", "looking_away"];  // a step's three states
 const PAPER = "#faf8f3", AMBER = "#e6a646", AMBER_SOFT = "#382a12", SLATE = "#6f809a", GROUND = "#0b111d", TEAL = "#12a5a1",
   SKY = "#67b2ea", QUIET = "#55606f";
 const OFF = 0, ON = 1, UNKNOWN = 2, NO_DATA = 8, LEARNING = 9;
-const NO_ANSWER = 10, NO_LAB_TIME = 11;  // the page's own whys, of what wl-xcon knows
+const NO_ANSWER = 90, NO_LAB_TIME = 91;  // the page's own whys, of what wl-xcon knows: numbers no message will use
 const WHY = {1: "no picture from the camera", 2: "the lamp is not right", 3: "the model is missing", 4: "no sound input",
   5: "not calibrated", 6: "not set up", 7: "points unsure", 8: "no data", 9: "learning its usual",
-  10: "no answer from wl-xcon", 11: "lab time unknown"};
+  10: "hidden by the stereoscope", 11: "too rough", [NO_ANSWER]: "no answer from wl-xcon", [NO_LAB_TIME]: "lab time unknown"};
 const LINKS = [["hand", "wrist"], ["wrist", "elbow"], ["elbow", "shoulder"], ["shoulder", "hip"], ["hip", "foot"]]
   .flatMap(([a, b]) => ["_l", "_r"].map((s) => [a + s, b + s])).concat([["shoulder_l", "shoulder_r"], ["hip_l", "hip_r"]]);
 
@@ -600,7 +600,7 @@ function sayStates(piece, pieces, now) {
   warn($("lost"), known ? `${known.pictures_lost_percent.toFixed(1)} %` : "not known", !known || known.pictures_lost_percent > 0);
   warn($("age"), silent ? newest && present() !== null ? ago(now - (newest.step + 1) * STEP).replace(" ago", " old") : "none" : known ? `${known.points_age_ms} ms old` : "not known", silent || !known);
   const all = page.table.cameras.length;
-  warn($("recorded"), known ? known.cameras === all ? `all ${all}` : `${known.cameras} of ${all}` : "not known", !known || known.cameras !== all);
+  warn($("recorded"), known ? known.cameras === all ? `all ${all} cameras` : `${known.cameras} of ${all} cameras` : "not known", !known || known.cameras !== all);
   $("recorded").classList.toggle("fine", Boolean(known) && known.cameras === all);
   const usual = silent ? "not known" : usualWords();
   warn($("usual"), usual, !usual.startsWith("past days"));

@@ -210,5 +210,6 @@ Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0
-unknown). With `--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with
-`--day` as well, that file is saved with the session added. The records are the same bytes with and without them.
+unknown), `--heads` its head (the 56 bytes of a pulse record from `head_state` on). With
+`--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with `--day` as well,
+that file is saved with the session added. The records are the same bytes with and without them.

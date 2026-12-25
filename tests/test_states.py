@@ -100,7 +100,7 @@ def _usual_file(tmp_path: Path, state_set, sessions=5, shaking=(1.0,), movement=
 def _messages(run, inputs, signal_set, table, judge, lab, said=None) -> list[bytes]:
     """The table and each step's message but the last, all of it Python; its signals are those `said`, or off."""
     page_table = linesref.page_table(signal_set, table, rp.STEPS_RUN)
-    lines, steps = linesref.Lines(signal_set), linesref.Steps(len(signal_set.rules), STEP_NS)
+    lines, steps = linesref.Lines(signal_set), linesref.Steps(len(signal_set.rules), STEP_NS, table.head)
     cuts = np.cumsum([0] + [len(n) for n in run.names])
     out = [pagemsg.pack_table(page_table)]
     for i, number in enumerate(inputs.sets):

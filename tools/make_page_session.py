@@ -350,7 +350,8 @@ def make() -> Session:
     usual = statesref.Usual(quiet.close("2026-12-23").sessions * state_set.sessions)
 
     page_table = linesref.page_table(signal_set, table, 1)
-    states, steps, out = statesref.States(state_set, usual, rate), linesref.Steps(len(table.signals), STEP_US * 1000), []
+    states, out = statesref.States(state_set, usual, rate), []
+    steps = linesref.Steps(len(table.signals), STEP_US * 1000, table.head)
     for record, row in zip(records, drawn):
         at = record.set / rate
         if any(a <= at < b for a, b in STEPS_LOST):

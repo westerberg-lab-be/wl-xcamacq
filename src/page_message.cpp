@@ -72,7 +72,7 @@ struct Writer {
   }
 
   void state_and_why(std::uint8_t state, std::uint8_t why) {
-    require(state <= kNotMeasured && why <= kWhyLearning && (state == kNotMeasured) == (why != 0));
+    require(state <= kNotMeasured && why <= kWhyMost && (state == kNotMeasured) == (why != 0));
   }
 };
 
@@ -91,10 +91,35 @@ bool out_named_once(const PageState& state) {
 }
 
 void head(Writer& w, std::string_view kind, std::uint32_t run) {
-  w.raw("{\"v\":1,\"kind\":\"");
+  w.raw("{\"v\":2,\"kind\":\"");
   w.raw(kind);
   w.raw("\",\"run\":");
   w.integer(run);
+}
+
+void angles(Writer& w, const std::array<double, 3>& values, bool error) {
+  w.list(values, [&](double v) {
+    w.require(!error || v > 0);
+    w.number(error ? std::max(v, kLeastError) : v);  // rounding is monotonic: an error is written as this or more
+  });
+}
+
+void head_of(Writer& w, const PageHead& h) {
+  const bool measured = h.state == kOff;
+  w.state_and_why(h.state, h.why);
+  w.require(h.state != kOn && h.deg.has_value() == measured && h.deg_error.has_value() == measured);
+  w.require(!h.side || (measured && *h.side <= Side::right));
+  if (!w.ok) return;
+  w.raw("{\"state\":");
+  w.integer(h.state);
+  w.raw(",\"why\":");
+  w.integer(h.why);
+  w.raw(",\"deg\":");
+  if (h.deg) angles(w, *h.deg, false); else w.raw("null");
+  w.raw(",\"deg_error\":");
+  if (h.deg_error) angles(w, *h.deg_error, true); else w.raw("null");
+  w.raw(h.provisional ? ",\"provisional\":true" : ",\"provisional\":false");
+  w.raw(!h.side ? ",\"side\":null}" : *h.side == Side::left ? ",\"side\":\"left\"}" : ",\"side\":\"right\"}");
 }
 
 /// The table's JSON; with `id` 0, without the `table_id` key, as its CRC is taken.
@@ -209,7 +234,7 @@ std::string pack(const PageStep& s) {
       w.raw("{\"source\":");
       w.name(source.source);
       w.raw(",\"why\":");
-      w.integer(source.why, 1, kWhyLearning);
+      w.integer(source.why, 1, kWhyMost);
       w.raw("}");
     });
     w.require(state.state != kNotMeasured || !(state.usual_past || state.usual_today));
@@ -224,6 +249,11 @@ std::string pack(const PageStep& s) {
       w.raw("null");
     w.raw("}");
   });
+  w.raw(",\"head\":");
+  if (s.head)
+    head_of(w, *s.head);
+  else
+    w.raw("null");
   w.raw("}");
   return w.ok ? std::move(w.out) : std::string{};
 }

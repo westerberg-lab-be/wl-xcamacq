@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the page message's golden files, `tests/golden/page-v1/`, from `wl_xspectator.pagemsg`.
+"""Writes the page message's golden files, `tests/golden/page-v2/`, from `wl_xspectator.pagemsg`.
 
     python3 tools/make_golden_page.py            # write them
     python3 tools/make_golden_page.py --check    # say what differs from what the code makes now; exit 1 if anything
@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from wl_xspectator import pagemsg as p  # noqa: E402
 
-FOLDER = ROOT / "tests" / "golden" / "page-v1"
+FOLDER = ROOT / "tests" / "golden" / "page-v2"
 RUN = 0x5EED0001
 LAB_US = 1_766_102_400_000_000  # a lab-clock-like number; nothing is measured here
 STEP = LAB_US // (p.STEP_MS * 1000)
@@ -28,6 +28,7 @@ SIGNALS = (
     ("hand_up_l", "confidence"), ("hand_up_r", "confidence"), ("hand_at_lever", "confidence"),
     ("mouth_open", "confidence"), ("licking", "confidence"), ("face_to_screen", "confidence"),
     ("present", "confidence"), ("moving", "confidence"), ("voice", "level"), ("either", "none"),
+    ("facing", "confidence"), ("head_still", "confidence"),
 )
 
 
@@ -69,8 +70,8 @@ def _looking_away() -> p.PageState:
     return p.PageState(p.State.NOT_MEASURED, p.Why.NOT_CALIBRATED, 0, ())
 
 
-def _step(table: p.PageTable, signals, states, lab_us: int = LAB_US) -> p.PageStep:
-    return p.PageStep(table.run, p.table_id(table), STEP, lab_us, tuple(signals), tuple(states))
+def _step(table: p.PageTable, signals, states, lab_us: int = LAB_US, head: p.PageHead | None = None) -> p.PageStep:
+    return p.PageStep(table.run, p.table_id(table), STEP, lab_us, tuple(signals), tuple(states), head)
 
 
 def _rows() -> list[p.PageSignal]:
@@ -96,7 +97,8 @@ def _every_why() -> p.PageStep:
                     (p.PageOut("body_l", p.Why.LEARNING), p.PageOut("shaking", p.Why.SOUND_INPUT))),
         _looking_away(),
     )
-    return _step(example_table(), rows, states)
+    head = p.PageHead(p.State.NOT_MEASURED, p.Why.TOO_ROUGH, None, None, True, None)
+    return _step(example_table(), rows, states, head=head)
 
 
 def _two_states() -> p.PageStep:
@@ -120,6 +122,18 @@ def _out_and_usual() -> p.PageStep:
     restless = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 2_000_000, (p.PageSource("shaking", "today", 1.9),),
                            (p.PageOut("body_l", p.Why.CAMERA), p.PageOut("body_r", p.Why.LEARNING)), ("today",))
     return _step(example_table(), _rows(), (drowsy, restless, _looking_away()))
+
+
+def _head() -> p.PageStep:
+    """A head measured, its shape not provisional, a whole number and a negative among its angles."""
+    head = p.PageHead(p.State.OFF, p.Why.NONE, (12.345678, -4, 0.00004), (0.8, 1.25, 2), False, None)
+    return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
+
+
+def _head_left() -> p.PageStep:
+    """A provisional shape, a head turned to its left, and an error too small for four decimals: never written 0.0."""
+    head = p.PageHead(p.State.OFF, p.Why.NONE, (71.5, 3.25, -8.75), (0.00001, 3.5, 4.0625), True, "left")
+    return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
 
 
 def _nulls() -> p.PageStep:
@@ -160,7 +174,7 @@ def goldens() -> dict[str, bytes]:
     steps = {
         "step_example": example_step(), "step_every_why": _every_why(), "step_two_states": _two_states(),
         "step_lab_unknown": _lab_unknown(), "step_nulls": _nulls(), "step_numbers": _numbers_step(),
-        "step_out_and_usual": _out_and_usual(),
+        "step_out_and_usual": _out_and_usual(), "step_head": _head(), "step_head_left": _head_left(),
     }
     return {**{k: p.pack_table(v) for k, v in tables.items()}, **{k: p.pack_step(v) for k, v in steps.items()}}
 

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xspectator.message import CameraEntry, PairEntry, SignalState, Status, Table
+from wl_xspectator.message import MAX_KEYPOINTS, CameraEntry, PairEntry, SignalState, Status, Table
 
 KINDS = ("inside", "apart", "seen", "present", "moving", "sound", "any", "all")
 #: The keys each kind requires, in the order they are checked; nothing else is taken (the contract's table).
@@ -35,6 +35,11 @@ KEYS = {
     "all": ("of", "on_after_ms", "off_after_ms"),
 }
 SOUND_KEYS = ("window_ms", "shaking_high_pass_hz", "sentinel_tolerance_v", "sentinel_hold_ms")
+HEAD_KEYS = ("likelihood_floor", "point_px", "points_least", "far_off", "rounds_most")
+#: Their limits, as `include/xspectator/head_fit.hpp` and `head_shape.hpp` have them, where each has its reason.
+LEAST_HEAD_POINTS = 4
+PULLS_LESS = 2.0
+MOST_ROUNDS = 1000
 BAND_KEYS = ("band1_low_hz", "band1_high_hz", "band2_low_hz", "band2_high_hz")
 #: The sound features, in the order they are computed and named in the message's table.
 FEATURES = ("level_left", "level_right", "side", "band1_left", "band1_right", "band2_left", "band2_right", "loudness",
@@ -52,7 +57,7 @@ _POSITIONS = ("inside", "apart", "moving")  # the kinds that read a keypoint's p
 
 
 class SignalsError(ValueError):
-    """A signal file that cannot be used. `key` names the setting: `signal.<name>.<key>` or `sound.<key>`."""
+    """A signal file that cannot be used. `key` names the setting: `signal.<name>.<key>`, `sound.<key>` or `head.<key>`."""
 
     def __init__(self, message: str, key: str):
         super().__init__(message)
@@ -67,6 +72,17 @@ class SoundSettings:
     sentinel_hold_ms: float
     band1: tuple[float, float] | None = None
     band2: tuple[float, float] | None = None
+
+
+@dataclass(frozen=True)
+class HeadSettings:
+    """`[head]`: how the head's place and direction are fitted (`docs/contracts/head-fit.md`, `headref.HeadFit`)."""
+
+    likelihood_floor: float
+    point_px: float
+    points_least: int
+    far_off: float
+    rounds_most: int
 
 
 @dataclass
@@ -100,6 +116,7 @@ class SignalSet:
     features: int  # the table's sound features
     pairs_floor: float | None = None  # `[pairs] floor`: the likelihood from which a keypoint gives a pair's 3D point
     pairs_far_off: float | None = None  # `[pairs] far_off`: by how many errors the two lines may miss each other
+    head: HeadSettings | None = None  # `[head]`: how the head is fitted; without it there is no head
 
 
 def feature_band(name: str) -> int:
@@ -186,6 +203,32 @@ class _Reader:
         if unknown:
             self.fail(f"pairs.{unknown[0]}", "is unknown")
         return self.number(values, "pairs", "floor", low=0, high=1), self.number(values, "pairs", "far_off", above=0)
+
+    def head_settings(self, document: dict) -> HeadSettings | None:
+        """`[head]`, or None without it: `headref.HeadFit` then has no head."""
+        if "head" not in document:
+            return None
+        values = document["head"]
+        if not isinstance(values, dict):
+            self.fail("head", "is not a table")
+        for key in HEAD_KEYS:
+            if key not in values:
+                self.fail(f"head.{key}", "is missing")
+        unknown = sorted(set(values) - set(HEAD_KEYS))
+        if unknown:
+            self.fail(f"head.{unknown[0]}", "is unknown")
+
+        def whole(key: str, low: int, high: int) -> int:
+            x = self.number(values, "head", key, low=low, high=high)
+            if x != math.floor(x):
+                self.fail(f"head.{key}", "is not a whole number")
+            return int(x)
+
+        return HeadSettings(self.number(values, "head", "likelihood_floor", low=0, high=1),
+                            self.number(values, "head", "point_px", above=0),
+                            whole("points_least", LEAST_HEAD_POINTS, MAX_KEYPOINTS),
+                            self.number(values, "head", "far_off", above=PULLS_LESS),
+                            whole("rounds_most", 1, MOST_ROUNDS))
 
     def names_of(self, where: str, camera: str) -> tuple[tuple[str, ...], int]:
         """The keypoint names `camera` offers and where its keypoints begin among all of them (-1 for a pair)."""
@@ -281,11 +324,12 @@ def load(path: str | Path, table: Table) -> SignalSet:
         raise SignalsError(f"{path}: cannot be read", "") from None
     except tomllib.TOMLDecodeError as e:
         raise SignalsError(f"{path}: is not TOML: {e}", "") from None
-    unknown = sorted(set(document) - {"sound", "signal", "pairs"})
+    unknown = sorted(set(document) - {"sound", "signal", "pairs", "head"})
     if unknown:
-        reader.fail(unknown[0], "is unknown: a signal file holds [sound], [pairs] and [signal.<name>]")
+        reader.fail(unknown[0], "is unknown: a signal file holds [sound], [pairs], [head] and [signal.<name>]")
     sound = reader.sound(document)
     pairs = reader.pair_settings(document)
+    head = reader.head_settings(document)
     defined = document.get("signal", {})
     if not isinstance(defined, dict):
         reader.fail("signal", "is not a table of signals")
@@ -299,7 +343,7 @@ def load(path: str | Path, table: Table) -> SignalSet:
     rules = [reader.rule(name, defined[name], names) for name in names]
     order = _order(reader, rules)
     keypoints = sum(len(c.keypoints) for c in table.cameras)
-    return SignalSet(rules, order, sound, keypoints, len(table.sound), *pairs)
+    return SignalSet(rules, order, sound, keypoints, len(table.sound), *pairs, head)
 
 
 def _order(reader: _Reader, rules: list[Rule]) -> list[int]:

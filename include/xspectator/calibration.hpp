@@ -106,6 +106,8 @@ class Calibration {
   /// The pixel a point is seen at, also outside the picture. False beside or behind the camera, and past where its
   /// lens model turns back on itself.
   bool project(std::size_t slot, const Vec3& point, Vec2& pixel) const noexcept;
+  /// The same, and the pixel's derivatives by the point's x, y and z, px per mm: `by[0]` those of its x, `by[1]` of its y.
+  bool project(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept;
 
   /// The line seen at a pixel: `from` is the camera's center, `to` the point 1 mm along it. False where the lens
   /// errors cannot be undone.
@@ -127,7 +129,6 @@ class Calibration {
     Vec3 toward{};
     double squares = 0;
   };
-  bool sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept;
   bool direction(std::size_t slot, const Vec2& pixel, Vec3& unit) const noexcept;
   bool fit_at(std::span<const Seen> seen, const Vec3& point, Fit& fit) const noexcept;
 

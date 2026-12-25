@@ -22,6 +22,9 @@ A TOML file with these tables and nothing else:
   `far_off`, above 0: by how many errors the two cameras' lines may miss each other for the point to be given
   (`calibration.md`). With a calibration and a pair that has points, a file without them is refused by name,
   `pairs.floor` or `pairs.far_off`.
+- `[head]`, optional: how the head's place and direction are fitted, with the five keys of `head-fit.md`: `likelihood_floor`,
+  `point_px`, `points_least`, `far_off` and `rounds_most`. Each is refused by name, as `head.point_px`, when it is missing, unknown or
+  out of its range. Without the table there is no head: every record says not measured, not set (6).
 - `[signal.<name>]`, one per named signal. Every signal of the message's table has one and the file has no other; the
   states go out in the table's order. A name is 1 to 16 bytes, as every name in the table.
 
@@ -226,6 +229,8 @@ Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0
-unknown), `--heads` its head (the 56 bytes of a pulse record from `head_state` on). With
+unknown), `--heads` its head (the 56 bytes of a pulse record from `head_state` on). With `--head` the head fit (`head-fit.md`) finds
+each set's head from its keypoints, by `--calibration` (and `--rig`, its rig's cameras) and `--shape`, and writes it to that file
+as the same 56 bytes. With
 `--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with `--day` as well,
 that file is saved with the session added. The records are the same bytes with and without them.

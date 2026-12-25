@@ -18,6 +18,13 @@ band1_high_hz = 1500.0
 floor = 0.5     # ASSUMED
 far_off = 10.0  # ASSUMED: errors of 1 px each (docs/contracts/calibration.md)
 
+[head]                    # every number ASSUMED (docs/contracts/head-fit.md)
+likelihood_floor = 0.5    # ASSUMED
+point_px = 2.0            # ASSUMED: no pose model has been measured on a real face yet
+points_least = 6          # ASSUMED
+far_off = 5.0             # ASSUMED: errors
+rounds_most = 200         # ASSUMED
+
 # From video -------------------------------------------------------------------------------------------------------
 
 [signal.hand_up_left]

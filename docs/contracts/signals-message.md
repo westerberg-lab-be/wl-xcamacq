@@ -134,8 +134,8 @@ the animal to the screen, mm, right-handed. Angles in degrees: turn positive to 
 positive toward its right shoulder; `R = Ry(turn) Rx(-nod) Rz(tilt)`, a point of the shape at `R p + t`, with `t` the
 place in `head_mm`. It is a head direction: where the head points, never where the eyes look. Every number carries its
 error. **A head that is not measured carries its reason and no number:** its twelve numbers are NaN, and its cameras
-and both counts 0, never the last value and never a zero that reads as one. **Until the head fit is built, every record
-says not measured, for reason 5 (not calibrated).**
+and both counts 0, never the last value and never a zero that reads as one. How it is found, what its
+errors hold and when it is not measured: `head-fit.md`.
 
 Then:
 - **per camera,** K × (x, y, likelihood) as 3 × f32: full-sensor pixels of that camera, x right, y down, a pixel's

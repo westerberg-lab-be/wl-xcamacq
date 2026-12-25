@@ -130,7 +130,7 @@ Calibration::Calibration(CalibrationData data) : data_(std::move(data)) {
 }
 
 /// The pixel a point is seen at, and the pixel's derivatives by the point's x, y and z.
-bool Calibration::sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept {
+bool Calibration::project(std::size_t slot, const Vec3& point, Vec2& pixel, std::array<Vec3, 2>& by) const noexcept {
   if (slot >= kSlots) return false;
   const CalibratedCamera& c = data_.cameras[slot];
   const double z = dot(c.R[2], point) + c.t[2];
@@ -152,7 +152,7 @@ bool Calibration::sees(std::size_t slot, const Vec3& point, Vec2& pixel, std::ar
 
 bool Calibration::project(std::size_t slot, const Vec3& point, Vec2& pixel) const noexcept {
   std::array<Vec3, 2> by{};
-  return sees(slot, point, pixel, by);
+  return project(slot, point, pixel, by);
 }
 
 /// The unit direction, in the rig's frame, of what is seen at a pixel: the lens errors undone by Newton's rounds.
@@ -194,7 +194,7 @@ bool Calibration::fit_at(std::span<const Seen> seen, const Vec3& point, Fit& fit
   for (const Seen& s : seen) {
     Vec2 at{};
     std::array<Vec3, 2> by{};
-    if (!sees(s.slot, point, at, by)) return false;
+    if (!project(s.slot, point, at, by)) return false;
     const Vec2 off{(s.x - at[0]) / s.sigma_px, (s.y - at[1]) / s.sigma_px};
     for (std::size_t row = 0; row < 2; ++row) {
       for (double& v : by[row]) v /= s.sigma_px;

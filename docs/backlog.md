@@ -25,7 +25,7 @@ Closing one removes its line in the commit that does the work.
 - **XA-022** Add the points and signals for scratching, grooming, repeated movements and facial expressions (ears, brow, nostrils, lips, jaw and tongue; the throat for swallowing), movement in every image and a drowsiness score, before the first pictures are labeled in wl-xeval. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
 - **XA-027** Find each heartbeat and breath in C++, on simulated signals first: the clip's delay undone, the time of each on the lab clock, "not measured" with its reason, a prediction of the next and its error. — 2026-12-25, [the plan](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
 - **XA-028** Write the bench tests of the sensor plan's §4 and the order list for them, for the PI to order. — 2026-12-25, [the plan](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
-- **XA-029** The shaped piece that holds the juice tube and the breath probe above it: a drawing with the owner of the juice tube, then to the PI. WELFARE. — 2026-12-25, [the plan's §5](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
+- **XA-029** Design the juice spout, its holder and the breath probe's mount as one piece in stainless steel, everything within the animal's reach included; how the steel is kept electrically apart, or tied, is settled with wl-xreward and wl-sync first. Then to the PI. WELFARE. — 2026-12-25, [the plan's §5](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: wl-xreward's answer on steel
 
 **Next free ID: XA-030.**
 

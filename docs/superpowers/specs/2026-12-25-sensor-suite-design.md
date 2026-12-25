@@ -86,7 +86,9 @@ single beats. The numbers are this document's **[call]**: for one animal, over 1
 
 **Breath: in front of the nostril only, on top of the juice tube** (the PI). One shaped piece holds the juice tube and, above it, the probe, so that the animal gets one thing in front of its face and
 the probe always sits in the same place. It gives way when pushed and is used only in head-fixed sessions. If the signal there is not good enough, the data go to the PI before anything else is tried; nothing goes
-inside the nostril. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
+inside the nostril. **The piece is stainless steel** (the PI: monkeys break plastic), and so is a guard around the thin probe, which an animal could bite through **[call]**. This session
+designs all of it, the spout included. Steel at the mouth may join the animal electrically to the juice line and the holder, beside electrodes in the brain: how it is kept apart, or tied to one
+ground, is settled before anything is made. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
 
 **Light and radio.** The heat camera adds no light. The clip's green light is weak and covered. The radar points at the chest, never at an open chamber.
 

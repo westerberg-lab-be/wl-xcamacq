@@ -20,8 +20,11 @@ Closing one removes its line in the commit that does the work.
 - **XA-016** A set number or a step number that jumps back or far ahead: say what the signals, the steps and the page do then, and test it. Today one step from far ahead moves the page's present. — 2026-12-24, [page-message.md](contracts/page-message.md) — waits on: nothing
 - **XA-017** Read the licenses still marked UNVERIFIED for the page: Pillow's Linux wheel, and Chromium as Playwright downloads it. — 2026-12-24, [dependencies.md](dependencies.md) — waits on: nothing
 - **XA-018** Look at the first CI run of the browser tests (`tests/test_mockups.py`): they have run on a Mac only. — 2026-12-24, [ci.yml](../.github/workflows/ci.yml) — waits on: the first push of `build-1`
+- **XA-020** Design heart rate and breathing: the face skin's brightness saved live with each picture, before compression, and the chest's movement. Untested at 940 nm, in flash light, and through our video's compression; heart rate was read from infrared video of awake macaques in doi 10.1038/s41598-020-74954-5. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
+- **XA-021** Look into a radar for heart rate and breathing (macaques: doi 10.1038/s41598-024-63994-w): first whether a radio transmitter in the booth disturbs the neural recordings. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
+- **XA-022** Add the points and signals for scratching, grooming, repeated movements and facial expressions, before the first pictures are labeled in wl-xeval. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
 
-**Next free ID: XA-019.**
+**Next free ID: XA-023.**
 
 ## Waiting on the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)

@@ -55,6 +55,9 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-25 | The camera computer keeps its own raw copy of both microphones, the accelerometer and the time code; the neural recording card's file stays the main record | "Yes, keep a second copy" |
 | 2026-12-25 | Behavior video is kept forever as recorded, on two tapes, without a smaller re-encode; a lab switch deletes a session's full video after two weeks instead, once the offline pass is done and all that is kept is verified on both tapes (the design's §5) | "Yes, that is right" |
 | 2026-12-25 | WELFARE, as a design: "head fixed" on the session form alone lights the eye lamp at opening; the second confirmation of 2026-12-24 is dropped, knowing that one wrong click can light it on a free head | "Yes, one choice is enough" |
+| 2026-12-25 | More to record: heart rate (skin brightness from the face cameras, saved live before compression), breathing (the chest in the body cameras, perhaps the accelerometer), blinks and pupil size from the eye tracker as named signals; a radar for heart rate and breathing is to be looked into | "Heart rate", "Breathing", "Blinks and pupil size, the radar is interesting too" |
+| 2026-12-25 | The pose model and the signals also cover scratching, grooming and repeated movements, and facial expressions, so their points are labeled from the start | "Scratching and grooming, Facial expressions" |
+| 2026-12-25 | Each session also keeps the booth's temperature and humidity, its door open or closed, and the animal's weight and fluid of the day; other packages own these | "Temperature and humidity, Booth door open or closed, Body weight and fluid that day" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

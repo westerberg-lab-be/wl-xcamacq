@@ -396,8 +396,10 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
   for (std::size_t i = 0; i < 3; ++i) {
     now.at[i] = head.mm[i];
     now.at[i + 3] = head.deg[i];
-    now.error[i] = head.mm_error[i];
-    now.error[i + 3] = head.deg_error[i];
+    // Between two heads the fixed offset cancels, and the noise is left; against the world all of it counts.
+    const bool change = rule.kind == RuleKind::head_still || rule.kind == RuleKind::head_turning;
+    now.error[i] = change ? head.mm_noise[i] : head.mm_error[i];
+    now.error[i + 3] = change ? head.deg_noise[i] : head.deg_error[i];
   }
   for (std::size_t i = 0; i < 6; ++i) measured = measured && std::isfinite(now.at[i]) && std::isfinite(now.error[i]);
   bool lost = false;  // no head was found, with the pictures there
@@ -449,9 +451,8 @@ double Signals::error_of(const Rule& rule, const Seen& now) const noexcept {
   double far = 0;
   for (std::size_t i = 0; i < 3; ++i) far += (screen_[i] - now.at[i]) * (screen_[i] - now.at[i]);
   const double by_place = degrees(std::atan2(place, std::sqrt(far)));
-  const Vec3& zero = shape_->zero_error_deg();
-  const double angle = std::max(e[3], e[4]), known = std::max(zero[0], zero[1]);
-  return std::sqrt(angle * angle + by_place * by_place + known * known);
+  const double angle = std::max(e[3], e[4]);
+  return std::sqrt(angle * angle + by_place * by_place);
 }
 
 namespace {

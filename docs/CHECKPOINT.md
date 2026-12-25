@@ -82,8 +82,10 @@ both again (below).
 - **Done on `head-tracking-1`: its Task 8.** `tools/calibrate.py` makes and checks the calibration file from pictures of a printed
   board (`docs/calibrating.md`, `board/example.toml`), tried on drawn pictures only. It needs the extra `calibrate` (OpenCV).
 - **Done on `head-tracking-1`: its Task 9.** A whole simulated session, boards to heads, against the truth (`tools/measure_head.py`,
-  `tests/test_head_session.py`; the record: `docs/measurements/simulation/2026-12-25-head.md`). The claimed errors hold for
-  chance; the calibration's and the zero's fixed offset is not in them and is the larger part with all cameras (XA-025).
+  `tests/test_head_session.py`; the record: `docs/measurements/simulation/2026-12-25-head.md`). The stated errors hold there.
+- **Done on `head-tracking-1`: the whole-build review's fixes to head tracking.** The head is sent with its total error and, beside it, the noise
+  in it (the PI, 2026-12-25); the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
+  turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -99,7 +101,7 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
-  to 9 are built, in simulation; next is the whole-build review. Before Task 10's row, a sketch to the PI.
+  to 9 are built and reviewed, in simulation; next is the merge. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

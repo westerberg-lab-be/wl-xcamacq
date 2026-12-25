@@ -97,20 +97,21 @@ Five kinds read the head of the set (`head-fit.md`): where the skull points, **n
 calibration, a head shape and `[head]`, a face camera in the table, and `turned` both side ones. The table must name the
 calibration and the shape they are given: else `Signals` refuses, as `head.calibration` or `head.shape`.
 
-**How the errors enter.** Each number of the head comes with one standard deviation. An error above `error_most` makes the
-signal not measured, too rough (11). Below it, the condition is judged by the numbers as they are, but noise never counts as a
+**How the errors enter.** Each number of the head comes with its total error and the noise in it, each one standard deviation
+(`signals-message.md`). **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`. **What is judged as a
+change uses the noise:** `head_still` and `head_turning`, since the fixed offset is in both heads alike and cancels. That one is the "error" of
+each kind below. An error above `error_most` makes the signal not measured, too rough (11). Below it, the condition is judged by the numbers as they are, but noise never counts as a
 movement: a difference of two heads is one only from 5 of its own standard deviations beyond the setting (`kBeyondNoise`).
 
 - **`facing`.** The head line starts at the head's place and points to `(sin turn × cos nod, sin nod, cos turn × cos nod)`; a
   tilt does not move it. It is on when the line meets the screen's plane inside `area` (even-odd rule), and off when it meets
   it elsewhere, runs along the plane, or points away from it.
   - **Its error** is that of the direction as seen on the screen, in degrees: the larger of the turn's and the nod's error, the
-    largest error of the place as an angle at the head's distance to the screen's center, and the larger of the shape's
-    `zero_error_deg` for turn and nod; the root of the sum of their squares. Only this kind adds the zero: the others compare
-    differences, a place or a coarse turn.
+    largest error of the place as an angle at the head's distance to the screen's center; the root of the sum of their squares.
+    The calibration's errors and the shape's zero are in these total errors already, and are not added again.
   - **The error decides only whether it is measured.** A line that meets the area is on even when its error could put it
     outside, and one just outside is off though it could be inside. A task that must be sure makes its area smaller.
-  - **A provisional shape** (from video) is allowed. Its zero was marked on skin, not bone, and `zero_error_deg` does not hold
+  - **A provisional shape** (from video) is allowed. Its zero was marked on skin, not bone, and the total error does not hold
     what that adds (`head-shape.md`): `facing` may then be off by more than its error says, by the same amount in every set.
 - **`head_in`.** On inside the box, its faces included. Its error is the largest of the three of the place.
 - **`head_still`.** Over the last `for_ms`, each of x, y, z, turn, nod and tilt (the angles the short way round) stayed within
@@ -306,8 +307,8 @@ Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0
-unknown). `--every` is how often each slot is due, and `--heads` has each set's head (the 56 bytes of a pulse record from
+unknown). `--every` is how often each slot is due, and `--heads` has each set's head (the 80 bytes of a pulse record from
 `head_state` on). With `--head` the head fit (`head-fit.md`) finds each set's head from its keypoints, by `--calibration` (and
-`--rig`, its rig's cameras) and `--shape`, and writes it to that file as the same 56 bytes; the signals read that head. With
+`--rig`, its rig's cameras) and `--shape`, and writes it to that file as the same 80 bytes; the signals read that head. With
 `--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with `--day` as well,
 that file is saved with the session added. The records are the same bytes with and without them.

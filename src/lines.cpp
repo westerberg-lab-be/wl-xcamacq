@@ -244,8 +244,10 @@ page::PageStep Steps::step() const {
     if (measured(*head_)) {
       head.deg.emplace();
       head.deg_error.emplace();
+      head.deg_noise.emplace();
       std::copy(head_->deg.begin(), head_->deg.end(), head.deg->begin());
       std::copy(head_->deg_error.begin(), head_->deg_error.end(), head.deg_error->begin());
+      std::copy(head_->deg_noise.begin(), head_->deg_noise.end(), head.deg_noise->begin());
     }
   }
   return out;

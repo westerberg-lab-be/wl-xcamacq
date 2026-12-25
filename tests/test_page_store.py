@@ -167,14 +167,14 @@ def test_a_missing_step_is_no_data_never_off(tmp_path):
 
 def test_a_missing_step_says_no_data_of_the_head_where_there_is_one(tmp_path):
     store = store_with_table(tmp_path)
-    heads = {1: m.PageHead(0, 0, (30.0, -4.0, 1.0), (1.0, 1.0, 1.0), True, None),
-             3: m.PageHead(2, 10, None, None, False, None), 5: None, 7: None}
+    heads = {1: m.PageHead(0, 0, (30.0, -4.0, 1.0), (1.0, 1.0, 1.0), (0.5, 0.5, 0.5), True, None),
+             3: m.PageHead(2, 10, None, None, None, False, None), 5: None, 7: None}
     for number, head in heads.items():
         store.add_message(m.pack_step(step(number, head=head)))
     rows = {s.step: s for s in store.steps(0)}
     assert {n: rows[n].head for n in heads} == heads, "what was measured stays with its own step"
-    assert rows[2].head == m.PageHead(2, 8, None, None, True, None)
-    assert rows[4].head == m.PageHead(2, 8, None, None, False, None) and rows[6].head is None
+    assert rows[2].head == m.PageHead(2, 8, None, None, None, True, None)
+    assert rows[4].head == m.PageHead(2, 8, None, None, None, False, None) and rows[6].head is None
     for filled in rows.values():
         assert m.unpack(m.pack_step(filled)) == filled
 

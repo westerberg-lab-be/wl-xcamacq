@@ -111,7 +111,8 @@ class PageHead:
     state: int  # State.OFF for measured, or State.NOT_MEASURED: as the signals message's head_state
     why: int  # Why; 0 exactly when measured
     deg: tuple[float, float, float] | None  # turn, nod, tilt; None when not measured
-    deg_error: tuple[float, float, float] | None  # one standard deviation, each above 0; None when not measured
+    deg_error: tuple[float, float, float] | None  # the total error, one standard deviation, each above 0; None when not measured
+    deg_noise: tuple[float, float, float] | None  # the part of it that is new in each set
     provisional: bool  # the head shape is
     side: str | None  # one of SIDES for a head turned away, else None
 
@@ -281,19 +282,22 @@ def _head_document(head: PageHead) -> dict:
     if not isinstance(head.provisional, bool):
         raise PageFormatError(f"the head: provisional is {head.provisional!r}; true or false")
     if state == State.NOT_MEASURED:
-        for key in ("deg", "deg_error"):
+        for key in ("deg", "deg_error", "deg_noise"):
             if getattr(head, key) is not None:
                 raise PageFormatError(f"the head: {key} is {getattr(head, key)!r}; none when not measured")
-        deg = error = None
+        deg = error = noise = None
     else:
-        deg, error = _three(head.deg, "the head: deg"), _three(head.deg_error, "the head: deg_error")
-        if not all(e > 0 for e in head.deg_error):
-            raise PageFormatError(f"the head: deg_error is {head.deg_error!r}; each above 0")
-        error = [max(e, LEAST_ERROR) for e in error]
+        deg, error, noise = (_three(getattr(head, key), f"the head: {key}") for key in ("deg", "deg_error", "deg_noise"))
+        for key in ("deg_error", "deg_noise"):
+            if not all(e > 0 for e in getattr(head, key)):
+                raise PageFormatError(f"the head: {key} is {getattr(head, key)!r}; each above 0")
+        if any(n > e for n, e in zip(head.deg_noise, head.deg_error)):
+            raise PageFormatError(f"the head: deg_noise is {head.deg_noise!r}, more than the total error {head.deg_error!r}")
+        error, noise = ([max(e, LEAST_ERROR) for e in values] for values in (error, noise))
     if head.side is not None and head.side not in SIDES:
         raise PageFormatError(f"the head: side {head.side!r}; {', '.join(SIDES)} or none")
-    return {"state": state, "why": why, "deg": deg, "deg_error": error, "provisional": head.provisional,
-            "side": head.side}
+    return {"state": state, "why": why, "deg": deg, "deg_error": error, "deg_noise": noise,
+            "provisional": head.provisional, "side": head.side}
 
 
 def pack_step(step: PageStep) -> bytes:
@@ -385,9 +389,9 @@ def _read_step(document: dict) -> PageStep:
                                 state["today_from_us"]))
     head = document["head"]
     if head is not None:
-        _object(head, ("state", "why", "deg", "deg_error", "provisional", "side"), "the head")
+        _object(head, ("state", "why", "deg", "deg_error", "deg_noise", "provisional", "side"), "the head")
         three = [None if head[key] is None else tuple(_list(head[key], f"the head: {key}", 3))
-                 for key in ("deg", "deg_error")]
+                 for key in ("deg", "deg_error", "deg_noise")]
         head = PageHead(head["state"], head["why"], *three, head["provisional"], head["side"])
     return PageStep(
         document["run"], document["table_id"], document["step"], document["lab_us"], tuple(signals), tuple(states),

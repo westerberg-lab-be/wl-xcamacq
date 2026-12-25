@@ -136,7 +136,7 @@ TEST(MessageGolden, PythonAndCppReadEachOthersBytes) {
     EXPECT_EQ(out, bytes) << name;
   }
   EXPECT_EQ(pulses, 8);
-  EXPECT_EQ(files.at("largest").size(), 7624u);
+  EXPECT_EQ(files.at("largest").size(), 7672u);
   EXPECT_LE(files.at("largest_table").size(), kMaxBytes);
   // What C++ read, in the escaped table: the four-byte character came back whole.
   EXPECT_EQ(unpack_table(files.at("table_escapes")).value().cameras[0].keypoints[3], "smile \xF0\x9F\x98\x80");
@@ -185,8 +185,10 @@ TEST(MessageGolden, CppReadsEachFieldAsPythonWroteIt) {
   EXPECT_EQ(v.head.left_out, 1);
   EXPECT_EQ(v.head.mm, (std::array<float, 3>{12.5f + 1.5f, -20.25f, 305.0f}));
   EXPECT_EQ(v.head.mm_error, (std::array<float, 3>{1.5f, 1.25f, 3.5f}));
+  EXPECT_EQ(v.head.mm_noise, (std::array<float, 3>{0.5f, 0.25f, 0.75f}));
   EXPECT_EQ(v.head.deg, (std::array<float, 3>{-15.5f + 1.5f, 4.75f, 2.25f}));
   EXPECT_EQ(v.head.deg_error, (std::array<float, 3>{2.0f, 1.75f, 1.0f}));
+  EXPECT_EQ(v.head.deg_noise, (std::array<float, 3>{1.25f, 1.5f, 0.375f}));
   ASSERT_TRUE(unpack_record(layout, two, 1, r.view()));
   EXPECT_EQ(r.view().set, 100u);
 
@@ -473,7 +475,11 @@ bool packs(const Layout& layout, const Head& head, std::uint8_t last_status = 0)
   return repack(layout, header, std::span(&v, 1), out) > 0;
 }
 
-Head a_head() { return {0, 0, 0, 0b10011, 21, 1, {12, -20, 305}, {1.5f, 1, 3}, {-15, 4, 2}, {2, 1, 1}}; }
+Head a_head() {
+  return {0, 0, 0, 0b10011, 21, 1, {12, -20, 305}, {1.5f, 1, 3}, {0.5f, 0.5f, 1}, {-15, 4, 2}, {2, 1, 1}, {1, 0.5f, 0.5f}};
+}
+
+constexpr std::array kNumbers{&Head::mm, &Head::mm_error, &Head::mm_noise, &Head::deg, &Head::deg_error, &Head::deg_noise};
 
 }  // namespace
 
@@ -481,7 +487,7 @@ TEST(MessageHead, AHeadAsMadeSaysNotMeasuredForNoCalibration) {
   const Head h;
   EXPECT_EQ(h.state, static_cast<std::uint8_t>(State::not_measured));
   EXPECT_EQ(h.why, static_cast<std::uint8_t>(Why::not_calibrated));
-  for (const auto& part : {h.mm, h.mm_error, h.deg, h.deg_error})
+  for (const auto& part : {h.mm, h.mm_error, h.mm_noise, h.deg, h.deg_error, h.deg_noise})
     for (const float v : part) EXPECT_TRUE(std::isnan(v));
   EXPECT_EQ(h.flags + h.cameras + h.used + h.left_out, 0);
   EXPECT_TRUE(packs(Layout(example()), h));
@@ -490,19 +496,27 @@ TEST(MessageHead, AHeadAsMadeSaysNotMeasuredForNoCalibration) {
 TEST(MessageHead, AMeasuredHeadIsANumberWithItsError) {
   const Layout layout(example());
   ASSERT_TRUE(packs(layout, a_head()));
-  for (const auto part : {&Head::mm, &Head::mm_error, &Head::deg, &Head::deg_error})
+  for (const auto part : kNumbers)
     for (std::size_t i = 0; i < 3; ++i) {
       for (const float bad : {kNan, std::numeric_limits<float>::infinity()}) {
         Head h = a_head();
         (h.*part)[i] = bad;
         EXPECT_FALSE(packs(layout, h)) << i;
       }
-      const bool error = part == &Head::mm_error || part == &Head::deg_error;
+      const bool error = part != &Head::mm && part != &Head::deg;
       for (const float value : {0.0f, -1.0f}) {
         Head h = a_head();
         (h.*part)[i] = value;
         EXPECT_EQ(packs(layout, h), !error) << i;
       }
+    }
+  for (const auto& [total, noise] : {std::pair{&Head::mm_error, &Head::mm_noise}, std::pair{&Head::deg_error, &Head::deg_noise}})
+    for (std::size_t i = 0; i < 3; ++i) {  // the noise is part of the error, and may be all of it
+      Head h = a_head();
+      (h.*noise)[i] = (h.*total)[i];
+      EXPECT_TRUE(packs(layout, h)) << i;
+      (h.*noise)[i] = std::nextafter((h.*total)[i], 100.0f);
+      EXPECT_FALSE(packs(layout, h)) << i;
     }
   for (const auto count : {&Head::cameras, &Head::used}) {  // measured by no camera, or from no point
     Head h = a_head();
@@ -542,7 +556,7 @@ TEST(MessageHead, AHeadNotMeasuredSaysWhyAndCarriesNoNumber) {
     h.why = why;
     EXPECT_EQ(packs(layout, h), why != 0) << int(why);
   }
-  for (const auto part : {&Head::mm, &Head::mm_error, &Head::deg, &Head::deg_error})
+  for (const auto part : kNumbers)
     for (std::size_t i = 0; i < 3; ++i) {
       Head h;
       (h.*part)[i] = 0.0f;

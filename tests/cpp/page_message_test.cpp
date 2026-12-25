@@ -100,7 +100,7 @@ PageStep every_why() {
                  {{kNot, kWhyNoData, kLabUs - 3'000'000, {}},
                   {kNot, kWhyLearning, 0, {}, {{"body_l", kWhyLearning}, {"shaking", 4}}},
                   looking_away()},
-                 kLabUs, PageHead{kNot, kWhyMost, std::nullopt, std::nullopt, true, std::nullopt});
+                 kLabUs, PageHead{kNot, kWhyMost, std::nullopt, std::nullopt, std::nullopt, true, std::nullopt});
 }
 
 PageStep two_states() {
@@ -126,17 +126,17 @@ PageStep out_and_usual() {
 
 PageStep head() {
   return step_of(example_table(), rows(), {off(), off(), looking_away()}, kLabUs,
-                 PageHead{kOff, kNone, {{12.345678, -4.0, 0.00004}}, {{0.8, 1.25, 2.0}}, false, std::nullopt});
+                 PageHead{kOff, kNone, {{12.345678, -4.0, 0.00004}}, {{0.8, 1.25, 2.0}}, {{0.7, 0.25, 1.99999}}, false, std::nullopt});
 }
 
 PageStep head_left() {
   return step_of(example_table(), rows(), {off(), off(), looking_away()}, kLabUs,
-                 PageHead{kOff, kNone, {{71.5, 3.25, -8.75}}, {{0.00001, 3.5, 4.0625}}, true, Side::left});
+                 PageHead{kOff, kNone, {{71.5, 3.25, -8.75}}, {{0.00002, 3.5, 4.0625}}, {{0.00001, 0.5, 4.0625}}, true, Side::left});
 }
 
 PageStep head_turned() {
   return step_of(example_table(), rows(), {off(), off(), looking_away()}, kLabUs,
-                 PageHead{kNot, 7, std::nullopt, std::nullopt, false, Side::right});
+                 PageHead{kNot, 7, std::nullopt, std::nullopt, std::nullopt, false, Side::right});
 }
 
 PageStep nulls() {
@@ -270,7 +270,7 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
     return pack(s).empty();
   };
   PageStep lost = example_step();
-  lost.head = PageHead{kNot, 10, std::nullopt, std::nullopt, false, std::nullopt};
+  lost.head = PageHead{kNot, 10, std::nullopt, std::nullopt, std::nullopt, false, std::nullopt};
   const PageStep seen = head();
   const auto same = [](PageHead&) {};
   EXPECT_FALSE(refused_head(seen, same));
@@ -280,17 +280,24 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
   EXPECT_TRUE(refused_head(seen, [](PageHead& h) { h.why = 5; }));
   EXPECT_TRUE(refused_head(seen, [](PageHead& h) { h.deg.reset(); }));
   EXPECT_TRUE(refused_head(seen, [](PageHead& h) { h.deg_error.reset(); }));
+  EXPECT_TRUE(refused_head(seen, [](PageHead& h) { h.deg_noise.reset(); }));
+  EXPECT_FALSE(refused_head(seen, [](PageHead& h) { h.deg_noise = h.deg_error; }));
+  EXPECT_TRUE(refused_head(seen, [](PageHead& h) { (*h.deg_noise)[1] = (*h.deg_error)[1] + 0.001; }));  // more than the total
   EXPECT_TRUE(refused_head(seen, [](PageHead& h) { h.side = static_cast<Side>(2); }));
   for (const double bad : {kNan, inf, 1e11}) {
     EXPECT_TRUE(refused_head(seen, [bad](PageHead& h) { (*h.deg)[1] = bad; })) << bad;
     EXPECT_TRUE(refused_head(seen, [bad](PageHead& h) { (*h.deg_error)[1] = bad; })) << bad;
+    EXPECT_TRUE(refused_head(seen, [bad](PageHead& h) { (*h.deg_noise)[1] = bad; })) << bad;
   }
-  for (const double bad : {0.0, -0.0, -1.0})
+  for (const double bad : {0.0, -0.0, -1.0}) {
     EXPECT_TRUE(refused_head(seen, [bad](PageHead& h) { (*h.deg_error)[2] = bad; })) << bad;
+    EXPECT_TRUE(refused_head(seen, [bad](PageHead& h) { (*h.deg_noise)[2] = bad; })) << bad;
+  }
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.why = 0; }));
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.why = 12; }));
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.deg = {{0.0, 0.0, 0.0}}; }));
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.deg_error = {{1.0, 1.0, 1.0}}; }));
+  EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.deg_noise = {{1.0, 1.0, 1.0}}; }));
   EXPECT_FALSE(refused_head(lost, [](PageHead& h) { h.side = Side::right; }));  // a face lost after a turn
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.side = static_cast<Side>(2); }));
 

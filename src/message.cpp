@@ -114,7 +114,7 @@ std::uint32_t id_of(std::string_view json) noexcept {
 // ---- Records, on their bytes -------------------------------------------------------------------------------------
 
 constexpr std::size_t kSet = 0, kMidRig = 8, kRigError = 16, kLabError = 20, kMidLab = 24, kSkipped = 32,
-                      kFlags = 34, kPresent = 35, kStatus = 36, kHead = 44, kHeadFloats = 52;
+                      kFlags = 34, kPresent = 35, kStatus = 36, kHead = 44, kHeadFloats = 52, kHeadNumbers = 18;
 
 constexpr bool is(std::uint8_t value, Status status) noexcept { return value == static_cast<std::uint8_t>(status); }
 
@@ -132,10 +132,11 @@ bool head_ok(const Layout& layout, const std::byte* r, const std::array<std::uin
     if (why != 0 || cameras == 0 || used == 0 || (cameras >> kSlots) != 0 || !layout.head()) return false;
     for (std::size_t k = 0; k < kSlots; ++k)
       if (((cameras >> k) & 1) && !is(status[k], Status::measured)) return false;
-    for (std::size_t i = 0; i < 12; ++i) {
+    for (std::size_t i = 0; i < kHeadNumbers; ++i) {
       const float v = get_float(r + kHeadFloats + 4 * i);
-      const bool error = i / 3 % 2 == 1;  // mm, mm_error, deg, deg_error: three each
-      if (!std::isfinite(v) || (error && !(v > 0))) return false;
+      const std::size_t part = i / 3 % 3;  // the number, its total error, its noise: three each, for mm and for deg
+      if (!std::isfinite(v) || (part != 0 && !(v > 0))) return false;
+      if (part == 2 && v > get_float(r + kHeadFloats + 4 * (i - 3))) return false;  // noise is part of the total
     }
     return true;
   }
@@ -144,7 +145,7 @@ bool head_ok(const Layout& layout, const std::byte* r, const std::array<std::uin
       why != static_cast<std::uint8_t>(Why::not_set))
     return false;
   if (cameras != 0 || used != 0 || left_out != 0) return false;
-  for (std::size_t i = 0; i < 12; ++i)
+  for (std::size_t i = 0; i < kHeadNumbers; ++i)
     if (!std::isnan(get_float(r + kHeadFloats + 4 * i))) return false;
   return true;
 }
@@ -220,7 +221,8 @@ void write_record(const Layout& layout, const RecordView& v, std::byte* r) noexc
   put(r + kHead + 4, h.used), put(r + kHead + 5, h.left_out), put(r + kHead + 6, std::uint16_t{0});
   for (std::size_t i = 0; i < 3; ++i) {
     put_float(r + kHeadFloats + 4 * i, h.mm[i]), put_float(r + kHeadFloats + 12 + 4 * i, h.mm_error[i]);
-    put_float(r + kHeadFloats + 24 + 4 * i, h.deg[i]), put_float(r + kHeadFloats + 36 + 4 * i, h.deg_error[i]);
+    put_float(r + kHeadFloats + 24 + 4 * i, h.mm_noise[i]), put_float(r + kHeadFloats + 36 + 4 * i, h.deg[i]);
+    put_float(r + kHeadFloats + 48 + 4 * i, h.deg_error[i]), put_float(r + kHeadFloats + 60 + 4 * i, h.deg_noise[i]);
   }
   std::byte* p = r + kRecordFixedBytes;
   for (std::size_t k = 0; k < kSlots; ++k)
@@ -259,7 +261,8 @@ void read_record(const Layout& layout, const std::byte* r, RecordView& v) noexce
   h.used = get<std::uint8_t>(r + kHead + 4), h.left_out = get<std::uint8_t>(r + kHead + 5);
   for (std::size_t i = 0; i < 3; ++i) {
     h.mm[i] = get_float(r + kHeadFloats + 4 * i), h.mm_error[i] = get_float(r + kHeadFloats + 12 + 4 * i);
-    h.deg[i] = get_float(r + kHeadFloats + 24 + 4 * i), h.deg_error[i] = get_float(r + kHeadFloats + 36 + 4 * i);
+    h.mm_noise[i] = get_float(r + kHeadFloats + 24 + 4 * i), h.deg[i] = get_float(r + kHeadFloats + 36 + 4 * i);
+    h.deg_error[i] = get_float(r + kHeadFloats + 48 + 4 * i), h.deg_noise[i] = get_float(r + kHeadFloats + 60 + 4 * i);
   }
   const std::byte* p = r + kRecordFixedBytes;
   for (std::size_t k = 0; k < kSlots; ++k)

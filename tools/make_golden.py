@@ -148,7 +148,7 @@ def _head(table: m.Table, status: tuple[int, ...], shift: float) -> m.Head:
     if not used:
         return m.Head(why=m.Why.CAMERA)
     return m.Head(0, m.Why.NONE, 0, sum(1 << slot for slot in used), 7 * len(used), 1, (12.5 + shift, -20.25, 305.0),
-                  (1.5, 1.25, 3.5), (-15.5 + shift, 4.75, 2.25), (2.0, 1.75, 1.0))
+                  (1.5, 1.25, 3.5), (0.5, 0.25, 0.75), (-15.5 + shift, 4.75, 2.25), (2.0, 1.75, 1.0), (1.25, 1.5, 0.375))
 
 
 def record(table: m.Table, set_: int, **change) -> m.Record:

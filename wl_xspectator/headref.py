@@ -105,6 +105,8 @@ class HeadFit:
             return
         self.cameras = calibration.cameras
         self.places = shape.places()
+        self.frame_mm, self.frame_deg = calibration.place_error_mm, calibration.direction_error_deg
+        self.zero_mm, self.zero_deg = shape.zero_error_mm, shape.zero_error_deg
         self.error_mm = np.array([p.error_mm for p in shape.points])
         self.faces = [k for k, c in enumerate(calibration.cameras) if c.role in FACES]
         self.sources, start = [], 0  # (slot, keypoint among all, point of the shape)
@@ -152,8 +154,23 @@ class HeadFit:
             return none(Why.LIKELIHOOD)
         pose, error, kept = found
         cameras = sum(1 << k for k in set(self.slot[kept]))
+        total = np.sqrt(error**2 + self._fixed(pose))
         return Head(State.OFF, Why.NONE, self.flags, int(cameras), int(kept.sum()), int((~kept).sum()), tuple(pose[:3]),
-                    tuple(error[:3]), tuple(pose[3:]), tuple(error[3:]))
+                    tuple(total[:3]), tuple(error[:3]), tuple(pose[3:]), tuple(total[3:]), tuple(error[3:]))
+
+    def _fixed(self, pose: np.ndarray) -> np.ndarray:
+        """The squares of what is the same in every set: what small turns and shifts of the frame, and of the head on its own
+        zero, by their stated errors, do to the six numbers, each tried by itself."""
+        R, at, small = rotation(*pose[3:]), pose[:3], 1e-6
+        moved = [np.concatenate([e, np.zeros(3)]) for e in np.diag(self.frame_mm)]
+        moved += [np.concatenate([self.zero_mm * e, np.zeros(3)]) for e in R.T]
+        for sd, axis in zip(self.frame_deg, (_X, _Y, _Z)):
+            turn = _about(axis, np.array([small]))[0]
+            moved.append(math.radians(sd) / small * np.concatenate([turn @ at - at, angles(turn @ R) - pose[3:]]))
+        for sd, axis in zip(self.zero_deg, (_Y, _X, _Z)):  # turn, nod and tilt
+            turn = _about(axis, np.array([small]))[0]
+            moved.append(np.concatenate([np.zeros(3), math.radians(sd) / small * (angles(R @ turn) - pose[3:])]))
+        return (np.array(moved) ** 2).sum(axis=0)
 
     def _found(self):
         """The pose, its errors and the spots it rests on, or None where no one head can be told."""
@@ -365,7 +382,7 @@ class HeadFit:
         return self._closed(poses, kept, settled & ~going)
 
     def _errors(self, pose, kept) -> tuple[np.ndarray, float]:
-        """One standard deviation of each of the six numbers, times the misfit where that is above 1; and the misfit."""
+        """The noise: one standard deviation of each of the six numbers that is new in each set, times the misfit where that is above 1; and the misfit."""
         off, sigma, by_place, by = (v[0][kept] for v in self._look(self._plain(pose)[None]))
         n, point = len(off), self.point[kept]
         weight = np.repeat(1 / sigma**2, 2)

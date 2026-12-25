@@ -69,10 +69,10 @@ def test_the_golden_files_hold_what_their_names_say():
     assert sorted(row.why for row in every.signals) == list(range(12)) == sorted(p.Why)
     assert (every.head.state, every.head.why, every.head.deg, every.head.provisional) == (2, 11, None, True)
     head, left = (p.unpack(_bytes(n)).head for n in ("step_head", "step_head_left"))
-    assert head == p.PageHead(0, 0, (12.3457, -4.0, 0.0), (0.8, 1.25, 2.0), False, None)
-    assert left == p.PageHead(0, 0, (71.5, 3.25, -8.75), (0.0001, 3.5, 4.0625), True, "left")
+    assert head == p.PageHead(0, 0, (12.3457, -4.0, 0.0), (0.8, 1.25, 2.0), (0.7, 0.25, 2.0), False, None)
+    assert left == p.PageHead(0, 0, (71.5, 3.25, -8.75), (0.0001, 3.5, 4.0625), (0.0001, 0.5, 4.0625), True, "left")
     turned = p.unpack(_bytes("step_head_turned")).head
-    assert turned == p.PageHead(2, 7, None, None, False, "right"), "a face lost after a turn says the side, no angle"
+    assert turned == p.PageHead(2, 7, None, None, None, False, "right"), "a face lost after a turn says the side, no angle"
     assert p.unpack(_bytes("step_example")).head is None
     two = p.unpack(_bytes("step_two_states"))
     assert [s.state for s in two.states].count(p.State.ON) == 2
@@ -119,11 +119,11 @@ def test_the_bytes_are_these():
         b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[],"today_from_us":null}],"head":null}' % ident
     )
     whole = p.pack_step(step)
-    turned = dataclasses.replace(step, head=p.PageHead(0, 0, (30, -2.5, 0), (1.5, 0.00002, 2), True, "right"))
+    turned = dataclasses.replace(step, head=p.PageHead(0, 0, (30, -2.5, 0), (1.5, 0.00002, 2), (1.25, 0.00001, 0.5), True, "right"))
     assert p.pack_step(turned) == whole.replace(b'"head":null', b'"head":{"state":0,"why":0,"deg":[30.0,-2.5,0.0],'
-                                                b'"deg_error":[1.5,0.0001,2.0],"provisional":true,"side":"right"}')
-    lost = dataclasses.replace(step, head=p.PageHead(2, 10, None, None, False, None))
-    assert p.pack_step(lost) == whole.replace(b'"head":null', b'"head":{"state":2,"why":10,"deg":null,"deg_error":null,'
+                                                b'"deg_error":[1.5,0.0001,2.0],"deg_noise":[1.25,0.0001,0.5],"provisional":true,"side":"right"}')
+    lost = dataclasses.replace(step, head=p.PageHead(2, 10, None, None, None, False, None))
+    assert p.pack_step(lost) == whole.replace(b'"head":null', b'"head":{"state":2,"why":10,"deg":null,"deg_error":null,"deg_noise":null,'
                                               b'"provisional":false,"side":null}')
 
 
@@ -208,19 +208,21 @@ def test_a_state_that_breaks_a_rule_is_refused(state, match):
         p.pack_step(dataclasses.replace(STEP, states=(state,) + STEP.states[1:]))
 
 
-HEAD = p.PageHead(0, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), False, None)
-LOST = p.PageHead(2, 5, None, None, False, None)
+HEAD = p.PageHead(0, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), (0.25, 0.25, 0.25), False, None)
+LOST = p.PageHead(2, 5, None, None, None, False, None)
 
 
 @pytest.mark.parametrize(("head", "change", "match"), [
     (HEAD, dict(state=1), "0 or 2"), (HEAD, dict(state=3), "state"), (HEAD, dict(state=2), "state 2 with why 0"),
     (HEAD, dict(why=5), "state 0 with why 5"), (LOST, dict(why=0), "state 2 with why 0"), (LOST, dict(why=12), "why"),
-    (HEAD, dict(deg=None), "deg"), (HEAD, dict(deg_error=None), "deg_error"),
+    (HEAD, dict(deg=None), "deg"), (HEAD, dict(deg_error=None), "deg_error"), (HEAD, dict(deg_noise=None), "deg_noise"),
+    (HEAD, dict(deg_noise=(0.25, 0.51, 0.25)), "more than"), (HEAD, dict(deg_noise=(0.0, 0.25, 0.25)), "above 0"),
     (HEAD, dict(deg=(1.0, 2.0)), "deg"), (HEAD, dict(deg=(1.0, None, 2.0)), "deg"),
     (HEAD, dict(deg=(1.0, math.nan, 2.0)), "deg"), (HEAD, dict(deg_error=(1.0, math.nan, 2.0)), "deg_error"),
     (HEAD, dict(deg_error=(1.0, 0.0, 2.0)), "above 0"), (HEAD, dict(deg_error=(1.0, 1.0, -2.0)), "above 0"),
     (HEAD, dict(side="up"), "side"), (HEAD, dict(side=True), "side"), (HEAD, dict(provisional=1), "provisional"),
     (LOST, dict(deg=(0.0, 0.0, 0.0)), "deg"), (LOST, dict(deg_error=(1.0, 1.0, 1.0)), "deg_error"),
+    (LOST, dict(deg_noise=(1.0, 1.0, 1.0)), "deg_noise"),
     (LOST, dict(side="up"), "side"),
 ])
 def test_a_head_that_breaks_a_rule_is_refused(head, change, match):

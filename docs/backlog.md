@@ -28,7 +28,6 @@ Closing one removes its line in the commit that does the work.
 
 ## Waiting on the PI
 - **XA-024** Day notes with each session (medication, health, implant, handler code, cage mates, time in chair, food, cycle day), sleep the night before, saliva cortisol: asked on 2026-12-25, not answered. — 2026-12-25, [the literature](research/2026-12-25-what-to-measure-context.md) — waits on: the PI
-- **XA-025** Should the head's errors in the message hold the calibration's and the zero's fixed offset too, or name it apart? They are of chance alone, so with all three cameras the true head is outside twice them more often than not, and `head_in` does not allow for it. — 2026-12-25, [the record](measurements/simulation/2026-12-25-head.md) — waits on: the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — building by [the plan](superpowers/plans/2026-12-24-head-tracking.md), Tasks 1 to 9 built — waits on: the PI's yes to a sketch, for Task 10
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 

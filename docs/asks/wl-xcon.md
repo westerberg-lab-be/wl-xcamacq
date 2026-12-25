@@ -17,12 +17,13 @@ first.
   (something of the rig stands in its view). **Two reasons:** 10 *blocked* and 11 *too rough*.
 - **The head,** in every record: `head_state` and `head_why` (its reason when not measured), `head_flags` (bit 0: its
   shape is provisional), `head_cameras`, `head_used` and `head_left_out` (what it was judged from), `head_mm` and
-  `head_deg` (place, and turn, nod and tilt), each with its error in `head_mm_error` and `head_deg_error`. The contract
+  `head_deg` (place, and turn, nod and tilt), each with its **total** error in `head_mm_error` and `head_deg_error`, and the
+  part of that error that is new in each set in `head_mm_noise` and `head_deg_noise`. Judge where the head is or points by the total, and whether it moved by the noise. The contract
   gives the frame, the units and the signs. It is where the head points, never where the eyes look. Without a calibration
   or a head shape it always says not measured, reason 5 or 6.
 - **`head` in the table:** the head shape (`shape`) and the calibration (`calibration`) it was judged by, each "" when
   there is none.
-- **A record starts with 100 fixed bytes,** and the offsets after `status` have moved.
+- **A record starts with 124 fixed bytes,** and the offsets after `status` have moved.
 
 **A reader of its own, in the Rust trial engine, where eye windows live** (the design's §5: the reader, the
 signals-as-windows and the "not measured" rule live wherever wl-xcon's eye windows live, and after the trial-engine

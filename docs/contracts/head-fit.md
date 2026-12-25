@@ -80,27 +80,38 @@ ball around a place behind the eyes, half as far as the shape's farthest point i
 
 ## The errors
 
-- **One standard deviation of each number,** from the fit's own matrix, **times the misfit where that is above 1**:
+Each number is sent with two, each one standard deviation: **the total error** (`mm_error`, `deg_error`), and **the noise** (`mm_noise`,
+`deg_noise`), the part of it that is new in each set.
+
+**The noise:**
+- **It comes** from the fit's own matrix, **times the misfit where that is above 1**:
   `sqrt(sum / (2 n - 6))` for n points used.
 - **A point's error in the shape is one error, whichever cameras see it.** Two cameras that see the same ear do not
   halve what is not known of the ear. So the matrix takes each point's `error_mm` as shared among the cameras, and
   `point_px` as each camera's own. Taken as apart, the errors come out too small with three cameras
   (`test_the_claimed_errors_hold`).
+- **"The rule" above compares heads by their noise:** they are heads of one set, and the fixed offset is in all of them.
 - **The angles' errors are worked out at the head found:** the same small error of direction is `1 / cos(nod)` times
   as large in the turn.
 - **The limit of the angles.** At a nod of 90 degrees turn and tilt are one movement and cannot be told apart.
   **Beyond 75 degrees up or down the head is not measured, why 7**, also when it is seen well. The turn runs from -180
   to 180 and jumps between them.
-- **What is not in these errors:**
-  - **the zero of the shape.** `zero_error_deg` of the shape file is a fixed amount for the animal, the same in every
-    set. It is not added here. What needs the true direction, as `facing` does (`signals.md`), adds it. Whether the head moves
-    or holds still does not depend on it;
-  - **what the calibration and the shape are off by**, in place and in direction: the same in every set, or nearly. The errors
-    here are of chance alone. With all three cameras chance is the smaller part, so **the true head lies outside twice these
-    errors more often than not** (`tests/test_head_session.py`; the record under `docs/measurements/simulation/`). The
-    calibration's own errors are in its `.made.json`; the message holds none;
-  - a camera that was moved since;
-  - skin that moves over the skull.
+
+**The total** is, for each number, the root of the sum of the squares of its noise and of the fixed offset, which stays the same from set to set:
+- **in the angles,** the calibration's `direction_error_deg`, about the rig's axes, and the shape's `zero_error_deg`, about the head's own.
+  Straight ahead they simply add to each angle's square. With the head turned or nodded each is a turn about another axis than the angle's,
+  and is worked out at the head found;
+- **in the place,** the calibration's `place_error_mm`, the shape's `zero_error_mm`, and what the calibration's error of direction moves a
+  head by that is away from the usual place: 0.25 degrees over 100 mm are 0.4 mm;
+- **the two files say what these assume** (`calibration.md`, `head-shape.md`).
+- **The total does not get smaller by averaging,** nor with more cameras, below the fixed offset. A mean over many sets has the noise reduced
+  at best, and only when it is new in each set.
+
+**What is in neither:**
+- `square_mm` that is wrong (`../calibrating.md`), and marks held worse than the board's file says;
+- what a shape from video cannot know: skin is not bone (`head-shape.md`);
+- a camera that was moved since;
+- skin that moves over the skull.
 
 ## When there is no head, and why
 

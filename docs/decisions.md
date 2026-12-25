@@ -61,6 +61,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-25 | Each session also keeps the booth's temperature and humidity, its door open or closed, and the animal's weight and fluid of the day; other packages own these | "Temperature and humidity, Booth door open or closed, Body weight and fluid that day" |
 | 2026-12-25 | Also taken from what the rig already has: eye state and eye drift in fixation, the whole face with the ears, movement in every image, a drowsiness score (checked before anyone relies on it), and engagement from the trial data ([the literature](research/2026-12-25-what-to-measure-behavior.md)) | "Eye state and eye drift, Whole face with ears, Movement and drowsiness, Engagement in the task" |
 | 2026-12-25 | To look into, nothing ordered: a heat camera for the nose, force in the lever or joystick, force under the chair. No ultrasound microphone; no light color or carbon dioxide sensor on the booth board | "Heat camera for the nose, Force in lever or joystick, Force under the chair"; "Neither" |
+| 2026-12-25 | The head's stated error is the total one, with the fixed offset of the calibration and of the shape's zero in it; the noise part is sent beside it (closes XA-025) | "Total, with noise apart" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

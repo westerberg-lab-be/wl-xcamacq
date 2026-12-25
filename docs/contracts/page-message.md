@@ -66,7 +66,7 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
      "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"shaking","against":"today","factor":2.4}],
                 "out":[{"source":"body_l","why":1}],"usual":["past","today"],
                 "today_from_us":U}, ... ×3],
-     "head":{"state":0,"why":0,"deg":[12.5,-4.0,1.0],"deg_error":[0.8,1.2,2.0],"provisional":false,"side":null}}
+     "head":{"state":0,"why":0,"deg":[12.5,-4.0,1.0],"deg_error":[0.8,1.2,2.0],"deg_noise":[0.4,0.6,1.5],"provisional":false,"side":null}}
 
 | Key | Meaning |
 |---|---|
@@ -103,14 +103,15 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
   - `state` is 0 measured or 2 not measured, as that message's `head_state`, and never 1.
   - `deg` is turn, nod and tilt in degrees, in the signals message's frame and signs: turn positive to the animal's left,
     nod positive up, tilt positive toward its right shoulder. It is a head direction, never where the eyes look.
-  - `deg_error` is their error, one standard deviation, each above 0. **An error that rounds to 0 is written `0.0001`:**
-    never `0.0`, which would say "exact".
+  - `deg_error` is their **total** error, one standard deviation, each above 0: how far off the truth they may be. **It is the one a page
+    shows.** `deg_noise` is the part of it that is new in each set, above 0 and never more than the total
+    (`signals-message.md`). **An error or a noise that rounds to 0 is written `0.0001`:** never `0.0`, which would say "exact".
   - `provisional` is true when the head shape is.
   - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
     either state: a face is often lost by the turn, and then the side is told and no angle. It is the side of
     the `turned` signal (`signals.md`) that is on in the set the head is of; `null` when none is, when both are, or when the
     signal file has no such signal. So with no head found, a side camera without a picture gives no side.
-  - **Not measured, `deg` and `deg_error` are `null`** and `why` says the reason: never the last value, and never a
+  - **Not measured, `deg`, `deg_error` and `deg_noise` are `null`** and `why` says the reason: never the last value, and never a
     zero that reads as one.
   - The head's place in mm is not sent here; the signals message has it.
 - **How the states are judged,** and which set's state a step carries: `states.md`.

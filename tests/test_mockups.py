@@ -153,8 +153,8 @@ def on(since_us=0, *sources):
 
 
 #: In every step of these tests unless one says otherwise: the page has no place for a head yet, and is not upset by one.
-HEAD = m.PageHead(0, 0, (31.5, -4.0, 2.25), (1.5, 2.0, 3.0), True, None)
-HEAD_LOST = m.PageHead(2, 10, None, None, False, None)
+HEAD = m.PageHead(0, 0, (31.5, -4.0, 2.25), (1.5, 2.0, 3.0), (0.5, 1.0, 1.5), True, None)
+HEAD_LOST = m.PageHead(2, 10, None, None, None, False, None)
 FACTORS = (("body_left", "sessions", 2.4), ("body_left", "today", 1.9))
 
 

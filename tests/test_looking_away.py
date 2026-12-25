@@ -121,7 +121,7 @@ def test_a_side_camera_without_a_picture_is_no_sign_of_a_turned_head(tmp_path):
 
 def test_a_head_known_too_roughly_is_not_called_facing(tmp_path):
     """Not turned, but where its line meets the screen is not known: not measured, never "off"."""
-    s = script([head(deg_error=3.95, mm_error=0.0)] * 20 + [head(deg_error=2.9, mm_error=30.0, turn=20.0)] * 20)
+    s = script([head(deg_error=4.05, mm_error=0.0)] * 20 + [head(deg_error=2.9, mm_error=30.0, turn=20.0)] * 20)
     states = both(tmp_path, s)
     assert of(states, slice(20, None)) == {(NM, 11)}
     assert out(states, slice(20, None)) == {(("facing_screen", 11),)}

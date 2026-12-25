@@ -107,7 +107,9 @@ void angles(Writer& w, const std::array<double, 3>& values, bool error) {
 void head_of(Writer& w, const PageHead& h) {
   const bool measured = h.state == kOff;
   w.state_and_why(h.state, h.why);
-  w.require(h.state != kOn && h.deg.has_value() == measured && h.deg_error.has_value() == measured);
+  w.require(h.state != kOn && h.deg.has_value() == measured && h.deg_error.has_value() == measured &&
+            h.deg_noise.has_value() == measured);
+  for (std::size_t i = 0; measured && w.ok && i < 3; ++i) w.require((*h.deg_noise)[i] <= (*h.deg_error)[i]);
   w.require(!h.side || *h.side <= Side::right);
   if (!w.ok) return;
   w.raw("{\"state\":");
@@ -118,6 +120,8 @@ void head_of(Writer& w, const PageHead& h) {
   if (h.deg) angles(w, *h.deg, false); else w.raw("null");
   w.raw(",\"deg_error\":");
   if (h.deg_error) angles(w, *h.deg_error, true); else w.raw("null");
+  w.raw(",\"deg_noise\":");
+  if (h.deg_noise) angles(w, *h.deg_noise, true); else w.raw("null");
   w.raw(h.provisional ? ",\"provisional\":true" : ",\"provisional\":false");
   w.raw(!h.side ? ",\"side\":null}" : *h.side == Side::left ? ",\"side\":\"left\"}" : ",\"side\":\"right\"}");
 }

@@ -97,7 +97,7 @@ def _every_why() -> p.PageStep:
                     (p.PageOut("body_l", p.Why.LEARNING), p.PageOut("shaking", p.Why.SOUND_INPUT))),
         _looking_away(),
     )
-    head = p.PageHead(p.State.NOT_MEASURED, p.Why.TOO_ROUGH, None, None, True, None)
+    head = p.PageHead(p.State.NOT_MEASURED, p.Why.TOO_ROUGH, None, None, None, True, None)
     return _step(example_table(), rows, states, head=head)
 
 
@@ -126,19 +126,19 @@ def _out_and_usual() -> p.PageStep:
 
 def _head() -> p.PageStep:
     """A head measured, its shape not provisional, a whole number and a negative among its angles."""
-    head = p.PageHead(p.State.OFF, p.Why.NONE, (12.345678, -4, 0.00004), (0.8, 1.25, 2), False, None)
+    head = p.PageHead(p.State.OFF, p.Why.NONE, (12.345678, -4, 0.00004), (0.8, 1.25, 2), (0.7, 0.25, 1.99999), False, None)
     return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
 
 
 def _head_left() -> p.PageStep:
     """A provisional shape, a head turned to its left, and an error too small for four decimals: never written 0.0."""
-    head = p.PageHead(p.State.OFF, p.Why.NONE, (71.5, 3.25, -8.75), (0.00001, 3.5, 4.0625), True, "left")
+    head = p.PageHead(p.State.OFF, p.Why.NONE, (71.5, 3.25, -8.75), (0.00002, 3.5, 4.0625), (0.00001, 0.5, 4.0625), True, "left")
     return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
 
 
 def _head_turned() -> p.PageStep:
     """A head whose face was lost after it turned to its right: no angle, but the side."""
-    head = p.PageHead(p.State.NOT_MEASURED, p.Why.LIKELIHOOD, None, None, False, "right")
+    head = p.PageHead(p.State.NOT_MEASURED, p.Why.LIKELIHOOD, None, None, None, False, "right")
     return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
 
 

@@ -58,9 +58,9 @@ message::Head turned(float turn) {
   head.state = 0;
   head.why = 0;
   head.mm = {0, 0, 0};
-  head.mm_error = {0.2f, 0.2f, 0.2f};
+  head.mm_error = head.mm_noise = {0.2f, 0.2f, 0.2f};
   head.deg = {turn, 0, 0};
-  head.deg_error = {0.8f, 0.8f, 0.8f};
+  head.deg_error = head.deg_noise = {0.8f, 0.8f, 0.8f};
   return head;
 }
 

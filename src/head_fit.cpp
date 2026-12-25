@@ -197,6 +197,10 @@ HeadFit::HeadFit(const Calibration* calibration, const Shape* shape, const std::
 
   calibration_ = *calibration;
   points_ = shape->points();
+  place_mm_ = calibration->data().place_error_mm;
+  direction_deg_ = calibration->data().direction_error_deg;
+  zero_deg_ = {shape->zero_error_deg()[1], shape->zero_error_deg()[0], shape->zero_error_deg()[2]};
+  zero_mm_ = shape->zero_error_mm();
   for (const HeadPoint& p : points_) middle_mm_ = std::max(middle_mm_, std::sqrt(dot(p.mm, p.mm)) / 2);
   std::vector<bool> known(points_.size(), false);
   for (std::size_t slot = 0; slot < kSlots; ++slot) {
@@ -524,7 +528,26 @@ bool HeadFit::mirrored(const Pose& pose, const Kept& kept, std::size_t slot, Pos
   return place(out);
 }
 
-/// One standard deviation of the place and the angles, from the fit's own matrix, times the misfit where that is above 1.
+namespace {
+
+/// A small turn w is what turn, nod and tilt do together: about y, about -x turned with the head's turn, and about the
+/// head's own z. Solved for the three, each angle's share of w. False at a nod of 90 degrees, where two are one.
+bool shares(const Mat3& R, std::array<Vec3, 3>& share) noexcept {
+  const Vec3 of_turn{0, 1, 0};
+  const double sideways = std::hypot(R[0][2], R[2][2]);  // the nod's cosine
+  if (!(sideways > 0)) return false;
+  const Vec3 of_nod{-R[2][2] / sideways, 0, R[0][2] / sideways};
+  const Vec3 of_tilt{R[0][2], R[1][2], R[2][2]};
+  const double whole = dot(of_turn, cross(of_nod, of_tilt));
+  share = {cross(of_nod, of_tilt), cross(of_tilt, of_turn), cross(of_turn, of_nod)};
+  for (Vec3& each : share)
+    for (double& v : each) v /= whole;
+  return true;
+}
+
+}  // namespace
+
+/// One standard deviation of the place and the angles that is new in each set, from the fit's own matrix, times the misfit where that is above 1.
 bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexcept {
   Look& at = looks_[0];
   look(end.pose, at);
@@ -557,20 +580,13 @@ bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexce
   }
   misfit = std::sqrt(cost(at, at, end.kept, kInfinite) / static_cast<double>(2 * (count_ - end.left_out) - 6));
 
-  // A small turn w is what turn, nod and tilt do together: about y, about -x turned with the head's turn, and about the
-  // head's own z. Solved for the three, each angle's share of w:
-  const Vec3 of_turn{0, 1, 0};
-  const double sideways = std::hypot(end.pose.R[0][2], end.pose.R[2][2]);  // the nod's cosine
-  if (!(sideways > 0)) return false;
-  const Vec3 of_nod{-end.pose.R[2][2] / sideways, 0, end.pose.R[0][2] / sideways};
-  const Vec3 of_tilt{end.pose.R[0][2], end.pose.R[1][2], end.pose.R[2][2]};
-  const double whole = dot(of_turn, cross(of_nod, of_tilt));
-  const std::array<Vec3, 3> share{cross(of_nod, of_tilt), cross(of_tilt, of_turn), cross(of_turn, of_nod)};
+  std::array<Vec3, 3> share{};
+  if (!shares(end.pose.R, share)) return false;
   for (std::size_t i = 0; i < 6; ++i) {
     Vec6 pick{};
     if (i < 3) pick[3 + i] = 1;
     else
-      for (std::size_t j = 0; j < 3; ++j) pick[j] = share[i - 3][j] / whole;
+      for (std::size_t j = 0; j < 3; ++j) pick[j] = share[i - 3][j];
     const Vec6 by = solved(half, pick);
     double variance = 0;
     for (std::size_t a = 0; a < 6; ++a)
@@ -580,6 +596,25 @@ bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexce
     (i < 3 ? mm : deg)[i % 3] = i < 3 ? error : error * kDegrees;
   }
   return true;
+}
+
+void HeadFit::add_fixed(const Pose& pose, Vec3& mm, Vec3& deg) const noexcept {
+  std::array<Vec3, 3> share{};
+  if (!shares(pose.R, share)) return;  // no head is sent there
+  Vec3 by_turn = direction_deg_;  // what a turn of the frame moves the head by, mm a mm away
+  for (double& v : by_turn) v /= kDegrees;
+  for (std::size_t i = 0; i < 3; ++i) {
+    const std::size_t j = (i + 1) % 3, k = (i + 2) % 3;
+    mm[i] = std::sqrt(mm[i] * mm[i] + place_mm_[i] * place_mm_[i] + zero_mm_ * zero_mm_ + by_turn[j] * by_turn[j] * pose.t[k] * pose.t[k] +
+                      by_turn[k] * by_turn[k] * pose.t[j] * pose.t[j]);
+    double variance = deg[i] * deg[i];
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      const double frame = share[i][axis] * direction_deg_[axis];
+      const double zero = (share[i][0] * pose.R[0][axis] + share[i][1] * pose.R[1][axis] + share[i][2] * pose.R[2][axis]) * zero_deg_[axis];
+      variance += frame * frame + zero * zero;
+    }
+    deg[i] = std::sqrt(variance);
+  }
 }
 
 void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
@@ -696,8 +731,13 @@ void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
   out.left_out = static_cast<std::uint8_t>(end.left_out);
   for (std::size_t i = 0; i < 3; ++i) {
     out.mm[i] = static_cast<float>(end.pose.t[i]);
-    out.mm_error[i] = static_cast<float>(mm[i]);
+    out.mm_noise[i] = static_cast<float>(mm[i]);
     out.deg[i] = static_cast<float>(angle[i]);
+    out.deg_noise[i] = static_cast<float>(deg[i]);
+  }
+  add_fixed(end.pose, mm, deg);
+  for (std::size_t i = 0; i < 3; ++i) {
+    out.mm_error[i] = static_cast<float>(mm[i]);
     out.deg_error[i] = static_cast<float>(deg[i]);
   }
 }

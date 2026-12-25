@@ -221,5 +221,5 @@ class Steps:
             return None
         provisional = bool(self.head.flags & message.HEAD_PROVISIONAL)
         if self.head.state == message.State.NOT_MEASURED:
-            return pagemsg.PageHead(int(message.State.NOT_MEASURED), self.head_why, None, None, provisional, self.side)
-        return pagemsg.PageHead(0, 0, self.head.deg, self.head.deg_error, provisional, self.side)
+            return pagemsg.PageHead(int(message.State.NOT_MEASURED), self.head_why, None, None, None, provisional, self.side)
+        return pagemsg.PageHead(0, 0, self.head.deg, self.head.deg_error, self.head.deg_noise, provisional, self.side)

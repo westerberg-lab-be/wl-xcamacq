@@ -718,7 +718,10 @@ class Signals:
 
     def _of_head(self, r: int, set_: int, keypoints, status, head: Head) -> tuple[bool, int]:
         rule = self.set.rules[r]
-        numbers = tuple(float(np.float32(v)) for v in (*head.mm, *head.deg, *head.mm_error, *head.deg_error))
+        # Between two heads the fixed offset cancels, and the noise is left; against the world all of it counts.
+        errors = ((*head.mm_noise, *head.deg_noise) if rule.kind in ("head_still", "head_turning")
+                  else (*head.mm_error, *head.deg_error))
+        numbers = tuple(float(np.float32(v)) for v in (*head.mm, *head.deg, *errors))
         measured = head.state == State.OFF and all(map(math.isfinite, numbers))
         at, error = numbers[:6], numbers[6:]
         lost = False  # no head was found, with the pictures there
@@ -761,8 +764,7 @@ class Signals:
         if rule.kind != "facing":
             return error[3]
         place = math.degrees(math.atan2(max(error[:3]), math.dist(self._screen_center(), at[:3])))
-        zero = max(self.shape.zero_error_deg[:2])
-        return math.sqrt(max(error[3:5]) ** 2 + place ** 2 + zero ** 2)
+        return math.sqrt(max(error[3:5]) ** 2 + place ** 2)
 
     def _screen_center(self) -> list[float]:
         return np.mean(np.array(self.calibration.screen, float), axis=0).tolist()

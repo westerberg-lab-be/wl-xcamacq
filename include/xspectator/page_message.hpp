@@ -74,12 +74,13 @@ struct PageState {
   std::optional<std::int64_t> today_from_us{};   // lab time from which its "today" counts; none: not in use, or unknown
 };
 
-/// The head of a step, not measured as made here. Measured (state 0): both arrays, the errors above 0. Not measured
-/// (state 2): a why, and neither array. Either may have a side.
+/// The head of a step, not measured as made here. Measured (state 0): every array, the errors above 0 and the noise
+/// at most the total. Not measured (state 2): a why, and no array. Either may have a side.
 struct PageHead {
   std::uint8_t state = 2, why = 5;                 // message::State, never on; message::Why, kWhyNoData
   std::optional<std::array<double, 3>> deg{};        // turn, nod, tilt
-  std::optional<std::array<double, 3>> deg_error{};  // one standard deviation
+  std::optional<std::array<double, 3>> deg_error{};  // the total error, one standard deviation
+  std::optional<std::array<double, 3>> deg_noise{};  // the part of it that is new in each set
   bool provisional = false;                          // the head shape is
   std::optional<Side> side{};                        // of a head turned away
 };

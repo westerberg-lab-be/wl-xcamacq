@@ -14,7 +14,7 @@ import head_replay as hr
 import signals_replay as rp
 import test_calibration as tc
 from head_replay import ALL_SETS, FACES, FRONT, HEAD, LEFT, RIGHT, SETTINGS
-from wl_xspectator import headref, headshape, message, signalsref
+from wl_xspectator import calibrate, headref, headshape, message, signalsref
 from wl_xspectator.message import State, Status, Why
 
 NAMES = HEAD.shape.names
@@ -48,16 +48,16 @@ def reference(settings=SETTINGS) -> headref.HeadFit:
 
 
 def errors_off(found: np.ndarray, heads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Which heads were measured, and how far each of their six numbers is from the truth, in its own claimed error."""
+    """Which heads were measured, and how far each of their six numbers is from the truth, in the noise it claims: the calibration and the shape are the true ones here, so there is no fixed offset."""
     ok = found["state"] == State.OFF
     mm, deg = hr.off(found[ok], heads[ok])
-    return ok, np.concatenate([np.abs(mm) / found["mm_error"][ok], np.abs(deg) / found["deg_error"][ok]], axis=1)
+    return ok, np.concatenate([np.abs(mm) / found["mm_noise"][ok], np.abs(deg) / found["deg_noise"][ok]], axis=1)
 
 
 def assert_none(found: np.ndarray, why: int = Why.LIKELIHOOD) -> None:
     """Not measured, for `why`, with no number, no camera and no count."""
     assert (found["state"] == State.NOT_MEASURED).all() and (found["why"] == why).all()
-    for key in ("mm", "mm_error", "deg", "deg_error"):
+    for key in ("mm", "mm_error", "mm_noise", "deg", "deg_error", "deg_noise"):
         assert np.isnan(found[key]).all()
     for key in ("cameras", "used", "left_out"):
         assert (found[key] == 0).all()
@@ -162,8 +162,9 @@ def test_with_noise_the_reference_says_the_same(tmp_path, slots):
         if said.state != State.OFF:
             continue
         measured += 1
-        assert np.abs(cpp["mm"] - said.mm) == pytest.approx(np.zeros(3), abs=0.1 * min(said.mm_error))
-        assert np.abs((cpp["deg"] - said.deg + 180) % 360 - 180) == pytest.approx(np.zeros(3), abs=0.1 * min(said.deg_error))
+        assert np.abs(cpp["mm"] - said.mm) == pytest.approx(np.zeros(3), abs=0.1 * min(said.mm_noise))
+        assert np.abs((cpp["deg"] - said.deg + 180) % 360 - 180) == pytest.approx(np.zeros(3), abs=0.1 * min(said.deg_noise))
+        assert (*cpp["mm_noise"], *cpp["deg_noise"]) == pytest.approx((*said.mm_noise, *said.deg_noise), rel=0.01)
         assert (*cpp["mm_error"], *cpp["deg_error"]) == pytest.approx((*said.mm_error, *said.deg_error), rel=0.01)
     assert measured >= 5
 
@@ -210,7 +211,7 @@ def test_a_point_swapped_left_for_right_is_left_out_and_counted(tmp_path):
         both = (found["state"] == State.OFF) & (clean["state"] == State.OFF)
         assert both.mean() > 0.9
         assert (found["left_out"][both] - clean["left_out"][both] == count).mean() > 0.98
-        pulled = np.abs(found["deg"] - clean["deg"])[both] / clean["deg_error"][both]
+        pulled = np.abs(found["deg"] - clean["deg"])[both] / clean["deg_noise"][both]
         assert pulled.max() < 2, "without the point, not pulled by it"
 
 
@@ -242,7 +243,7 @@ def test_beyond_a_nod_of_75_degrees_there_is_no_head(tmp_path):
     assert ok.sum() > 50 and (np.abs(found["deg"][ok, 1]) <= 75).all()
     assert not ok[np.abs(heads[:, 4]) > 82].any()
     assert (z > 4).any(axis=1).mean() < 0.02
-    assert np.median(found["deg_error"][ok, 0]) > 1.5 * np.median(found["deg_error"][ok, 1])
+    assert np.median(found["deg_noise"][ok, 0]) > 1.5 * np.median(found["deg_noise"][ok, 1])
 
 
 # ---- The claimed errors ---------------------------------------------------------------------------------------------
@@ -259,6 +260,31 @@ def test_the_claimed_errors_hold(tmp_path, slots):
     within = (z < 2).mean(axis=0)
     assert (within > 0.93).all() and (within < 0.99).all(), within
     assert (z > 4).any(axis=1).mean() <= 0.003
+
+
+@pytest.mark.parametrize("slots", [(LEFT,), (FRONT,), FACES], ids=lambda s: "".join(map(str, s)))
+def test_the_total_errors_hold_the_fixed_offsets(tmp_path, slots):
+    """Each head seen in a rig whose frame is off by a turn and a shift, with a shape whose zero and origin are off, all drawn from what the two
+    files state: 93 to 99 of 100 heads lie within twice the total error of the true one, over the whole range, for each of the six
+    numbers. What is stated is large here, and different about each axis, so that one taken for another fails."""
+    calibration = dataclasses.replace(tc.example(), place_error_mm=(0.2, 1.0, 3.0), direction_error_deg=(2.0, 0.3, 0.8))
+    shape = dataclasses.replace(HEAD.shape, zero_error_deg=(3.0, 0.3, 1.0), zero_error_mm=2.0)
+    (tmp_path / "shape.json").write_text(headshape.file_text(shape))
+    drawn, rng = hr.random_heads(2000, seed=53), np.random.default_rng(54)
+    found = fit(tmp_path, noisy(drawn, seed=55).only(slots), the_table=hr.table(calibration, shape),
+                calibration=tc.written(tmp_path, calibration), shape=tmp_path / "shape.json")
+    heads = np.empty_like(drawn)
+    for i, one in enumerate(drawn):  # where the head truly is, when the wrong frame and the wrong zero say `one`
+        frame = calibrate._turn(np.radians(rng.normal(0, calibration.direction_error_deg)))
+        R = headshape.rotation(*one[3:])
+        at = one[:3] + rng.normal(0, calibration.place_error_mm) + R @ rng.normal(0, shape.zero_error_mm, 3)
+        heads[i, :3] = frame @ at
+        heads[i, 3:] = headref.angles(frame @ R @ headshape.rotation(*rng.normal(0, shape.zero_error_deg)))
+    ok = found["state"] == State.OFF
+    mm, deg = hr.off(found[ok], heads[ok])
+    within = np.concatenate([np.abs(mm) < 2 * found["mm_error"][ok], np.abs(deg) < 2 * found["deg_error"][ok]], axis=1).mean(axis=0)
+    assert ok.sum() > 900 and (within > 0.93).all() and (within < 0.99).all(), within
+
 
 
 @pytest.mark.parametrize("what", ["missing", "swapped in one camera", "one point off", "all swapped in one camera"])

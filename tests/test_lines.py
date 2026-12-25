@@ -49,7 +49,8 @@ HEAD = message.HeadEntry("scan-a@3", "9f3c0a11d2e47b58")
 
 
 def _head(turn: float, flags: int = 0) -> message.Head:
-    return message.Head(0, 0, flags, 1, 6, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), (turn, -4.0, 0.25), (0.75, 1.5, 2.0))
+    return message.Head(0, 0, flags, 1, 6, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), (0.25, 0.25, 0.25), (turn, -4.0, 0.25),
+                        (0.75, 1.5, 2.0), (0.5, 0.25, 1.0))
 
 
 def _lost(why: int, flags: int = 0) -> message.Head:
@@ -427,8 +428,8 @@ def test_cpp_and_python_agree_on_heads_that_come_and_go(tmp_path, named, seed):
         flags = int(rng.integers(2))
         if named == HEAD and rng.random() < often:
             deg, error = rng.normal(0, 40, 3), rng.exponential(1.0, 3) * rng.choice([1e-5, 1.0], 3) + 1e-9
-            heads.append(message.Head(0, 0, flags, 3, 7, 1, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5),
-                                      tuple(map(float, np.float32(deg))), tuple(map(float, np.float32(error)))))
+            heads.append(message.Head(0, 0, flags, 3, 7, 1, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), (0.25, 0.25, 0.25),
+                                      *(tuple(map(float, np.float32(v))) for v in (deg, error, error * rng.random(3)))))
         else:
             some = whys if inputs.sets[i] // 5 % 2 else [10, 11]
             heads.append(_lost(int(rng.choice(some)) if named == HEAD else int(rng.choice([5, 6])), flags))
@@ -457,10 +458,10 @@ def test_a_step_keeps_the_last_measured_head_of_its_sets(tmp_path):
     _ordered(inputs, order)
     _, steps, _ = _both(tmp_path, _file(tmp_path, {"tongue": TONGUE}), run, inputs, heads=[heads[i] for i in order],
                         named=HEAD)
-    assert steps[0].head == pagemsg.PageHead(0, 0, (20.0, -4.0, 0.25), (0.75, 1.5, 2.0), False, None)
-    assert steps[1].head == pagemsg.PageHead(2, 7, None, None, False, None)
-    assert steps[2].head == pagemsg.PageHead(2, 10, None, None, True, None)
-    assert steps[3].head == pagemsg.PageHead(2, 5, None, None, False, None), "nothing of the step before"
+    assert steps[0].head == pagemsg.PageHead(0, 0, (20.0, -4.0, 0.25), (0.75, 1.5, 2.0), (0.5, 0.25, 1.0), False, None)
+    assert steps[1].head == pagemsg.PageHead(2, 7, None, None, None, False, None)
+    assert steps[2].head == pagemsg.PageHead(2, 10, None, None, None, True, None)
+    assert steps[3].head == pagemsg.PageHead(2, 5, None, None, None, False, None), "nothing of the step before"
 
 
 def test_a_blocked_camera_says_so_in_its_step(tmp_path):

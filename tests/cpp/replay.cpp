@@ -11,10 +11,10 @@
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
 // on its own line. --every is how often each slot is due. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
 // its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown), and
-// --heads its head, the 56 bytes of a pulse record (not measured without it). With --head,
+// --heads its head, the 80 bytes of a pulse record (not measured without it). With --head,
 // HeadFit finds each set's head from its keypoints, the signal file's [head], the calibration (--rig is its rig's
 // cameras, a JSON list of {"role", "serial", "width_px", "height_px"}) and the head shape, and writes it there as those
-// 56 bytes. The signals and the states get that head, the calibration and the shape. What is wrong at open exits 2 with
+// 80 bytes. The signals and the states get that head, the calibration and the shape. What is wrong at open exits 2 with
 // its key, as above. With --states
 // (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
 // is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
@@ -159,7 +159,7 @@ int run(std::map<std::string, std::string>& args) {
     lab = bytes_of(args["--lab"]);
     if (lab.size() != sets.size() / record * 8) throw std::runtime_error("the lab file is not one time a set");
   }
-  static_assert(sizeof(message::Head) == 56);
+  static_assert(sizeof(message::Head) == 80);
   if (args.count("--heads")) {
     heads = bytes_of(args["--heads"]);
     if (heads.size() != sets.size() / record * sizeof(message::Head))
@@ -207,7 +207,7 @@ int run(std::map<std::string, std::string>& args) {
       const message::Head& h = view.head;
       for (const std::uint8_t v : {h.state, h.why, h.flags, h.cameras, h.used, h.left_out, std::uint8_t{0}, std::uint8_t{0}})
         put(found_heads, v);
-      for (const auto* numbers : {&h.mm, &h.mm_error, &h.deg, &h.deg_error})
+      for (const auto* numbers : {&h.mm, &h.mm_error, &h.mm_noise, &h.deg, &h.deg_error, &h.deg_noise})
         for (const float v : *numbers) put(found_heads, v);
     }
     signals.step(number, k, std::span<const std::uint8_t, message::kSlots>(status), view.head, f, states);

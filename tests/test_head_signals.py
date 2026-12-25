@@ -24,7 +24,6 @@ RATE = 100.0
 OFF, ON, NM = 0, 1, 2
 ONE = (1,) * message.SLOTS
 RIG = signalsref.SignalsRig(ONE, tc.example(), hr.HEAD.shape)
-ZERO = max(hr.HEAD.shape.zero_error_deg[:2])
 LEFT, RIGHT, FRONT = hr.FACES
 
 
@@ -32,9 +31,12 @@ def the_table(names=NAMES) -> message.Table:
     return replace(hr.table(), signals=tuple(names))
 
 
-def head(x=0.0, y=0.0, z=0.0, turn=0.0, nod=0.0, tilt=0.0, mm_error=0.2, deg_error=0.8) -> message.Head:
+def head(x=0.0, y=0.0, z=0.0, turn=0.0, nod=0.0, tilt=0.0, mm_error=0.2, deg_error=0.8,
+         mm_noise=None, deg_noise=None) -> message.Head:
+    """`mm_error` and `deg_error` are the total errors, all of it noise unless the noise is given."""
+    mm_noise, deg_noise = (e if n is None else n for n, e in ((mm_noise, mm_error), (deg_noise, deg_error)))
     numbers = [tuple(float(np.float32(v)) for v in three)
-               for three in ((x, y, z), (mm_error,) * 3, (turn, nod, tilt), (deg_error,) * 3)]
+               for three in ((x, y, z), (mm_error,) * 3, (mm_noise,) * 3, (turn, nod, tilt), (deg_error,) * 3, (deg_noise,) * 3)]
     return message.Head(0, 0, 0, 0b10011, 20, 0, *numbers)
 
 
@@ -122,11 +124,10 @@ def test_facing_starts_from_where_the_head_is(tmp_path):
 
 
 def test_facing_counts_every_error_and_only_measures_with_it(tmp_path):
-    """The angle's, the place's and the shape's zero, together against 4 degrees. One at the area's edge that could be
-    outside is still on."""
-    place = 10.0
-    least = math.sqrt(4.0**2 - ZERO**2)
-    both = math.sqrt(4.0**2 - ZERO**2 - math.degrees(math.atan2(place, 570.0)) ** 2)
+    """The angle's and the place's total errors, together against 4 degrees. The shape's zero is in the angle's already, and is not
+    counted twice. One at the area's edge that could be outside is still on."""
+    place, least = 10.0, 4.0
+    both = math.sqrt(4.0**2 - math.degrees(math.atan2(place, 570.0)) ** 2)
     edge = turn_to(50.1)
     heads = [head(turn=edge, mm_error=0.0, deg_error=least - 0.001), head(turn=edge, mm_error=0.0, deg_error=least + 0.001),
              head(mm_error=place, deg_error=both - 0.001), head(mm_error=place, deg_error=both + 0.001),
@@ -134,7 +135,7 @@ def test_facing_counts_every_error_and_only_measures_with_it(tmp_path):
     said = judge(tmp_path, script(heads))
     assert said["facing_target"] == [(ON, 0), (NM, 11), (OFF, 0), (NM, 11), (NM, 11)]
     # The turn's and the nod's errors, the larger of the two; the tilt's says nothing of the line.
-    one = [replace(head(), deg_error=e) for e in ((4.0, 0.5, 0.5), (0.5, 4.0, 0.5), (0.5, 0.5, 4.0))]
+    one = [replace(head(), deg_error=e) for e in ((4.1, 0.5, 0.5), (0.5, 4.1, 0.5), (0.5, 0.5, 4.1))]
     assert judge(tmp_path, script(one))["facing_target"] == [(NM, 11), (NM, 11), (OFF, 0)]
 
 
@@ -186,7 +187,7 @@ def test_still_needs_the_head_in_every_set_of_its_time(tmp_path):
     rest = script([head()] * 100)
     said = judge(tmp_path, rest.without([40]))["still"]
     assert said[39:61] == [(ON, 0)] + [(NM, 1)] * 20 + [(ON, 0)], "a set that never came: no picture"
-    for gone, why in ((none(), 7), (none(Why.LAMP), 2), (head(deg_error=2.01), 11)):
+    for gone, why in ((none(), 7), (none(Why.LAMP), 2), (head(deg_error=2.01), 11), (head(mm_error=2.01), 11)):
         for lost in (range(40, 41), range(40, 60)):
             heads = [gone if s in lost else head() for s in range(100)]
             said = judge(tmp_path, script(heads, seen=[0.0] * 100))["still"]
@@ -364,6 +365,24 @@ def test_a_head_too_rough_gives_no_side_and_no_last_direction(tmp_path):
     assert said["turned_left"] == [(NM, 11), (NM, 7)] == said["turned_right"]
 
 
+# ---- Which of the two errors ----------------------------------------------------------------------------------------
+
+
+def test_against_the_world_the_total_error_counts_and_for_a_change_the_noise(tmp_path):
+    """Where the head is or points is off by the fixed offset too; between two heads of one session that offset cancels. Its limits
+    (`error_most`): 4 and 3 degrees and 3 mm, 2 for still and for turning."""
+    fixed = head(mm_error=9.0, deg_error=9.0, mm_noise=0.2, deg_noise=0.8)
+    said = judge(tmp_path, script([fixed] * 25))
+    for name in ("facing_screen", "facing_target", "in_place", "turned_left", "turned_right"):
+        assert said[name][-1] == (NM, 11), name
+    assert said["still"][-1] == (ON, 0)
+    assert {said[name][-1] for name in ("turning", "turning_toward", "turning_away")} == {(OFF, 0)}
+    # What passes as a movement goes by the noise too: 10 degrees and 5 errors of the difference more.
+    for by, state in ((15.0, NM), (16.0, OFF)):
+        heads = [fixed] * 25 + [replace(fixed, deg=(by, 0.0, 0.0))]
+        assert judge(tmp_path, script(heads, seen=[0.0] * 26))["still"][-1][0] == state
+
+
 # ---- What all of them share -----------------------------------------------------------------------------------------
 
 
@@ -457,7 +476,7 @@ def test_the_signals_get_the_head_that_the_fit_finds(tmp_path):
                   more=[*hr.head_files(tmp_path), "--head", tmp_path / "found.bin"])
     found = np.frombuffer((tmp_path / "found.bin").read_bytes(), hr.FOUND)
     heads = [message.Head(*(int(f[k]) for k in ("state", "why", "flags", "cameras", "used", "left_out")),
-                          *(tuple(f[k].tolist()) for k in ("mm", "mm_error", "deg", "deg_error"))) for f in found]
+                          *(tuple(f[k].tolist()) for k in ("mm", "mm_error", "mm_noise", "deg", "deg_error", "deg_noise"))) for f in found]
     rp.assert_same(said, rp.python(signalsref.load(SIGNALS, table), RATE, inputs_of(s), heads=heads, rig=RIG))
     state = {name: said.state[:, k] for k, name in enumerate(table.signals)}
     assert (state["facing_screen"][:40] == ON).all() and (state["still"][20:40] == ON).all()

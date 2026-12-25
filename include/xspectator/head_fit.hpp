@@ -128,7 +128,10 @@ class HeadFit {
   void close(End& end, const Pose& pose, int rounds) noexcept;
   bool from_behind(const End& end) const noexcept;
   bool mirrored(const Pose& pose, const Kept& kept, std::size_t slot, Pose& out) const noexcept;
+  /// The noise part.
   bool errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexcept;
+  /// The total: the noise part in, and out with what the calibration and the shape's zero are off by, the same in every set.
+  void add_fixed(const Pose& pose, Vec3& mm, Vec3& deg) const noexcept;
 
   std::optional<Calibration> calibration_;
   std::vector<HeadPoint> points_;
@@ -138,6 +141,9 @@ class HeadFit {
   std::size_t keypoints_ = 0;
   std::vector<Source> sources_;
   std::array<bool, message::kSlots> face_{};
+  Vec3 place_mm_{}, direction_deg_{};  // the calibration's fixed errors, along and about the rig's axes
+  Vec3 zero_deg_{};                    // the shape's, about the head's own: nod, turn, tilt
+  double zero_mm_ = 0;                 // and of its origin
   std::array<Vec3, message::kSlots> centers_{};  // each camera's place
   double middle_mm_ = 0;  // how far behind the eyes the head's middle is taken to lie
 

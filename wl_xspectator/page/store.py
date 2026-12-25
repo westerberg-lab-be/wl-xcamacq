@@ -100,7 +100,7 @@ def _filled(table: PageTable, number: int, near: PageStep) -> PageStep:
     lab_us = max(0, near.lab_us + (number - near.step) * STEP_MS * 1000) if near.lab_us else 0
     signal = PageSignal(State.NOT_MEASURED, Why.NO_DATA, None, None)
     state = PageState(State.NOT_MEASURED, Why.NO_DATA, 0, ())
-    head = near.head and PageHead(State.NOT_MEASURED, Why.NO_DATA, None, None, near.head.provisional, None)
+    head = near.head and PageHead(State.NOT_MEASURED, Why.NO_DATA, None, None, None, near.head.provisional, None)
     return PageStep(near.run, near.table_id, number, lab_us, (signal,) * len(table.signals), (state,) * len(STATES),
                     head)
 

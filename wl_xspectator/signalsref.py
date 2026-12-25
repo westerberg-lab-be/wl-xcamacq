@@ -819,13 +819,15 @@ class Signals:
         return None if abs(turn) < rule.from_deg else "left" if turn > 0 else "right"
 
     def _face_lost(self, r: int, set_: int, keypoints, status, why: int) -> tuple[bool, int]:
-        """By the last direction and by the side camera that sees more of the head; not measured where they do not agree."""
+        """By the last direction and by the side camera that sees more of the head; not measured where they do not agree,
+        nor without a picture of both: a camera that gave none does not see less."""
         rule = self.set.rules[r]
-        seen = {}
-        for role, (slot, points) in self.steady.items():
-            there = int(status[slot]) == Status.MEASURED
-            seen[role] = sum(1 for k in points if there and np.isfinite(keypoints[k]).all()
-                             and float(keypoints[k][2]) >= self.set.head.likelihood_floor)
+        without = [int(status[slot]) for slot, _ in self.steady.values() if int(status[slot]) != Status.MEASURED]
+        if without:
+            return False, min((_STATUS_WHY.get(s, 1) for s in without if s != Status.NOT_DUE), default=why)
+        seen = {role: sum(1 for k in points if np.isfinite(keypoints[k]).all()
+                          and float(keypoints[k][2]) >= self.set.head.likelihood_floor)
+                for role, (_, points) in self.steady.items()}
         left, right = (seen[role] for role in FACES[:2])
         nearer = "left" if left > right else "right" if right > left else None
         last, turn = self.direction.get(r, (None, 0.0))

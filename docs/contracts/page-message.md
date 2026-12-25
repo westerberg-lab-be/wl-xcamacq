@@ -109,7 +109,7 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
   - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
     either state: a face is often lost by the turn, and then the side is told and no angle. It is the side of
     the `turned` signal (`signals.md`) that is on in the set the head is of; `null` when none is, when both are, or when the
-    signal file has no such signal.
+    signal file has no such signal. So with no head found, a side camera without a picture gives no side.
   - **Not measured, `deg` and `deg_error` are `null`** and `why` says the reason: never the last value, and never a
     zero that reads as one.
   - The head's place in mm is not sent here; the signals message has it.

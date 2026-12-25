@@ -134,11 +134,12 @@ movement: a difference of two heads is one only from 5 of its own standard devia
   is found,** it is told from what is left, and both of these must hold:
   - the last head measured well enough was turned by `from_deg` or more, at most `last_ms` ago;
   - the side camera of that side sees more steady points of the head than the other side's: points of the shape, at or above
-    the `[head]`'s `likelihood_floor`, in a camera that was measured. So at least one is seen: **an empty chair is never
-    "turned away".**
+    the `[head]`'s `likelihood_floor`. So at least one is seen: **an empty chair is never "turned away".**
 
-  Then that side is on and the other off. When they disagree, or one is missing, both sides are not measured, with the head's
-  reason. From about 168 degrees on both side cameras see as much of the simulated head, and it is not measured.
+  Then that side is on and the other off. When they disagree, or no last head is recent enough, both sides are not measured,
+  with the head's reason. **Both side cameras must have been measured in this set.** One that gave no picture (lost, late,
+  blocked, not due) does not see fewer points, it says nothing: both sides are then not measured, with that camera's reason (the
+  lowest, when both are out), or the head's when the camera was only not due. From about 168 degrees on both side cameras see as much of the simulated head, and it is not measured.
 - **Reasons, in this order:** every face camera blocked (10); no calibration (5); no shape or no `[head]` (6); the head's own;
   too rough (11).
 - **When no face camera is due** in a set, all five keep their state, as below. One that is blocked is never due.
@@ -156,7 +157,7 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 | 5 not calibrated | it reads a pair's 3D points: no rule reads them yet, even with a calibration (the plan's Call 15) |
 | 6 not set | its sound feature is NaN because the feature's band has no edges set |
 | 7 likelihood | no head could be told from the points (`head-fit.md`); or a keypoint whose place it reads has a likelihood below `floor`, or a place or likelihood not finite |
-| 10 blocked | its camera's slot has status 6 (blocked); for the head's kinds, every face camera's |
+| 10 blocked | its camera's slot has status 6 (blocked); for the head's kinds, every face camera's; for `turned` with no head found, a side camera's |
 | 11 too rough | the head's error is above `error_most`, or too large to tell a movement from noise |
 
 The head's kinds have 1, 2, 3, 5, 6 and 7 from the head itself (`head-fit.md`).

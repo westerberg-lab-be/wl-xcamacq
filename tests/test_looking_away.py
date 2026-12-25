@@ -108,6 +108,17 @@ def test_a_head_turned_away_and_lost_still_looks_away(tmp_path):
     assert out(states, slice(130, None)) == {(("facing_screen", 7), ("turned_left", 7), ("turned_right", 7))}
 
 
+def test_a_side_camera_without_a_picture_is_no_sign_of_a_turned_head(tmp_path):
+    """The head was turned to its left and is lost while the right camera gives no picture: it may have turned back."""
+    heads = [AHEAD] * 10 + [head(turn=80.0)] * 80 + [none()] * 40
+    for status, why, turned in ((2, 1, 1), (3, 2, 2), (6, 7, 10), (5, 7, 7)):
+        s = script(heads, seen=[0.0] * 10 + [80.0] * 80 + [120.0] * 40)
+        s.status[90:, 1] = status
+        states = both(tmp_path, s)
+        assert of(states, slice(90, None)) == {(NM, why)}, "the lowest of facing's (7) and the camera's"
+        assert out(states, slice(90, None)) == {(("facing_screen", 7), ("turned_left", turned), ("turned_right", turned))}
+
+
 def test_a_head_known_too_roughly_is_not_called_facing(tmp_path):
     """Not turned, but where its line meets the screen is not known: not measured, never "off"."""
     s = script([head(deg_error=3.95, mm_error=0.0)] * 20 + [head(deg_error=2.9, mm_error=30.0, turn=20.0)] * 20)

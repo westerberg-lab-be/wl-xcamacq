@@ -518,15 +518,25 @@ Signals::Raw Signals::turning(std::size_t r, const Seen& now) noexcept {
   return {false, static_cast<std::uint8_t>(turned > least ? 11 : 0)};
 }
 
-/// By the last direction and by the side camera that sees more of the head; not measured where they do not agree.
+/// By the last direction and by the side camera that sees more of the head; not measured where they do not agree, nor without
+/// a picture of both: a camera that gave none does not see less.
 Signals::Raw Signals::face_lost(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
                                 std::span<const std::uint8_t, message::kSlots> status, std::uint8_t why) const noexcept {
   const Rule& rule = rules_[r];
   const Heads& heads = heads_[r];
   std::array<std::size_t, 2> seen{};
-  for (std::size_t s = 0; s < sides_.size(); ++s)
-    if (status[sides_[s].slot] == static_cast<std::uint8_t>(message::Status::measured))
-      for (std::size_t k : sides_[s].points) seen[s] += measured(keypoints[k], *floor_) ? 1 : 0;
+  bool pictures = true;
+  std::uint8_t out = 0;  // why a side camera is
+  for (std::size_t s = 0; s < sides_.size(); ++s) {
+    const std::uint8_t now = status[sides_[s].slot];
+    if (now != static_cast<std::uint8_t>(message::Status::measured)) {
+      pictures = false;
+      if (now != static_cast<std::uint8_t>(message::Status::not_due)) out = lower(out, why_of_status(now));
+      continue;
+    }
+    for (std::size_t k : sides_[s].points) seen[s] += measured(keypoints[k], *floor_) ? 1 : 0;
+  }
+  if (!pictures) return {false, out ? out : why};
   if (!heads.last || set < *heads.last || set - *heads.last > heads.back) return {false, why};
   if (std::abs(heads.turn) < rule.from_deg || seen[0] == seen[1]) return {false, why};
   const bool left = heads.turn > 0;

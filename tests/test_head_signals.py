@@ -301,7 +301,6 @@ def test_a_face_lost_after_a_turn_is_turned_away_to_that_side(tmp_path, sign, on
     ("the cameras see the other side", 80.0, -120.0, None),
     ("an empty chair", 80.0, None, None),
     ("both side cameras see as much", 80.0, "front", None),
-    ("the side camera is lost", 80.0, 120.0, (2, 0, 5, 5, 0)),
     ("no direction before it", None, 120.0, None),
 ])
 def test_without_evidence_it_is_not_turned_away(tmp_path, why, last, seen, status):
@@ -314,6 +313,38 @@ def test_without_evidence_it_is_not_turned_away(tmp_path, why, last, seen, statu
         s.status[1] = status
     said = judge(tmp_path, s)
     assert said["turned_left"][1] == said["turned_right"][1] == (NM, 7), why
+
+
+@pytest.mark.parametrize("status, why", [(1, 1), (2, 1), (3, 2), (4, 3), (5, 7), (6, 10)])
+@pytest.mark.parametrize("slot", [LEFT, RIGHT])
+def test_a_side_camera_without_a_picture_says_nothing_of_the_side(tmp_path, status, why, slot):
+    """Neither the camera on the side it turned to nor the other one: a camera that gave no picture sees no fewer points, it says
+    nothing. The reason is that camera's; one that was only not due has none, and the head's is given."""
+    s = script([head(turn=80.0), none(), none()], seen=[80.0, 120.0, 120.0])
+    s.status[1, slot] = status
+    s.points[1, _point(slot, hr.HEAD.shape.names[0]):][: len(hr.HEAD.shape.names)] = (math.nan, math.nan, 0)
+    path = tmp_path / "with_any.toml"
+    path.write_text(SIGNALS.read_text() + ANY_TURNED)
+    said = judge(tmp_path, s, path)
+    for name in ("turned_left", "turned_right", "turned"):
+        assert said[name][1] == (NM, why), name
+    assert (said["turned_left"][2], said["turned_right"][2]) == ((ON, 0), (OFF, 0)), "with both pictures it is known again"
+
+
+def test_with_both_side_cameras_out_the_lowest_reason_is_given(tmp_path):
+    s = script([head(turn=80.0), none()], seen=[80.0, 120.0])
+    s.status[1] = (6, 3, 5, 5, 0)
+    said = judge(tmp_path, s)
+    assert said["turned_left"][1] == said["turned_right"][1] == (NM, 2)
+
+
+ANY_TURNED = """
+[signal.turned]
+kind = "any"
+of = ["turned_left", "turned_right"]
+on_after_ms = 0.0
+off_after_ms = 0.0
+"""
 
 
 def _point(slot: int, name: str) -> int:
@@ -443,13 +474,7 @@ def test_the_page_has_the_side_and_no_line(tmp_path):
     heads = [head()] * 5 + [head(turn=80.0)] * 5 + [none()] * 60 + [head()] * 5 + [none()] * 5
     s = script(heads, seen=[0.0] * 5 + [80.0] * 5 + [120.0] * 60 + [0.0] * 5 + [None] * 5)
     path = tmp_path / "with_any.toml"
-    path.write_text(SIGNALS.read_text() + """
-[signal.turned]
-kind = "any"
-of = ["turned_left", "turned_right"]
-on_after_ms = 0.0
-off_after_ms = 0.0
-""")
+    path.write_text(SIGNALS.read_text() + ANY_TURNED)
     table = the_table(signalsref.signal_names(path))
     judge(tmp_path, s, path, steps_file=tmp_path / "steps.jsonl")
     got = [pagemsg.unpack(m) for m in (tmp_path / "steps.jsonl").read_bytes().splitlines()]

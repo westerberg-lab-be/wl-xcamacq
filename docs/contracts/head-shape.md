@@ -17,8 +17,8 @@ toward the screen**, mm, right-handed. **The origin is midway between the eyes.*
 A point `p` of the shape is in the rig at `R p + t`, with `R = Ry(turn) Rx(-nod) Rz(tilt)`, the angles in degrees: turn positive
 to the animal's left, nod positive up, tilt positive toward its right shoulder.
 
-**What "level" is depends on how the shape was made,** below. So the angles of a scan's shape and a video's differ by a fixed
-amount.
+**One zero, however the shape was made:** all angles are 0 when the plane through the orbits' lower edges and the ear canals is level and points
+at the screen. On a scan these four places are marked on the skull; in video, where they show on the skin (below).
 
 ## The file
 
@@ -31,6 +31,7 @@ JSON in UTF-8, one object. Every key is required, and one not listed here is ref
 | `made_from` | `"scan"` or `"video"` |
 | `provisional` | true for a shape from video, false for one from a scan |
 | `accepted_by_person` | whether a person has looked at it and accepted it |
+| `zero_error_deg` | how well the zero is known: one standard deviation of turn, nod and tilt, degrees, each above 0, from the errors of the marks it was made from |
 | `points` | a list of 4 to 36 (below) |
 
 Each point:
@@ -54,37 +55,53 @@ calls after looking at the shape, sets it. Nothing in this repository calls it b
 ## From a scan
 
 `from_marks(marks)`. The marks are points a person marked on the scan's skin surface: a JSON file with `version` and `name` (the
-shape's), `points` (as above, `error_mm` being how well each was marked) and `zero`, which holds four places: `orbit_l` and
+shape's), `points` (as above, `error_mm` being how well each was marked) and `zero`, which holds four places, each with `mm` and `error_mm`: `orbit_l` and
 `orbit_r`, the lower edges of the orbits, and `ear_canal_l` and `ear_canal_r`. All are in mm in the scan's own frame, **which may lie in
 any place and direction**.
 
-- **The zero is the skull's (the PI):** all angles are 0 when the plane of those four is level and points at the screen. x runs along the sum of
+- **The zero is the skull's (the PI).** x runs along the sum of
   the two lines from right to left, y at a right angle to the plane, z ahead from the ear canals to the orbits.
 - **Refused:** a mirrored scan, left and right swapped in all or some of the marks, and orbits given for ear canals. Left, right and front
   come from the names, so up follows from them; the eyes must then lie above the orbits' lower edges, by more than twice their error,
   and every `..._l` point to the left of its `..._r`.
 - **What the marks alone cannot show:** a mirrored scan whose left and right were also named as they look. That is a head that could
   be, and it is taken. Whoever accepts the shape looks for it, by something known to be on one side.
-- `error_mm` is the mark's own. How well the four places of the zero were marked is not in it: 1 mm at one ear canal nods the
-  whole frame by about half a degree on a head of the invented one's size (COMPUTED).
+- `error_mm` is the mark's own. How well the zero is known is apart from it, in `zero_error_deg`: 1 mm at each of the four places
+  gives 1.1, 1.0 and 1.1 degrees on the invented head (COMPUTED).
 
 ## From video
 
-`from_video(sets, calibration, name=, version=)`, until there is a scan. Each set is what the cameras saw at one trigger: slot, name, pixel and the
-pixel's error (`Spot`). It finds the shape and the head's place in every set together, by least squares of the pixels' distances. **The
-size comes from the calibration**, not from the points.
+`from_video(sets, calibration, zero, name=, version=)`, until there is a scan. Each set is what the cameras saw at one trigger: slot, name,
+pixel and the pixel's error (`Spot`). It finds the shape and the head's place in every set together, by least squares of the
+pixels' distances. **The size comes from the calibration**, not from the points. It is always `provisional`.
 
-- **It is always `provisional`.**
-- **Its zero is not the skull's.** The orbits and ear canals are not among the points, so the frame rests on what is: x along the sum of the
-  lines from every `..._r` point to its `..._l`, and **level is the line from the middle of the ears (`ear_..._l`, `ear_..._r`) to the middle of the
-  eyes**. The ears' points are on the skin, above or below the ear canals. So nod is off from a scan's by a fixed amount, not
-  known until a scan is made: 6.7 degrees on the invented head. Turn and tilt differ by as much as the face is uneven. When a scan's
-  shape replaces it, everything set in nod (an area on the screen) is set again.
+**The zero is marked by a person** in some of the pictures of the same sets (`ZeroSpot`: the set, the slot, the place, the pixel and its error). The four places
+are not keypoints of the model, and never enter the file's `points`. Since the head's place in each set is known from the fit, each is
+located on the head from its marks, and the frame is then built exactly as from a scan. Without them there is no shape.
+
+**What the person does:**
+1. Choose sets in which the face cameras see the head well, with the head turned in clearly different directions: as far to each side
+   as it goes, straight ahead, and nodded up and down.
+2. **Each ear canal: mark its opening in 6 pictures** of the side camera that shows it, each with the head in another direction, the
+   outermost at least 30 degrees apart. One picture, or several of one direction, cannot tell how deep it lies.
+3. **The lower edge of each orbit: mark the lowest point of the bony rim, as it shows through the skin, in 6 pictures:** at 3 moments, in the front camera and
+   the side camera of that side at once.
+4. Left is always the animal's left. State for each mark how far off it may be, in px.
+5. If a place is refused, mark it in more pictures, as the message says. When the shape is made, look at `zero_error_deg`, then accept it or not.
+
+With this many marks of 2 px each, `zero_error_deg` is 0.1 to 0.2 degrees on the invented head, **in simulation**.
+
+- **What `zero_error_deg` does not hold: skin is not bone.** The marks are where bone shows on the skin, and the skin lies over it. So the zero has
+  a further, fixed amount against the skull's, the same in every picture, that no fit can know. A scan ends it. When a scan's shape replaces this
+  one, what was set in angles or drawn on the screen is looked at again.
 - **`error_mm` comes from the fit:** chance alone. A model that places a point wrong in the same way in every picture makes a wrong
   shape with a small error.
-- **Give it only points the model saw well.** Every one given counts; none is left out as far off.
-- **Refused, saying what is missing:** fewer than ten sets in which two cameras see a point at once, for every point given; and a head
-  that hardly turns: one set in ten must be turned by 10 degrees or more from the sets' middle direction. Sets of one pose show
-  each point from one side only. Also refused: no `eye` or `ear` on a side, and left and right swapped, which would hang the head upside
-  down in the rig.
-- The numbers ten, one in ten and 10 degrees are this program's choices, ASSUMED until there are real videos.
+- **Far-off spots are left out, and counted.** A first fit lets a spot pull no harder from 2 of its errors on; then every spot more than 5 of its errors from
+  where the shape would be seen is left out, until the same ones stay out. `from_video` returns the shape, for each point how many of its spots were left
+  out (`left_out`), and how many sets were used (`sets_used`). A point swapped in most pictures is not seen this way: it is then the shape.
+- **Refused, saying what is missing:** fewer than ten sets in which two cameras see a point at once, for every point given, also after
+  far-off spots are left out; and a head that hardly turns: one set in ten must be turned by 10 degrees or more from the sets' middle direction.
+- **Refused, naming the place of the zero:** one that is not marked; one that its marks cannot locate to **2 mm** (`ZERO_WITHIN_MM`), one standard
+  deviation along its worst direction; and one whose marks do not agree, a mark lying more than 5 errors from where all put it.
+- **Refused as from a scan:** left and right swapped in the points or in the marks, and a mirrored head.
+- The numbers ten, one in ten, 10 degrees, 2 and 5 errors and 2 mm are this program's choices, ASSUMED until there are real videos.

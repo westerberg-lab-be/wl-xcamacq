@@ -46,8 +46,10 @@ class Shape {
 
   /// `<name>@<version>`, as the signals message's table names it.
   const std::string& label() const noexcept { return label_; }
-  /// Made from video: its zero is not the skull's, and every record that rests on it says so.
+  /// Made from video: its zero was marked on skin, not bone, and every record that rests on it says so.
   bool provisional() const noexcept { return provisional_; }
+  /// How well its zero is known: one standard deviation of turn, nod and tilt, degrees, from the zero's marks.
+  const Vec3& zero_error_deg() const noexcept { return zero_error_deg_; }
   const std::vector<HeadPoint>& points() const noexcept { return points_; }
 
  private:
@@ -55,6 +57,7 @@ class Shape {
 
   std::string label_;
   bool provisional_ = false;
+  Vec3 zero_error_deg_{};
   std::vector<HeadPoint> points_;
 };
 

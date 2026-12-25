@@ -43,6 +43,7 @@ POINTS = {
 }
 ZERO = {"orbit_l": (16.0, -12.0, 2.0), "orbit_r": (-16.0, -12.0, 2.0), "ear_canal_l": (38.0, -12.0, -55.0),
         "ear_canal_r": (-38.0, -12.0, -55.0)}
+ZERO_ERROR_MM = 1.0
 SCAN_ANGLES, SCAN_PLACE = (160.0, -35.0, 70.0), np.array([120.0, -45.0, 310.0])  # how the made-up scan lies
 
 
@@ -52,7 +53,7 @@ def _in_scan(place) -> tuple[float, ...]:
 
 def marks() -> headshape.Marks:
     points = tuple(headshape.Point(name, _in_scan(place), error) for name, (place, error, _) in POINTS.items())
-    return headshape.Marks(NAME, VERSION, points, {key: _in_scan(place) for key, place in ZERO.items()})
+    return headshape.Marks(NAME, VERSION, points, {key: (_in_scan(place), ZERO_ERROR_MM) for key, place in ZERO.items()})
 
 
 def _lines(values: dict) -> str:
@@ -64,7 +65,7 @@ def files() -> dict[str, str]:
     points = [json.dumps({"name": p.name, "mm": p.mm, "error_mm": p.error_mm}) for p in m.points]
     return {
         "marks.json": f'{{"version": {VERSION}, "name": "{NAME}",\n"points": [\n  ' + ",\n  ".join(points) +
-                      '\n],\n"zero": ' + _lines(m.zero) + "}\n",
+                      '\n],\n"zero": ' + _lines({key: {"mm": mm, "error_mm": error} for key, (mm, error) in m.zero.items()}) + "}\n",
         "shape.json": headshape.file_text(replace(headshape.from_marks(m), accepted_by_person=True)),
         "outward.json": '{"about": "INVENTED, for the simulated head only: no part of a head shape",\n"outward": ' +
                         _lines({name: outward for name, (_, _, outward) in POINTS.items()}) + "}\n",

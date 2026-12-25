@@ -76,7 +76,8 @@ Json shape(const std::string& path) {
     Json points = Json::array();
     for (const HeadPoint& p : found.points())
       points.push_back({{"name", p.name}, {"mm", p.mm}, {"error_mm", p.error_mm}});
-    return {{"label", found.label()}, {"provisional", found.provisional()}, {"points", std::move(points)}};
+    return {{"label", found.label()}, {"provisional", found.provisional()},
+            {"zero_error_deg", found.zero_error_deg()}, {"points", std::move(points)}};
   } catch (const HeadShapeError& e) {
     return {{"refused", e.key()}};
   }

@@ -100,6 +100,10 @@ BROKEN = {
     "text for mm": ("points[1].mm", _point(1, mm=[1.0, 2.0, "3"])),
     "no error": ("points[1].error_mm", _point(1, error_mm=0)),
     "text for an error": ("points[1].error_mm", _point(1, error_mm="1")),
+    "no zero error": ("zero_error_deg", lambda d: d.pop("zero_error_deg")),
+    "two zero errors": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 1.0])),
+    "a zero error of 0": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 0.0, 1.0])),
+    "text for a zero error": ("zero_error_deg", lambda d: d.update(zero_error_deg=[1.0, 1.0, "1"])),
     "flat": ("points", _flatten),
     "on a line": ("points", _in_a_line),
     "all in one place": ("points", lambda d: [p.update(mm=[1.0, 2.0, 3.0]) for p in d["points"]]),
@@ -128,6 +132,7 @@ def test_both_readings_take_and_refuse_the_same_files(tmp_path):
             continue
         read = hs.Shape.load(file)
         assert (cpp["label"], cpp["provisional"]) == (read.label, read.provisional), what
+        assert tuple(cpp["zero_error_deg"]) == read.zero_error_deg
         assert [(p["name"], tuple(p["mm"]), p["error_mm"]) for p in cpp["points"]] == [
             (p.name, p.mm, p.error_mm) for p in read.points]
 
@@ -154,7 +159,7 @@ def test_the_contract_names_every_key():
     named = [k for row in re.findall(r"^\| ((?:`\w+`(?:, )?)+) \|", text, re.M) for k in re.findall(r"`(\w+)`", row)]
     assert tuple(named) == hs.KEYS + hs.POINT_KEYS
     text = CONTRACT.read_text().split("## From a scan")[1].split("## From video")[0]
-    assert all(f"`{key}`" in text for key in (*hs.MARKS_KEYS, *hs.ZERO))
+    assert all(f"`{key}`" in text for key in (*hs.MARKS_KEYS, *hs.ZERO_KEYS, *hs.ZERO))
 
 
 # ---- From a scan ----------------------------------------------------------------------------------------------------
@@ -166,7 +171,7 @@ def moved(m: hs.Marks, change) -> hs.Marks:
         return tuple(float(v) for v in change(np.array(place)))
 
     return replace(m, points=tuple(replace(p, mm=at(p.mm)) for p in m.points),
-                   zero={k: at(v) for k, v in m.zero.items()})
+                   zero={k: (at(mm), error) for k, (mm, error) in m.zero.items()})
 
 
 def renamed(m: hs.Marks, names=(), zero=()) -> hs.Marks:
@@ -196,11 +201,38 @@ def test_the_zero_is_the_skulls_plane():
     """The orbits' lower edges raised by 10 mm on the skull: the plane through them and the ear canals then rises toward the
     face, by hand atan(10 / 57) = 9.95 degrees, so the same head's points come out nodded down by that."""
     lying = moved(marks(), lambda p: hs.rotation(*fixture.SCAN_ANGLES).T @ (p - fixture.SCAN_PLACE))
-    raised = replace(lying, zero={k: (x, y + 10 * k.startswith("orbit"), z) for k, (x, y, z) in lying.zero.items()})
+    raised = replace(lying, zero={k: ((x, y + 10 * k.startswith("orbit"), z), error)
+                                   for k, ((x, y, z), error) in lying.zero.items()})
     by = math.degrees(math.atan2(10, 57))
     made = {p.name: p.mm for p in hs.from_marks(raised).points}
     for name, (place, *_) in fixture.POINTS.items():
         assert made[name] == pytest.approx(tuple(hs.rotation(0, -by, 0) @ np.array(place)), abs=1e-5)
+
+
+def test_how_well_a_scans_zero_is_known():
+    """By trial: marks of the zero moved at random by their stated errors, each place's its own, turn the frame by as much as
+    `zero_error_deg` says, in each angle."""
+    rng, m = np.random.default_rng(3), marks()
+    m = replace(m, zero={k: (mm, error) for (k, (mm, _)), error in zip(m.zero.items(), (0.5, 1.0, 2.0, 1.5))})
+    true, angles = hs.from_marks(m), []
+    for _ in range(800):
+        off = {k: (tuple(np.array(mm) + rng.normal(0, error, 3)), error) for k, (mm, error) in m.zero.items()}
+        angles.append(angles_off(hs.from_marks(replace(m, zero=off)), true))
+    assert np.std(angles, axis=0) == pytest.approx(np.array(true.zero_error_deg), rel=0.09)
+
+
+@pytest.mark.parametrize("sd, want", [
+    ((3, 0, 0), (0, 0, 0)),  # to the side: along the line from right to left, and across the one to the front
+    ((0, 0, 1), (2 / 108, 0, 0)),  # out of the face: the head turns
+    ((0, 1, 0), (0, 1 / 57, 2 / 108)),  # up: it nods and tilts
+])
+def test_each_angles_error_is_its_own(sd, want):
+    """By hand, for the invented head: 108 mm is the sum of the two lines from right to left, 57 mm from canals to orbits;
+    four equal errors add up to twice one."""
+    zero = {k: np.array(v) for k, v in fixture.ZERO.items()}
+    _, errors = hs._framed(zero, dict.fromkeys(hs.ZERO, np.diag(np.square(sd).astype(float))),
+                           dict(zip(shape().names, shape().places())), 0.5)
+    assert errors == pytest.approx(np.degrees(want), abs=1e-5)
 
 
 def mirrored(m):
@@ -219,6 +251,12 @@ SWAPPED = {
     "orbits for ear canals": ("points", lambda m: replace(m, zero={
         k.replace("orbit", "x").replace("ear_canal", "orbit").replace("x", "ear_canal"): v for k, v in m.zero.items()})),
 }
+
+
+def angles_off(made: hs.Shape, true: hs.Shape) -> tuple[float, float, float]:
+    """How far `made`'s zero is turned, nodded and tilted from `true`'s, degrees (R = Ry(turn) Rx(-nod) Rz(tilt))."""
+    _, R = laid_on(made, true)
+    return tuple(math.degrees(v) for v in (math.atan2(R[0, 2], R[2, 2]), math.asin(R[1, 2]), math.atan2(R[1, 0], R[1, 1])))
 
 
 @pytest.mark.parametrize("what", SWAPPED)
@@ -240,12 +278,14 @@ def test_marks_that_fix_no_frame_are_refused(tmp_path):
     m = marks()
     assert refused(hs.from_marks, replace(m, points=tuple(p for p in m.points if p.name not in ("eye_in_r", "eye_out_r")))
                    ).key == "points"
-    one_place = replace(m, zero=dict.fromkeys(hs.ZERO, (0.0, 0.0, 0.0)))
-    assert refused(hs.from_marks, one_place).key == "points"
+    one_place = replace(m, zero=dict.fromkeys(hs.ZERO, ((0.0, 0.0, 0.0), 1.0)))
+    assert refused(hs.from_marks, one_place).key == "zero"
     chin = replace(m, points=(*m.points, hs.Point("chin", (0.0, 0.0, 0.0), 1.0)))
     assert refused(hs.from_marks, chin).key == "points[11].name"
     document = json.loads((HEAD / "marks.json").read_text())
     for key, change in (("zero.orbit_l", lambda d: d["zero"].pop("orbit_l")), ("zero", lambda d: d.update(zero=[])),
+                        ("zero.orbit_r.error_mm", lambda d: d["zero"]["orbit_r"].update(error_mm=0)),
+                        ("zero.orbit_r.mm", lambda d: d["zero"]["orbit_r"].update(mm=[0, 0])),
                         ("points[0].mm", _point(0, mm=None)), ("version", lambda d: d.pop("version"))):
         broken = copy.deepcopy(document)
         change(broken)
@@ -260,18 +300,37 @@ MOVES = [E("turn", 0, 1, 50), E("turn", 1, 2, -50), E("turn", 2.2, 3, 30), E("no
          E("lean", 2, 3, 15), E("sink", 0.3, 1.3, 20)]
 
 
-def filmed(script, seed=1, noise_px=1.0) -> list:
-    head = simhead.SimHead.load(HEAD / "shape.json", HEAD / "outward.json")
-    return simhead.draw(script, tc.RIG, tc.example(), head, 3.0, seed).spots(noise_px)
+HEAD_SEEN = simhead.SimHead.load(HEAD / "shape.json", HEAD / "outward.json")
+LEFT, RIGHT, FRONT = 0, 1, 4
+#: Which pictures the person marks: each ear canal in its side camera, in six head directions; each orbit in its side
+#: camera and the front one, in three.
+CANALS = (0, 30, 60, 110, 150, 250)
+ORBITS = (0, 60, 130)
+PLAN = [*((s, LEFT, "ear_canal_l") for s in CANALS), *((s, RIGHT, "ear_canal_r") for s in CANALS),
+        *((s, slot, "orbit_l") for s in ORBITS for slot in (LEFT, FRONT)),
+        *((s, slot, "orbit_r") for s in ORBITS for slot in (RIGHT, FRONT))]
 
 
-def from_video(sets) -> hs.Shape:
-    return hs.from_video(sets, tc.example(), name="v", version=2)
+def film(script=MOVES, seed=1, noise_px=1.0, plan=PLAN, mark_px=2.0, every=1) -> tuple[list, list]:
+    """Every `every`-th set of 300 as the cameras saw it, and the marks of `plan`, whose sets are counted in the 300. The skin
+    lies on the bone here: a mark is the zero's own place, seen through the calibration, with noise."""
+    run = simhead.draw(script, tc.RIG, tc.example(), HEAD_SEEN, 3.0, seed)
+    rng, c, zero = np.random.default_rng([seed, 7]), tc.example(), []
+    for s, slot, place in plan:
+        s -= s % every
+        x, y = c.project(slot, hs.rotation(*run.head[s, 3:]) @ np.array(fixture.ZERO[place]) + run.head[s, :3])
+        assert 0 <= x < c.cameras[slot].width_px and 0 <= y < c.cameras[slot].height_px, "outside the picture"
+        zero.append(hs.ZeroSpot(s // every, slot, place, *(np.array([x, y]) + rng.normal(0, mark_px, 2)).tolist(), mark_px))
+    return run.spots(noise_px)[::every], zero
 
 
-def laid_on(made: hs.Shape) -> tuple[np.ndarray, np.ndarray]:
+def learn(sets, zero) -> hs.Learned:
+    return hs.from_video(sets, tc.example(), zero, name="v", version=2)
+
+
+def laid_on(made: hs.Shape, true: hs.Shape | None = None) -> tuple[np.ndarray, np.ndarray]:
     """What is left of `made`'s points once it is turned and moved, not stretched, onto the true shape; and that turn."""
-    true, found = shape(), dict(zip(made.names, made.places()))
+    true, found = true or shape(), dict(zip(made.names, made.places()))
     a, b = np.array([found[n] for n in true.names]), true.places()
     u, _, v = np.linalg.svd((b - b.mean(axis=0)).T @ (a - a.mean(axis=0)))
     R = u @ v
@@ -282,60 +341,136 @@ def laid_on(made: hs.Shape) -> tuple[np.ndarray, np.ndarray]:
 @pytest.mark.parametrize("seed", [1, 2])
 def test_from_video_finds_the_simulated_shape(seed):
     """300 sets with 1 px of noise: within 1 mm, and its size is the cameras', since nothing is stretched here."""
-    sets = filmed(MOVES, seed)
+    sets, zero = film(seed=seed)
     assert len(sets) == 300
-    made = from_video(sets)
+    made, left_out, used = learn(sets, zero)
     assert (made.made_from, made.provisional, made.accepted_by_person, made.label) == ("video", True, False, "v@2")
+    assert set(made.names) == set(shape().names), "the zero's places are no points of the shape"
+    assert sum(left_out.values()) <= 2 and used == 300
     off, _ = laid_on(made)
     assert math.sqrt((off**2).sum(axis=1).mean()) < 1.0
     # The claimed errors are of the size of the true ones: 33 numbers, in units of their error.
     errors = {p.name: p.error_mm for p in made.points}
     ratio = off / np.array([errors[n] for n in shape().names])[:, None]
     assert 0.6 < math.sqrt((ratio**2).mean()) < 1.6
-
-
-def test_the_zero_of_a_shape_from_video_rests_on_the_eyes_and_ears():
-    """Level is the line from the ears to the eyes. On the invented head the ears lie 6 mm above the eyes, 51 mm behind
-    them: by hand its zero differs from the skull's by atan(6 / 51) = 6.7 degrees of nod, and by no turn or tilt."""
-    made = from_video(filmed(MOVES))
-    at = {p.name: np.array(p.mm) for p in made.points}
-    eyes = sum(at[n] for n in ("eye_in_l", "eye_out_l", "eye_in_r", "eye_out_r")) / 4
-    assert eyes == pytest.approx([0, 0, 0], abs=1e-5)
-    assert (at["ear_l"] + at["ear_r"])[1] == pytest.approx(0, abs=1e-5)
+    # The frame: between the eyes, and as the design's axes run.
+    at = dict(zip(made.names, made.places()))
+    assert sum(at[n] for n in ("eye_in_l", "eye_out_l", "eye_in_r", "eye_out_r")) == pytest.approx([0, 0, 0], abs=1e-5)
     assert at["ear_l"][0] > 40 and at["ear_r"][0] < -40 and at["nose"][2] > 15 and at["crown"][1] > 40
-    _, R = laid_on(made)
-    assert math.degrees(math.asin(R[2, 1])) == pytest.approx(math.degrees(math.atan2(6, 51)), abs=0.2)
-    assert abs(R[0, 1]) < 0.01 and abs(R[0, 2]) < 0.02
+
+
+def test_the_zero_from_video_is_the_skulls_within_its_stated_error():
+    """100 films of 30 sets, marks with 2 px of noise: each angle's miss is within its stated error about 68 times in 100, and
+    within twice it about 95 times."""
+    misses = []
+    for seed in range(100):
+        made = learn(*film(seed=seed, every=10)).shape
+        misses.append(np.array(angles_off(made, shape())) / made.zero_error_deg)
+        assert max(made.zero_error_deg) < 1.0
+    misses = np.abs(misses)
+    assert ((misses < 2).sum(axis=0) >= 89).all(), (misses < 2).sum(axis=0)
+    assert (abs((misses < 1).sum(axis=0) - 68) <= 15).all(), (misses < 1).sum(axis=0)
+
+
+def of(places, *sets_and_slots):
+    """PLAN with the marks of `places` replaced by these pictures."""
+    return [p for p in PLAN if p[2] not in places] + [(s, slot, place) for place in places for s, slot in sets_and_slots]
+
+
+@pytest.mark.parametrize("plan, says", [
+    (of(["ear_canal_l"]), "zero.ear_canal_l: is not marked"),
+    (of(["ear_canal_l"], (0, LEFT)), "zero.ear_canal_l: cannot be located"),
+    (of(["ear_canal_l"], (0, LEFT), (1, LEFT)), "zero.ear_canal_l: cannot be located"),  # two pictures, one pose
+    (of(["ear_canal_r"], (0, RIGHT), (12, RIGHT)), "zero.ear_canal_r: is located to"),  # a few degrees apart
+])
+def test_a_zero_marked_in_too_few_poses_is_refused_by_its_place(plan, says):
+    assert says in str(refused(learn, *film(plan=plan)))
+
+
+def test_a_place_two_cameras_see_once_is_located():
+    made = learn(*film(plan=of(["orbit_l"], (60, LEFT), (60, FRONT)))).shape
+    assert (np.abs(angles_off(made, shape())) < 3 * np.array(made.zero_error_deg)).all()
+
+
+def test_swapped_and_misplaced_marks_of_the_zero_are_refused():
+    sets, zero = film(every=10)
+
+    def with_places(swap, only=lambda spot: True):
+        return [z._replace(place=other_side(z.place)) if z.place[:-2] in swap and only(z) else z for z in zero]
+
+    assert refused(learn, sets, with_places(("orbit", "ear_canal"))).key == "eye_in_l"
+    assert refused(learn, sets, with_places(("orbit",))).key == "zero.orbit_l"
+    assert refused(learn, sets, with_places(("ear_canal",))).key == "eye_in_l"
+    in_one = refused(learn, sets, with_places(("orbit",), lambda z: z[:2] == (6, FRONT)))
+    assert "zero.orbit_l: its marks do not agree" in str(in_one)
+    everything = [[s._replace(name=other_side(s.name)) for s in spots] for spots in sets]
+    assert "mirrored" in str(refused(learn, everything, with_places(("orbit", "ear_canal"))))
+    for bad in (zero[0], zero[0]._replace(set=30), zero[0]._replace(slot=5), zero[0]._replace(place="nose"),
+                zero[0]._replace(slot=1, sigma_px=0.0)):
+        assert refused(learn, sets, [*zero, bad]).key == f"zero[{len(zero)}]"
+
+
+def other_side(name):
+    return name[:-1] + {"l": "r", "r": "l"}[name[-1]] if name[-2:] in ("_l", "_r") else name
+
+
+def test_a_point_swapped_in_a_tenth_of_the_sets_is_left_out_and_counted():
+    """In every tenth set an eye's inner corner stands where the other eye's is, in every camera that sees both. These spots,
+    and only they, are left out, and the shape is as good as without them."""
+    sets, zero = film()
+    swapped, wrong = [], 0
+    for s, spots in enumerate(sets):
+        at = {(spot.slot, spot.name): spot for spot in spots}
+        out = []
+        for spot in spots:
+            other = at.get((spot.slot, "eye_in_r"))
+            if s % 10 == 0 and spot.name == "eye_in_l" and other is not None:
+                spot, wrong = spot._replace(x=other.x, y=other.y), wrong + 1
+            out.append(spot)
+        swapped.append(out)
+    assert wrong > 60
+    made, left_out, used = learn(swapped, zero)
+    assert left_out["eye_in_l"] == pytest.approx(wrong, abs=2) and used == 300
+    assert sum(left_out.values()) - left_out["eye_in_l"] <= 2
+    off, _ = laid_on(made)
+    assert math.sqrt((off**2).sum(axis=1).mean()) < 0.05
+
+
+def test_a_point_mostly_far_off_is_named():
+    """Wrong by 40 px at random in all but 5 sets: what is left does not hold the point."""
+    sets, zero = film()
+    rng = np.random.default_rng(5)
+    noisy = [[z._replace(x=z.x + rng.normal(0, 40), y=z.y + rng.normal(0, 40)) if z.name == "crown" and s >= 5 else z
+              for z in spots] for s, spots in enumerate(sets)]
+    e = refused(learn, noisy, zero)
+    assert "far-off" in str(e) and "crown" in str(e)
 
 
 def test_sets_of_one_pose_are_refused_and_what_is_missing_is_said():
-    e = refused(from_video, filmed([]))
+    e = refused(learn, *film([]))
     assert e.key == "sets" and "missing: sets with the head turned" in str(e)
-    sinking = refused(from_video, filmed([E("sink", 0, 3, 30)]))  # moved, never turned
+    sinking = refused(learn, *film([E("sink", 0, 3, 30)]))  # moved, never turned
     assert "missing: sets with the head turned" in str(sinking)
 
 
 def test_a_point_two_cameras_never_saw_at_once_is_named():
     script = [*MOVES, E("hide", 0, 3, names=("crown",), slot=0), E("hide", 0, 3, names=("crown",), slot=1)]
-    e = refused(from_video, filmed(script))
+    e = refused(learn, *film(script))
     assert "crown seen by two cameras at once" in str(e) and "ear" not in str(e)
 
 
 def test_sets_no_shape_can_come_from_are_refused():
-    sets = filmed(MOVES)
+    sets, zero = film()
 
     def with_names(change):
         return [[spot._replace(name=change(spot.name)) for spot in spots] for spots in sets]
 
-    def other_side(name):
-        return name[:-1] + {"l": "r", "r": "l"}[name[-1]] if name[-2:] in ("_l", "_r") else name
-
-    assert "upside down" in str(refused(from_video, with_names(other_side)))
-    assert "moves against the skull" in str(refused(from_video, with_names(lambda n: "chin" if n == "nose" else n)))
-    assert "no ear on the left" in str(refused(from_video, with_names(lambda n: n.replace("ear_", "side_"))))
-    assert "no set shows" in str(refused(from_video, [[s for s in spots if s.slot == 0] for spots in sets]))
-    assert refused(from_video, []).key == "sets"
+    assert refused(learn, with_names(other_side), zero).key == "eye_in_l"
+    assert "moves against the skull" in str(refused(learn, with_names(lambda n: "chin" if n == "nose" else n), zero))
+    assert "no eye on the left" in str(refused(learn, with_names(lambda n: n.replace("eye_", "side_")), zero))
+    assert "no set shows" in str(refused(learn, [[s for s in spots if s.slot == 0] for spots in sets], zero))
+    assert refused(learn, [[]] * 300, zero).key == "sets"
     first = sets[0][0]
     for bad in (first, first._replace(slot=5), first._replace(slot=1, name="x", sigma_px=0.0),
                 first._replace(slot=1, name="x", x=math.nan)):
-        assert refused(from_video, [[*sets[0], bad]]).key == "sets[0]"
+        assert refused(learn, [[*sets[0], bad], *sets[1:]], zero).key == "sets[0]"

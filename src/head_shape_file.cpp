@@ -116,7 +116,7 @@ Shape Shape::load(const std::string& path) {
     if (!in) fail("", "cannot be read");
     const Json d = Json::parse(bytes, nullptr, false);
     if (d.is_discarded()) fail("", "is not JSON");
-    check_keys(d, "", {"version", "name", "made_from", "provisional", "accepted_by_person", "points"});
+    check_keys(d, "", {"version", "name", "made_from", "provisional", "accepted_by_person", "zero_error_deg", "points"});
     Shape shape;
     shape.points_ = read_places(d["points"]);
     const Json &version = d["version"], &made_from = d["made_from"];
@@ -129,6 +129,11 @@ Shape Shape::load(const std::string& path) {
       fail("name", "is empty, holds a control character, or makes name@version longer than 64 bytes");
     if (made_from != "scan" && made_from != "video") fail("made_from", "is not scan or video");
     if (!d["accepted_by_person"].is_boolean()) fail("accepted_by_person", "is not true or false");
+    const Json& zero = d["zero_error_deg"];
+    if (!zero.is_array() || zero.size() != 3 ||
+        !std::all_of(zero.begin(), zero.end(), [](const Json& v) { return finite(v) && v.get<double>() > 0; }))
+      fail("zero_error_deg", "is not 3 numbers above 0");
+    shape.zero_error_deg_ = {zero[0].get<double>(), zero[1].get<double>(), zero[2].get<double>()};
     check_points(d["points"], shape.points_);
     if (flat(shape.points_)) fail("points", "lie in one plane within 2 mm: such points fit two poses alike");
     if (!d["accepted_by_person"].get<bool>())

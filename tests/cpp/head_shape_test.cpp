@@ -42,6 +42,7 @@ TEST(HeadShape, TheFixtureIsRead) {
   const Shape shape = Shape::load(kShape);
   EXPECT_EQ(shape.label(), "invented@1");
   EXPECT_FALSE(shape.provisional());
+  EXPECT_NEAR(shape.zero_error_deg()[1], 1.005, 0.001);  // the nod's: 1 mm at each place, over 57 mm
   ASSERT_EQ(shape.points().size(), 11u);
   EXPECT_EQ(shape.points().at(8).name, "ear_l");
   EXPECT_EQ(shape.points().at(8).mm, (Vec3{47, 6, -50}));  // the animal's left is x above 0; behind the eyes, z below 0

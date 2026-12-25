@@ -68,7 +68,8 @@ both again (below).
   front face camera), "not due" and "blocked", and the head's place and angles, not measured until the fit is built.
 - **Done on `head-tracking-4`: its Task 4.** One calibration file puts all cameras in one frame (`docs/contracts/calibration.md`,
   `wl_xspectator/calibration.py`, `include/xspectator/calibration.hpp`); `PairPoints` gives the pairs' 3D points from it.
-- **Done on `head-tracking-4`: its Task 5.** An animal's head shape, from a scan's marks or from video (`docs/contracts/head-shape.md`,
+- **Done on `head-tracking-4`: its Task 5.** An animal's head shape, from a scan's marks or from video,
+  its zero from four marked places either way (`docs/contracts/head-shape.md`,
   `wl_xspectator/headshape.py`, `include/xspectator/head_shape.hpp`), and a simulated head that moves (`wl_xspectator/simhead.py`).
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 

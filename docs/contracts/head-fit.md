@@ -92,8 +92,8 @@ each point by all that is not known of it (above); how that leaves the six numbe
 - **The shape's errors are no noise:** the file is off by the same in every set (`test_the_noise_is_what_is_new_in_each_set`). With a shape from a scan
   they are the larger part of the fit's error; with one from video they are small.
 - **They stay the same only while the same points and cameras are used.** When a camera comes or goes, or a point is left out, the head
-  rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. The record says what that does to
-  a head at rest.
+  rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. **So a head at
+  rest can be falsely "off" for a tight `head_still`** (XA-031; the record says how often).
 - **"The rule" above compares heads by the fit's error,** as before the parts were told apart.
 - **The angles' errors are worked out at the head found:** the same small error of direction is `1 / cos(nod)` times
   as large in the turn.

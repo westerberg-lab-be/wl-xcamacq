@@ -177,8 +177,9 @@ publishes:
       byte by byte: a table naming each camera's keypoints, the pairs' 3D
       points, the named signals and the sound features, and then one or two
       records a message laid out by it, with each keypoint, each signal's state
-      and its reason when not measured, and the exposure's time on the rig's
-      clock and on lab time. Format version 1, at most 8192 bytes a message.
-      Golden files in tests/golden/message-v1/; the reference reader is
+      and its reason when not measured, the head's place and angles with their
+      errors (not measured until the head fit is built), and the exposure's
+      time on the rig's clock and on lab time. Format version 2, at most 8192 bytes a message.
+      Golden files in tests/golden/message-v2/; the reference reader is
       wl_xspectator.message.Reader. wl-xcon owns the format once it adopts it
       (docs/asks/wl-xcon.md); provisional until then.

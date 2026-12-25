@@ -37,6 +37,7 @@ def example_table() -> p.PageTable:
         p.PageCamera("face_r", ("eye_l", "mouth_top"), (0.9, 0.123456789)),
         p.PageCamera("body_l", ("hand_l",), (None,)),
         p.PageCamera("body_r", (), ()),
+        p.PageCamera("face_f", (), ()),
     )
     return p.PageTable(RUN, tuple(p.SignalEntry(*s) for s in SIGNALS), cameras)
 
@@ -49,13 +50,14 @@ def escapes_table() -> p.PageTable:
         p.PageCamera("côté", ("手",), (0.5,)),
         p.PageCamera("body_l", (), ()),
         p.PageCamera("body_r", (), ()),
+        p.PageCamera("face_f", (), ()),
     )
     return p.PageTable(2**32 - 1, (p.SignalEntry("signäl", "level"),), cameras)
 
 
 def table_numbers() -> p.PageTable:
     """As many signals as a table holds, for `step_numbers`."""
-    cameras = tuple(p.PageCamera(role, (), ()) for role in ("face_l", "face_r", "body_l", "body_r"))
+    cameras = tuple(p.PageCamera(role, (), ()) for role in ("face_l", "face_r", "body_l", "body_r", "face_f"))
     return p.PageTable(RUN, tuple(p.SignalEntry(f"signal_{i:02d}", "none") for i in range(p.MAX_SIGNALS)), cameras)
 
 

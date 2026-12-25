@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the signals message's golden files, `tests/golden/message-v1/`, from `wl_xspectator.message`.
+"""Writes the signals message's golden files, `tests/golden/message-v2/`, from `wl_xspectator.message`.
 
     python3 tools/make_golden.py            # write them
     python3 tools/make_golden.py --check    # say what differs from what the code makes now; exit 1 if anything
@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from wl_xspectator import message as m  # noqa: E402
 
-FOLDER = ROOT / "tests" / "golden" / "message-v1"
+FOLDER = ROOT / "tests" / "golden" / "message-v2"
 NAN = float("nan")
 RUN = 0x5EED0001
 SENT_NS = 1_766_102_400_000_000_000  # a lab-clock-like number; nothing is measured here
@@ -31,34 +31,39 @@ FACE = ("eye_l", "eye_r", "nose", "mouth_top", "mouth_low", "mouth_l", "mouth_r"
         "ear_r", "head_top")
 BODY = ("hand_l", "hand_r", "wrist_l", "wrist_r", "elbow_l", "elbow_r", "shoulder_l", "shoulder_r", "hip_l",
         "hip_r", "foot_l", "foot_r")
-SIGNALS = ("hand_up_l", "hand_up_r", "hand_at_lever", "mouth_open", "licking", "face_to_screen", "present", "moving")
+SIGNALS = ("hand_up_l", "hand_up_r", "hand_at_lever", "mouth_open", "licking", "face_to_screen", "present", "moving",
+           "in_place", "still")
 SOUND = ("mic_l_level", "mic_r_level", "voice_band", "lick_band", "room_level", "shaking")
+HEAD = m.HeadEntry("fixture-head@1", "0011223344556677")
+FACE_SLOTS = (0, 1, 4)
 
 
 def example_table() -> m.Table:
-    """4 cameras x 12 keypoints, 2 pairs x 0 points, 8 signals, 6 sound features."""
+    """5 cameras x 12 keypoints, 2 pairs x 0 points, 10 signals, 6 sound features, and a head."""
     cameras = tuple(
-        m.CameraEntry(slot, role, "fixture@1", FACE if slot < 2 else BODY)
-        for slot, role in enumerate(("face_l", "face_r", "body_l", "body_r"))
+        m.CameraEntry(slot, role, "fixture@1", FACE if slot in FACE_SLOTS else BODY)
+        for slot, role in enumerate(("face_l", "face_r", "body_l", "body_r", "face_f"))
     )
     pairs = (m.PairEntry("face", (0, 1), ()), m.PairEntry("body", (2, 3), ()))
-    return m.Table(cameras, pairs, SIGNALS, SOUND)
+    return m.Table(cameras, pairs, SIGNALS, SOUND, HEAD)
 
 
 def escapes_table() -> m.Table:
-    """Names that JSON must escape: a quote, a backslash, two- three- and four-byte UTF-8. Each is at most 16 bytes."""
+    """Names that JSON must escape: a quote, a backslash, two- three- and four-byte UTF-8. Each is at most 16 bytes.
+    It has no head: no shape, no calibration."""
     cameras = (
         m.CameraEntry(0, "face \"l\"", "fixture@1", ("back\\slash", "café", "→ arrow", "smile \U0001F600")),
         m.CameraEntry(1, "face_r", "", ()),
         m.CameraEntry(2, "côté", "fixture@1", ("手",)),
         m.CameraEntry(3, "body_r", "", ()),
+        m.CameraEntry(4, "face_f", "", ()),
     )
     return m.Table(cameras, (m.PairEntry("päir", (2, 0), ("é",)),), ("signäl",), ("♫",))
 
 
 def largest_table() -> m.Table:
-    """Every limit at once: 4 x 48 keypoints, 2 pairs x 48 points, 64 signals, 32 sound features, every name 16
-    bytes and every model 64."""
+    """Every limit at once: 5 x 36 keypoints, 2 pairs x 48 points, 64 signals, 32 sound features, every name 16
+    bytes, every model and the head's shape 64, the calibration's id 16."""
     def names(prefix: str, count: int) -> tuple[str, ...]:
         return tuple(f"{prefix}{i:0{m.MAX_NAME_BYTES - len(prefix)}d}" for i in range(count))
 
@@ -69,7 +74,8 @@ def largest_table() -> m.Table:
     )
     pairs = tuple(m.PairEntry(f"pair{p:012d}", (2 * p, 2 * p + 1), names(f"p{p}_", m.MAX_POINTS))
                   for p in range(m.MAX_PAIRS))
-    return m.Table(cameras, pairs, names("signal_", m.MAX_SIGNALS), names("sound_", m.MAX_SOUND))
+    return m.Table(cameras, pairs, names("signal_", m.MAX_SIGNALS), names("sound_", m.MAX_SOUND),
+                   m.HeadEntry("shape@" + "v" * (m.MAX_MODEL_BYTES - 6), "c" * m.MAX_NAME_BYTES))
 
 
 def crc_zero_table() -> m.Table:
@@ -82,7 +88,8 @@ def crc_zero_table() -> m.Table:
     chars = [0x60] * (unknowns // 4)
 
     def table(chars: list[int]) -> m.Table:
-        return m.Table(base.cameras, base.pairs, base.signals[:-1] + ("zero_" + bytes(chars).decode(),), base.sound)
+        return m.Table(base.cameras, base.pairs, base.signals[:-1] + ("zero_" + bytes(chars).decode(),), base.sound,
+                       base.head)
 
     def crc(chars: list[int]) -> int:
         return zlib.crc32(m.table_json(table(chars)))
@@ -133,6 +140,17 @@ def _points(table: m.Table, shift: float) -> tuple:
                  for p, pair in enumerate(table.pairs))
 
 
+def _head(table: m.Table, status: tuple[int, ...], shift: float) -> m.Head:
+    """Measured by the face cameras that are; not measured without one, or in a table without a head."""
+    if not (table.head.shape and table.head.calibration):
+        return m.Head()
+    used = [slot for slot in FACE_SLOTS if status[slot] == m.Status.MEASURED]
+    if not used:
+        return m.Head(why=m.Why.CAMERA)
+    return m.Head(0, m.Why.NONE, 0, sum(1 << slot for slot in used), 7 * len(used), 1, (12.5 + shift, -20.25, 305.0),
+                  (1.5, 1.25, 3.5), (-15.5 + shift, 4.75, 2.25), (2.0, 1.75, 1.0))
+
+
 def record(table: m.Table, set_: int, **change) -> m.Record:
     """One set, everything measured and known, unless `change` says otherwise."""
     status = change.pop("status", (m.Status.MEASURED,) * m.SLOTS)
@@ -145,13 +163,14 @@ def record(table: m.Table, set_: int, **change) -> m.Record:
         lab_error_ns=400_000,
         skipped=0,
         flags=0,
-        present=sum(1 << k for k in range(m.SLOTS) if status[k] not in (m.Status.NO_FRAME, m.Status.CAMERA_LOST)),
+        present=sum(1 << k for k in range(m.SLOTS) if status[k] not in m.STATUS_NO_FRAME),
         status=tuple(status),
         keypoints=_keypoints(table, status, shift),
         points3d=_points(table, shift),
         signals=tuple(m.SignalState(m.State.ON if i % 3 == 0 else m.State.OFF, m.Why.NONE, 2 * i + set_ % 5)
                       for i in range(len(table.signals))),
         sound=tuple(-30.0 + 2.5 * i + shift for i in range(len(table.sound))),
+        head=_head(table, status, shift),
     )
     fields.update(change)
     return m.Record(**fields)
@@ -175,7 +194,8 @@ def goldens() -> dict[str, bytes]:
     out["one_set"] = pulses(record(example, 0))
     out["two_sets"] = pulses(record(example, 101), record(example, 100))
 
-    lost = (m.Status.MEASURED, m.Status.MEASURED, m.Status.CAMERA_LOST, m.Status.MEASURED)
+    lost = (m.Status.MEASURED, m.Status.MEASURED, m.Status.CAMERA_LOST, m.Status.MEASURED,
+            m.Status.MEASURED)
     by_camera = tuple(
         m.SignalState(m.State.NOT_MEASURED, m.Why.CAMERA, 3) if name in ("hand_up_l", "hand_at_lever", "moving")
         else m.SignalState(m.State.OFF, m.Why.NONE, 3) for name in example.signals
@@ -185,9 +205,14 @@ def goldens() -> dict[str, bytes]:
 
     each_why = tuple(m.SignalState(m.State.ON if why == m.Why.NONE else m.State.NOT_MEASURED, why, why)
                      for why in m.Why)
-    reasons = (m.Status.MEASURED, m.Status.NO_FRAME, m.Status.LAMP_WRONG, m.Status.NO_MODEL)
-    out["each_why"] = pulses(record(example, 9, status=reasons, signals=each_why,
-                                    sound=(NAN,) + tuple(-20.0 - i for i in range(1, len(SOUND)))))
+    reasons = (m.Status.MEASURED, m.Status.NO_FRAME, m.Status.LAMP_WRONG, m.Status.NO_MODEL, m.Status.BLOCKED)
+    sound = (NAN,) + tuple(-20.0 - i for i in range(1, len(SOUND)))
+    out["each_why"] = pulses(
+        record(example, 9, status=reasons, signals=each_why, sound=sound,
+               head=m.Head(why=m.Why.LIKELIHOOD, flags=m.HEAD_PROVISIONAL)),
+        record(example, 8, status=(m.Status.MEASURED, m.Status.NOT_DUE) + (m.Status.MEASURED,) * 3, signals=each_why,
+               sound=sound))
+    out["no_head"] = pulses(record(escapes_table(), 12), table=escapes_table())
 
     unknown = dict(rig_error_ns=m.UNKNOWN_ERROR, mid_lab_ns=0, lab_error_ns=m.UNKNOWN_ERROR,
                    flags=m.RECORD_ARRIVAL_TIME | m.RECORD_SOUND_BY_ARRIVAL)

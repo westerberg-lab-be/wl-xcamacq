@@ -38,7 +38,7 @@ Sent when the program opens, at every change and once a second.
     {"v":1,"kind":"table","run":R,"table_id":T,"step_ms":50,
      "signals":[{"name":"licking","line":"confidence"}, ...],
      "states":["drowsy","restless","looking_away"],
-     "cameras":[{"role":"face_l","keypoints":["eye_l", ...],"floors":[0.6, ...]}, ... ×4]}
+     "cameras":[{"role":"face_l","keypoints":["eye_l", ...],"floors":[0.6, ...]}, ... ×5]}
 
 | Key | Meaning |
 |---|---|
@@ -47,7 +47,7 @@ Sent when the program opens, at every change and once a second.
 | `step_ms` | 50 |
 | `signals` | at most 64, in the order of a step's rows. `line`: `"confidence"`, `"level"` or `"none"` |
 | `states` | exactly these three, in the order of a step's states |
-| `cameras` | exactly four. At most 48 keypoints each; `floors` has one entry a keypoint: the highest floor of the signals that read it, `null` for none |
+| `cameras` | exactly five. At most 36 keypoints each; `floors` has one entry a keypoint: the highest floor of the signals that read it, `null` for none |
 
 **Names** (a signal's, a keypoint's, a role, a source's) are 1 to 16 bytes of UTF-8 with no control character
 (U+0000 to U+001F, U+007F). No two signals, no two roles and no two keypoints of one camera have the same name.
@@ -74,7 +74,8 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 
 - **`state`** is the signals contract's: 0 off, 1 on, 2 not measured.
 - **`why`** is its 0 to 7 (0 none, 1 camera, 2 lamp, 3 model, 4 sound input, 5 not calibrated, 6 not set,
-  7 likelihood), plus **8 no data** and **9 learning its usual**.
+  7 likelihood), plus **8 no data** and **9 learning its usual**. The signals message's 10 (blocked) and 11 (too rough)
+  are not carried yet: a step with either is refused, until the head tracking plan's Task 3.
 - **State 2 if and only if `why` is not 0**, for signals and states.
 - **`value`** is the confidence or the level, and **`threshold`** what it is held against; `null` for none.
 - **`since_lab_us`** is 0 when the state is off, or began at an unknown lab time.

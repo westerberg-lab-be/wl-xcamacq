@@ -1,5 +1,5 @@
 // Pose on the CPU with ONNX Runtime: the stand-in for tests, tools and a session without a GPU. Not on the rig's
-// live path (design §4.3: TensorRT there, the plan's Task 5). The four frames are one batch, as on the GPU.
+// live path (design §4.3: TensorRT there, the plan's Task 5). A set's frames are one batch, as on the GPU.
 
 #include <algorithm>
 #include <cstdint>

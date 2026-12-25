@@ -5,9 +5,24 @@ parts to this file; what wl-xcon answers comes back here.
 
 ## 1. The signals message (the design's §5)
 
-**Adopt the format, then own it:** [the contract](../contracts/signals-message.md), with the golden files in
-`tests/golden/message-v1/`. Until then this repository governs it, and a change wanted there is a change made here
+**Adopt the format, then own it:** [the contract](../contracts/signals-message.md), **version 2**, with the golden files
+in `tests/golden/message-v2/`. **Version 1 is withdrawn** (2026-12-24): do not build a reader for it; a version 2 reader
+refuses it. Until then this repository governs it, and a change wanted there is a change made here
 first.
+
+**What version 2 adds or changes:**
+- **Five cameras,** slots 0 to 4, in the table's `cameras`, in `present` and in `status`; slot 4 is the front face camera.
+  At most 36 keypoints a camera.
+- **Two statuses:** 5 *not due* (this camera takes no picture in this set, and nothing is wrong) and 6 *blocked*
+  (something of the rig stands in its view). **Two reasons:** 10 *blocked* and 11 *too rough*.
+- **The head,** in every record: `head_state` and `head_why` (its reason when not measured), `head_flags` (bit 0: its
+  shape is provisional), `head_cameras`, `head_used` and `head_left_out` (what it was judged from), `head_mm` and
+  `head_deg` (place, and turn, nod and tilt), each with its error in `head_mm_error` and `head_deg_error`. The contract
+  gives the frame, the units and the signs. It is where the head points, never where the eyes look. Until the head fit
+  is built it always says not measured, reason 5.
+- **`head` in the table:** the head shape (`shape`) and the calibration (`calibration`) it was judged by, each "" when
+  there is none.
+- **A record starts with 100 fixed bytes,** and the offsets after `status` have moved.
 
 **A reader of its own, in the Rust trial engine, where eye windows live** (the design's §5: the reader, the
 signals-as-windows and the "not measured" rule live wherever wl-xcon's eye windows live, and after the trial-engine

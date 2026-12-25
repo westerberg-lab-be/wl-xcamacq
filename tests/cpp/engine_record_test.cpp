@@ -38,7 +38,7 @@ EngineKey a_key() {
   k.precision = "fp16";
   k.input_width = 96;
   k.input_height = 64;
-  k.batch = 4;
+  k.batch = kBatch;
   return k;
 }
 
@@ -251,7 +251,7 @@ TEST(Measure, TheGoldenMatchHoldsTheCpuStandInAndCatchesADifference) {
   };
   const GoldenMatch m = match_golden(cpu, raw, kGolden.string());
   EXPECT_TRUE(m.within_tolerance()) << m.heatmap_worst << " " << m.locref_worst;
-  EXPECT_EQ(m.compared, 4 * (cpu.facts().heatmap_floats() + cpu.facts().locref_floats()));
+  EXPECT_EQ(m.compared, kSlots * (cpu.facts().heatmap_floats() + cpu.facts().locref_floats()));
   EXPECT_LT(m.keypoint_px_largest, 0.01);
 
   // The same outputs, one value off by more than the tolerance: not within it.

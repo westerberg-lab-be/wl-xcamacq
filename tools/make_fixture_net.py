@@ -7,7 +7,7 @@
 A development machine's tool, never run in CI: CI checks the C++ and the numpy judge against the files it wrote. The
 network is untrained and its numbers mean nothing; it holds the operations DeepLabCut 3's heatmap models use (strided
 convolutions, group norm, ReLU, max pooling, and the head's transposed convolutions of kernel 3 and stride 2, read
-from `models/heads/simple_head.py`), with a batch of 4 and an input of 3 x 64 x 96. Seed 0.
+from `models/heads/simple_head.py`), with a batch of 5 (one frame a slot) and an input of 3 x 64 x 96. Seed 0.
 
 Two parts:
 - **the network's**: `model.onnx`, `model_fp16.onnx` (the same network in float16, its input and outputs float32:
@@ -47,6 +47,7 @@ SLOTS = (
     ("face_right", ("nose", "eye_r", "ear_r", "mouth")),
     ("body_left", ("hand_l", "hand_r", "mouth")),
     ("body_right", ("hand_r", "hand_l")),
+    ("face_front", ("nose", "eye_l", "eye_r", "mouth")),
 )
 STRIDE = 8.0  # the backbone's 16 over the head's 2, as DeepLabCut's PoseModel computes it (models/model.py)
 HEATMAP_W, HEATMAP_H = 13, 9  # (6 - 1) * 2 + 3 and (4 - 1) * 2 + 3: a transposed convolution of kernel 3, stride 2
@@ -76,11 +77,11 @@ MODEL = {
 
 
 def frames() -> np.ndarray:
-    """Four 8-bit frames of 192 x 120, slot k at index k: a gradient, a few bright discs, some noise. Seed 0."""
+    """Five 8-bit frames of 192 x 120, slot k at index k: a gradient, a few bright discs, some noise. Seed 0."""
     rng = np.random.default_rng(0)
     y, x = np.mgrid[0:FRAME_H, 0:FRAME_W]
-    out = np.empty((4, FRAME_H, FRAME_W), np.uint8)
-    for k in range(4):
+    out = np.empty((len(SLOTS), FRAME_H, FRAME_W), np.uint8)
+    for k in range(len(SLOTS)):
         image = 40 + 60 * (x / FRAME_W) + 30 * np.sin(y / (7 + 3 * k))
         for _ in range(5):
             cx, cy, r = rng.uniform(10, FRAME_W - 10), rng.uniform(10, FRAME_H - 10), rng.uniform(4, 14)
@@ -155,8 +156,8 @@ def judged(heatmaps: np.ndarray, locrefs: np.ndarray) -> dict[str, bytes]:
 
 def golden_outputs(folder: Path = FOLDER) -> tuple[np.ndarray, np.ndarray]:
     k = len(BODYPARTS)
-    heat = np.fromfile(folder / "heatmaps.bin", "<f4").reshape(4, k, HEATMAP_H, HEATMAP_W)
-    loc = np.fromfile(folder / "locrefs.bin", "<f4").reshape(4, 2 * k, HEATMAP_H, HEATMAP_W)
+    heat = np.fromfile(folder / "heatmaps.bin", "<f4").reshape(len(SLOTS), k, HEATMAP_H, HEATMAP_W)
+    loc = np.fromfile(folder / "locrefs.bin", "<f4").reshape(len(SLOTS), 2 * k, HEATMAP_H, HEATMAP_W)
     return heat, loc
 
 
@@ -189,7 +190,7 @@ def network(batch: np.ndarray) -> dict[str, bytes]:
     x = torch.from_numpy(batch)
     with torch.no_grad():
         heat, loc = model(x)
-    assert tuple(heat.shape) == (4, len(BODYPARTS), HEATMAP_H, HEATMAP_W), heat.shape
+    assert tuple(heat.shape) == (len(SLOTS), len(BODYPARTS), HEATMAP_H, HEATMAP_W), heat.shape
     graph = exported(model, x)
     half = exported(Float16(copy.deepcopy(model)).eval(), x)
     return {
@@ -203,7 +204,7 @@ def network(batch: np.ndarray) -> dict[str, bytes]:
 def exported(model, x, open_batch: bool = False):
     """`model` to ONNX at opset 17, with the contract's tensor names and nothing of the machine that made it: no doc
     strings, no producer version. With `open_batch` the batch is left open (-1), which the contract allows, so a large
-    network is traced on a batch of `x`'s size and run at 4."""
+    network is traced on a batch of `x`'s size and run at one a slot."""
     import onnx
     import torch
 
@@ -274,7 +275,7 @@ def check(folder: Path = FOLDER, network_part: bool = True) -> list[str]:
     heat, loc = golden_outputs(folder)
     made = judged(heat, loc)
     if network_part:
-        net = network(np.frombuffer(made["preprocessed_192x120.bin"], "<f4").reshape(4, 3, INPUT_H, INPUT_W).copy())
+        net = network(np.frombuffer(made["preprocessed_192x120.bin"], "<f4").reshape(-1, 3, INPUT_H, INPUT_W).copy())
         for name in ("heatmaps.bin", "locrefs.bin"):
             if (folder / name).read_bytes() != net[name]:
                 problems.append(f"{name} is not PyTorch's output now")
@@ -318,8 +319,8 @@ def main(argv: list[str] | None = None) -> int:
     f = facts()
     batch = np.stack([poseref.preprocess(image, f) for image in frames()])
     net = network(batch)
-    heat = np.frombuffer(net["heatmaps.bin"], "<f4").reshape(4, len(BODYPARTS), HEATMAP_H, HEATMAP_W)
-    loc = np.frombuffer(net["locrefs.bin"], "<f4").reshape(4, 2 * len(BODYPARTS), HEATMAP_H, HEATMAP_W)
+    heat = np.frombuffer(net["heatmaps.bin"], "<f4").reshape(-1, len(BODYPARTS), HEATMAP_H, HEATMAP_W)
+    loc = np.frombuffer(net["locrefs.bin"], "<f4").reshape(-1, 2 * len(BODYPARTS), HEATMAP_H, HEATMAP_W)
     for name, data in (net | judged(heat, loc)).items():
         (FOLDER / name).write_bytes(data)
     print(f"make_fixture_net: wrote {FOLDER.relative_to(ROOT)}; smallest peak margin {margins(heat):.3g}")

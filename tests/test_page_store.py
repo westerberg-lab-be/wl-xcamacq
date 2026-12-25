@@ -15,7 +15,7 @@ from wl_xspectator.page.source import FolderError, FolderSource, write_folder
 from wl_xspectator.page.store import LIVE_KEPT, WINDOW_STEPS, Picture, Store
 
 LAB = 1_766_102_400_000_000
-KEYPOINTS = (("eye_l", "nose"), ("eye_l",), ("hand_l",), ())
+KEYPOINTS = (("eye_l", "nose"), ("eye_l",), ("hand_l",), (), ())
 SETTINGS = {
     "bind": '"127.0.0.1"', "port": "0", "host_names": '["127.0.0.1", "rig.test"]',
     "allow_origins": '["http://console.test"]', "keep_s": "2", "keep_per_s": "10", "past_within_ms": "150",
@@ -38,7 +38,7 @@ def settings(tmp_path, changes=None, drop=None, more=""):
 def table(run=7, names=("licking", "voice")) -> m.PageTable:
     cameras = tuple(
         m.PageCamera(role, points, (0.6,) * len(points))
-        for role, points in zip(("face_l", "face_r", "body_l", "body_r"), KEYPOINTS)
+        for role, points in zip(("face_l", "face_r", "body_l", "body_r", "face_f"), KEYPOINTS)
     )
     return m.PageTable(run, tuple(m.SignalEntry(n, "confidence") for n in names), cameras)
 
@@ -198,7 +198,7 @@ def test_a_new_run_starts_the_store_over(tmp_path):
     store.add_message(m.pack_table(table(run=8)))
     assert store.table().run == 8
     assert store.newest() is None and store.steps(0) == []
-    assert store.picture(0, 5) is None and store.past(LAB) == [None] * 4
+    assert store.picture(0, 5) is None and store.past(LAB) == [None] * 5
     store.add_message(m.pack_step(step(1, of=table(run=8))))
     assert [s.step for s in store.steps(0)] == [1]
 
@@ -222,7 +222,7 @@ def test_a_picture_before_any_table_is_not_held(tmp_path):
     store.add_picture(picture(number=1, keypoints=((1.0, 2.0, 0.5),) * 5))
     assert store.pictures_without_table == 1 and store.bad_pictures == 0
     store.add_message(m.pack_table(table()))
-    assert store.past(LAB) == [None] * 4 and store.picture(0, 1) is None and heard == ["table"]
+    assert store.past(LAB) == [None] * 5 and store.picture(0, 1) is None and heard == ["table"]
     store.add_picture(picture(number=2))
     assert store.past(LAB)[0].set == 2
 
@@ -233,7 +233,7 @@ def test_past_gives_the_nearest_picture_and_its_true_time(tmp_path):
         store.add_picture(picture(slot=0, number=n, lab_us=LAB + n * 100_000))
     store.add_picture(picture(slot=2, number=3, lab_us=LAB + 330_000))
     past = store.past(LAB + 360_000)
-    assert [p and (p.set, p.lab_us) for p in past] == [(4, LAB + 400_000), None, (3, LAB + 330_000), None]
+    assert [p and (p.set, p.lab_us) for p in past] == [(4, LAB + 400_000), None, (3, LAB + 330_000), None, None]
     notice = past[0].notice()
     assert notice == {"slot": 0, "set": 4, "lab_us": LAB + 400_000, "scale": 0.25,
                       "keypoints": [[10.0, 20.0, 0.9], [10.0, 20.0, 0.9]]}
@@ -244,15 +244,15 @@ def test_a_moment_not_kept_is_null_not_the_nearest(tmp_path):
     store.add_picture(picture(number=1, lab_us=LAB))
     assert store.past(LAB + 150_000)[0].set == 1
     assert store.past(LAB - 150_000)[0].set == 1
-    assert store.past(LAB + 150_001) == [None] * 4
-    assert store.past(LAB - 150_001) == [None] * 4
+    assert store.past(LAB + 150_001) == [None] * 5
+    assert store.past(LAB - 150_001) == [None] * 5
 
 
 def test_a_picture_with_no_lab_time_is_shown_live_and_never_as_past(tmp_path):
     store = store_with_table(tmp_path)
     store.add_picture(picture(number=1, lab_us=0))
     assert store.picture(0, 1) is not None
-    assert store.past(0) == [None] * 4 and store.past(100_000) == [None] * 4
+    assert store.past(0) == [None] * 5 and store.past(100_000) == [None] * 5
 
 
 def test_pictures_are_kept_at_keep_per_s_and_as_jpeg(tmp_path):
@@ -281,28 +281,28 @@ def test_memory_stops_growing(tmp_path):
     store = store_with_table(tmp_path)  # 2 s at 10/s: 20 a camera
     bound = 20 + LIVE_KEPT
     for n in range(500):
-        for slot in range(4):
+        for slot in range(5):
             store.add_picture(picture(slot=slot, number=n, lab_us=LAB + n * 100_000))
-    assert store.pictures_held() <= 4 * bound
+    assert store.pictures_held() <= 5 * bound
     assert store.picture(0, 474) is None and store.picture(0, 475) is not None and store.picture(0, 499) is not None
     newest = LAB + 499 * 100_000
     assert store.past(newest - 1_900_000)[0].set == 480  # the oldest went first
-    assert store.past(newest - 2_100_000) == [None] * 4
+    assert store.past(newest - 2_100_000) == [None] * 5
     for n in range(500, 1000):  # no lab time: live only
         store.add_picture(picture(number=n, lab_us=0))
-    assert store.pictures_held() <= 4 * bound
+    assert store.pictures_held() <= 5 * bound
 
 
 def test_a_slow_camera_keeps_no_more_than_keep_s(tmp_path):
     store = store_with_table(tmp_path)
     for n in range(100):
         store.add_picture(picture(number=n, lab_us=LAB + n * 1_000_000))
-    assert store.past(LAB + 96 * 1_000_000) == [None] * 4
+    assert store.past(LAB + 96 * 1_000_000) == [None] * 5
     assert store.past(LAB + 97 * 1_000_000)[0].set == 97
 
 
 @pytest.mark.parametrize("bad", [
-    {"slot": 4}, {"number": -1}, {"lab_us": -1}, {"width": 0, "gray": b""}, {"gray": b"short"},
+    {"slot": 5}, {"number": -1}, {"lab_us": -1}, {"width": 0, "gray": b""}, {"gray": b"short"},
     {"keypoints": ((1.0, 2.0),)}, {"keypoints": (("a", 1.0, 1.0), (1.0, 1.0, 1.0))},
     {"keypoints": ((10**400, 1.0, 1.0), (1.0, 1.0, 1.0))},
     {"scale": 10**400}, {"scale": float("nan")},

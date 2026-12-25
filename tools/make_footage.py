@@ -89,7 +89,7 @@ def make(source: Path, slot: int, camera_path: Path, to: Path, seconds: float | 
          from_rate: float | None = None) -> int:
     """Write the file; returns how many records."""
     if slot not in range(frames.SLOTS):
-        raise FootageError(f"--slot {slot}: a rig's slots are 0 to 3")
+        raise FootageError(f"--slot {slot}: a rig's slots are 0 to {frames.SLOTS - 1}")
     camera = rig.load_camera(camera_path)
     if (camera.bits, camera.pixel_format) != (8, "mono8"):
         raise FootageError(f"{camera_path}: footage of 8-bit PGMs makes mono8 records, and this camera sends "
@@ -127,7 +127,7 @@ def make(source: Path, slot: int, camera_path: Path, to: Path, seconds: float | 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--from", dest="source", type=Path, required=True, help="the folder of PGM images")
-    parser.add_argument("--slot", type=int, required=True, help="the camera's slot, 0 to 3")
+    parser.add_argument("--slot", type=int, required=True, help="the camera's slot, 0 to 4")
     parser.add_argument("--camera", type=Path, required=True, help="the camera's file: its size, rate and exposure")
     parser.add_argument("--to", type=Path, required=True, help="the XSFR file to write")
     parser.add_argument("--seconds", type=float, help="how many seconds to keep; all of it if left out")

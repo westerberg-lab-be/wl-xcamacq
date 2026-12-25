@@ -15,9 +15,10 @@ from pathlib import Path
 
 import numpy as np
 
+from wl_xspectator.message import SLOTS
+
 MAGIC = b"XSFR"
 VERSION = 1
-SLOTS = 4
 TRIGGERS_UNKNOWN = 2**64 - 1  #: `triggers` of a camera that does not count them
 GAIN_UNKNOWN = -(2**31)  #: `gain_mdb` of a camera that does not say
 
@@ -95,7 +96,7 @@ class Record:
 def _fields(slot, barcode, width, height, bits, pixel_format) -> None:
     """The rules every record keeps, written or read."""
     if slot >= SLOTS:
-        raise FormatError(f"slot {slot}: the rig's slots are 0 to 3")
+        raise FormatError(f"slot {slot}: the rig's slots are 0 to {SLOTS - 1}")
     if barcode not in (0, 1, 2):
         raise FormatError(f"barcode {barcode}: 0 low, 1 high or 2 unknown")
     if not width or not height:

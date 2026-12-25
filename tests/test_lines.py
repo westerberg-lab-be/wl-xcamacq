@@ -108,7 +108,7 @@ off_after_ms = 0.0
 """
     path = tmp_path / "signals.toml"
     path.write_text(text + added)
-    status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(4)], axis=1).astype(np.uint8)
+    status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(message.SLOTS)], axis=1).astype(np.uint8)
     status[3000:3100, 0] = 3
     status[3200:3300, 3] = 4
     inputs = rp.inputs_of(run, 0.5, status=status)
@@ -216,7 +216,7 @@ def test_a_lost_camera_has_no_confidence_and_says_camera(tmp_path):
                "two": {"kind": "all", "of": ["hand", "tongue"], **UNHELD}}
     path = _file(tmp_path, signals)
     data = rp.write_card(tmp_path, run)
-    status = np.zeros((run.sets, 4), np.uint8)
+    status = np.zeros((run.sets, message.SLOTS), np.uint8)
     status[:, 2] = 2
     _, steps, _ = _both(tmp_path, path, run, rp.inputs_of(run, status=status), data)
     for step in steps:

@@ -4,7 +4,7 @@
     python3 tools/make_golden_frames.py            # write them
     python3 tools/make_golden_frames.py --check    # say what differs from what the code makes now; exit 1 if anything
 
-Three records of 192 x 120 `mono8` of slot 2, and one of slot 4 that both readings refuse
+Three records of 192 x 120 `mono8` of slot 2, and one of slot 5 that both readings refuse
 (`docs/contracts/frame-record.md`). Every number is a fixture: no camera's.
 """
 
@@ -56,12 +56,12 @@ def goldens() -> dict[str, bytes]:
     described = {"pixels": PIXEL_RULE, "records": [
         {"slot": r.slot, "width": r.width, "height": r.height, "bits": r.bits, "pixel_format": int(r.pixel_format),
          **{k: int(v) for k, v in fields.items()}} for r, fields in zip(made, FIELDS)]}
-    four = bytearray(frames.pack(made[0]))
-    four[6] = 4  # the slot: no record may say it, so it is made by hand
+    five = bytearray(frames.pack(made[0]))
+    five[6] = 5  # the slot: no record may say it, so it is made by hand
     return {
         "three_frames.bin": b"".join(frames.pack(r) for r in made),
         "three_frames.json": (json.dumps(described, indent=1) + "\n").encode(),
-        "slot_four.bin": bytes(four),
+        "slot_five.bin": bytes(five),
     }
 
 

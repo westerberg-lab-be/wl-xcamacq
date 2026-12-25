@@ -2,7 +2,7 @@
 //
 // `start` finds the engine built for this machine as it is now, checks its record and its tensors, allocates every
 // buffer on the GPU and the host, and runs once on zeros so that nothing TensorRT does lazily is left for `run`. `run`
-// copies the four frames to the GPU, preprocesses them there (src/preprocess.cu), runs the batch, and brings the
+// copies the set's frames to the GPU, preprocesses them there (src/preprocess.cu), runs the batch, and brings the
 // heatmaps back for `to_keypoints`: no allocation, no file, no log.
 
 #include <algorithm>
@@ -56,9 +56,9 @@ struct TensorRtPose::Impl {
   trt::Owned<nvinfer1::ICudaEngine> engine;
   trt::Owned<nvinfer1::IExecutionContext> context;
   cudaStream_t stream = nullptr;
-  std::uint8_t* frames = nullptr;  // GPU: four frames of up to `largest`, slot k at k * frame_bytes
+  std::uint8_t* frames = nullptr;  // GPU: a frame a slot of up to `largest`, slot k at k * frame_bytes
   std::size_t frame_bytes = 0;
-  float* input = nullptr;  // GPU: the network's input, (4, channels, input_height, input_width)
+  float* input = nullptr;  // GPU: the network's input, (kBatch, channels, input_height, input_width)
   float* heat = nullptr;   // GPU: its outputs
   float* loc = nullptr;
   float* host_heat = nullptr;  // pinned host memory the outputs come back to

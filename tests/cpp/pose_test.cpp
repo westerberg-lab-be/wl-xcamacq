@@ -118,7 +118,7 @@ void write_truth(const fs::path& path, std::uint64_t first_trigger, const std::a
 
 std::array<SlotKeypoints, kSlots> two_each() {
   std::array<SlotKeypoints, kSlots> slots;
-  const char* roles[] = {"face_left", "face_right", "body_left", "body_right"};
+  const char* roles[] = {"face_left", "face_right", "body_left", "body_right", "face_front"};
   for (std::size_t k = 0; k < kSlots; ++k) slots[k] = {roles[k], {"a", "b"}, {}};
   return slots;
 }
@@ -137,8 +137,8 @@ TEST(PoseGolden, CpuPoseMatchesTheGoldenNetworkOutputs) {
 
   const auto heat = floats(kGolden / "heatmaps.bin"), loc = floats(kGolden / "locrefs.bin");
   const auto& f = pose.facts();
-  ASSERT_EQ(heat.size(), 4 * f.heatmap_floats());
-  ASSERT_EQ(loc.size(), 4 * f.locref_floats());
+  ASSERT_EQ(heat.size(), kSlots * f.heatmap_floats());
+  ASSERT_EQ(loc.size(), kSlots * f.locref_floats());
   std::size_t compared = 0;
   for (int k = 0; k < kBatch; ++k) {
     const auto raw = pose.raw(k);
@@ -153,7 +153,7 @@ TEST(PoseGolden, CpuPoseMatchesTheGoldenNetworkOutputs) {
       ASSERT_LE(std::abs(raw.locrefs[i] - want), 1e-4 + 1e-3 * std::abs(want)) << "locref " << k << ":" << i;
     }
   }
-  EXPECT_EQ(compared, 4 * (f.heatmap_floats() + f.locref_floats()));
+  EXPECT_EQ(compared, kSlots * (f.heatmap_floats() + f.locref_floats()));
 
   // The whole path: the network's outputs here differ from PyTorch's by far less than the peaks' margins
   // (make_fixture_net prints the smallest), so the keypoints are the judge's to within the locref's difference.
@@ -256,7 +256,7 @@ TEST(Keypoints, APeakPlacedAtAKnownPlaceIsFoundThere) {
       ASSERT_DOUBLE_EQ(r.scale_x, c.back_x);
       ASSERT_DOUBLE_EQ(r.scale_y, c.back_y);
       for (int place = 0; place < 20; ++place) {
-        const int slot = place % 4;
+        const int slot = place % kBatch;
         const auto& s = f.slots[static_cast<std::size_t>(slot)];
         const std::size_t which = static_cast<std::size_t>(place) % s.names.size();
         const auto channel = static_cast<std::size_t>(s.channels[which]);
@@ -403,7 +403,7 @@ TEST(TruthPose, ReadsTheGoldenTruthFile) {
   TruthPose pose((kGolden / "truth.bin").string(), 0.0, 1);
   EXPECT_EQ(pose.first_trigger(), 7u);
   const auto& f = pose.facts();
-  ASSERT_EQ(f.keypoints(), 13u);
+  ASSERT_EQ(f.keypoints(), 17u);
   EXPECT_EQ(f.slots[2].role, "body_left");
   EXPECT_EQ(f.slots[3].names, (std::vector<std::string>{"hand_r", "hand_l"}));
   pose.start();
@@ -413,7 +413,7 @@ TEST(TruthPose, ReadsTheGoldenTruthFile) {
   for (std::uint64_t set = 0; set < 3; ++set) {
     ASSERT_TRUE(pose.run(set, in, out));
     for (std::size_t i = 0; i < out.size(); ++i) {
-      const float n = static_cast<float>(set * 13 + i);
+      const float n = static_cast<float>(set * 17 + i);
       EXPECT_EQ(out[i].x, n * 1.5f + 10.25f);
       EXPECT_EQ(out[i].y, n * -0.75f + 100.5f);
       EXPECT_EQ(out[i].likelihood, (set == 1 && i == 2) ? TruthPose::kHidden : TruthPose::kVisible);
@@ -453,7 +453,7 @@ TEST(TruthPose, ADamagedTruthFileIsRefusedByName) {
 TEST(TruthPose, AddsTheAskedNoise) {
   const fs::path path = fs::temp_directory_path() / ("xspectator-noise-" + std::to_string(std::random_device{}()));
   const auto slots = two_each();
-  constexpr std::size_t kSets = 10'000, kPer = 8;
+  constexpr std::size_t kSets = 10'000, kPer = 2 * kSlots;
   std::vector<std::array<float, 3>> records;
   for (std::size_t s = 0; s < kSets; ++s)
     for (std::size_t i = 0; i < kPer; ++i)
@@ -487,14 +487,14 @@ TEST(TruthPose, AddsTheAskedNoise) {
 // truth_pose_allocates_nothing_after_start: 10,000 sets, not one heap allocation.
 TEST(TruthPose, AllocatesNothingAfterStart) {
   const fs::path path = fs::temp_directory_path() / ("xspectator-alloc-" + std::to_string(std::random_device{}()));
-  std::vector<std::array<float, 3>> records(10'000 * 8, {1.0f, 2.0f, 1.0f});
+  std::vector<std::array<float, 3>> records(10'000 * 2 * kSlots, {1.0f, 2.0f, 1.0f});
   write_truth(path, 0, two_each(), records);
   TruthPose pose(path.string(), 0.5, 1);
   pose.start();
   std::array<FrameRef, kSlots> in;
   for (auto& frame : in) frame.present = true;
   in[2].present = false;
-  std::vector<Keypoint> out(8);
+  std::vector<Keypoint> out(2 * kSlots);
   std::size_t ok = 0;
   {
     CountAllocations counting;

@@ -1,9 +1,9 @@
-"""The simulated rig: four cameras on one trigger line, watching a puppet that does what its script says.
+"""The simulated rig: the rig's cameras on one trigger line, watching a puppet that does what its script says.
 
 `draw(script, rig, seconds, seed)` gives a `SimRun`: for every set, where each keypoint of each camera really was
 (x, y, visible), which of the script's events were on, and which cameras took a frame; each camera's image of any set,
 drawn when asked; the barcode line's state at every trigger; and the acquisition card's channels, which
-`simsound.draw` fills (the plan's Task 7). `SimRun.write` puts the four cameras' frames as `XSFR` files
+`simsound.draw` fills (the plan's Task 7). `SimRun.write` puts the cameras' frames as `XSFR` files
 (`docs/contracts/frame-record.md`) and the truth file (`docs/contracts/truth.md`) in a folder.
 
 **A simulation, not an animal.** The puppet is a textured background with each keypoint a disc of its own gray. Its
@@ -27,9 +27,9 @@ from pathlib import Path
 import numpy as np
 
 from wl_xspectator import frames, truth
+from wl_xspectator.message import SLOTS
 from wl_xspectator.rig import Rig, load_rig
 
-SLOTS = 4
 KINDS = ("raise_hand", "mouth_open", "tongue", "move", "camera_off", "lamp_dim", "mic_off", "shake", "blink")
 SIDES = ("left", "right")
 CHANNELS = ("MIC", "MIC2")  # the acquisition card's microphone channels (the design's §3.4)
@@ -54,7 +54,8 @@ _BODY_REST = {"hand_l": (0.30, 0.62), "hand_r": (0.70, 0.62), "wrist_l": (0.31, 
 _RAISED = {"left": {"hand_l": (0.28, 0.12), "wrist_l": (0.29, 0.18), "elbow_l": (0.30, 0.34)},
            "right": {"hand_r": (0.72, 0.12), "wrist_r": (0.71, 0.18), "elbow_r": (0.70, 0.34)}}
 _OPEN_DROP = 0.10  # an open mouth drops the lower lip and the chin by this share of the height
-_SIDE_SHIFT = 0.03  # the left camera sees the scene this share of the width to the right, the right one to the left
+_SIDE_SHIFT = 0.03  # the left camera sees the scene this share of the width to the right, the right one to the left;
+#: the front one sees it straight
 _SWAY = (0.05, 1.0)  # moving: the body sways sideways by this share of the width, at this many Hz
 
 DISC_SHARE = 0.015  # a disc's radius, as a share of the image's smaller side
@@ -119,9 +120,9 @@ class Event:
         if self.kind == "raise_hand" and self.side not in SIDES:
             raise ValueError(f"raise_hand: side is not left or right: {self.side}")
         if self.kind == "camera_off" and self.slot not in range(SLOTS):
-            raise ValueError(f"camera_off: slot is not 0 to 3: {self.slot}")
+            raise ValueError(f"camera_off: slot is not 0 to {SLOTS - 1}: {self.slot}")
         if self.kind == "lamp_dim" and self.slot is not None and self.slot not in range(SLOTS):
-            raise ValueError(f"lamp_dim: slot is not 0 to 3: {self.slot}")
+            raise ValueError(f"lamp_dim: slot is not 0 to {SLOTS - 1}: {self.slot}")
         if self.kind == "lamp_dim" and self.factor is not None and not 0 < self.factor <= 1:
             raise ValueError(f"lamp_dim: factor is not above 0 and at most 1: {self.factor}")
         if self.kind == "mic_off" and self.channel not in CHANNELS:
@@ -309,7 +310,7 @@ def _puppet(role: str, states: dict[str, np.ndarray], sway: np.ndarray):
             for name, (ru, rv) in raised.items():
                 u[up, col[name]], v[up, col[name]] = ru, rv
         u += sway[:, None]
-    u += _SIDE_SHIFT if role.endswith("left") else -_SIDE_SHIFT
+    u += _SIDE_SHIFT if role.endswith("left") else -_SIDE_SHIFT if role.endswith("right") else 0.0
     return names, u, v, visible
 
 

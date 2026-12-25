@@ -44,7 +44,7 @@ def test_golden_files_are_the_codes_own():
 
 
 def test_the_golden_frames_read_in_both_languages():
-    """Python's half: the three golden frames read as their JSON says, and packed again are the same bytes; slot 4 is
+    """Python's half: the three golden frames read as their JSON says, and packed again are the same bytes; slot 5 is
     refused. C++'s half is the plan's Task 3b (`tests/cpp/frame_test.cpp`)."""
     data = (FOLDER / "three_frames.bin").read_bytes()
     described = json.loads((FOLDER / "three_frames.json").read_text())["records"]
@@ -57,9 +57,9 @@ def test_the_golden_frames_read_in_both_languages():
                 assert getattr(record, name) == value, (k, name)
         assert record.image().tolist() == golden.image(k).tolist()
     assert b"".join(frames.pack(r) for r in read) == data
-    with pytest.raises(frames.FormatError, match="slot 4"):
-        frames.unpack((FOLDER / "slot_four.bin").read_bytes())
-    assert (FOLDER / "slot_four.bin").read_bytes()[6] == 4
+    with pytest.raises(frames.FormatError, match="slot 5"):
+        frames.unpack((FOLDER / "slot_five.bin").read_bytes())
+    assert (FOLDER / "slot_five.bin").read_bytes()[6] == 5
 
 
 # The layout ------------------------------------------------------------------------------------------------------------
@@ -86,7 +86,7 @@ def test_each_field_sits_at_its_documented_offset():
                     "camera_ns": 410_000_000, "exposure_ns": 2_000_000, "width": 4, "height": 3, "arrived_ns": 123,
                     "bits": 8, "pixel_format": 0, "lines": 4, "lines_read": 4, "reserved_54": 0, "triggers": 40,
                     "gain_mdb": -1500, "reserved_68": 0}
-    changes = {"slot": 3, "barcode": frames.Barcode.UNKNOWN, "frame": 2**64 - 2, "pulse": 7, "camera_ns": -5,
+    changes = {"slot": 4, "barcode": frames.Barcode.UNKNOWN, "frame": 2**64 - 2, "pulse": 7, "camera_ns": -5,
                "exposure_ns": 9, "arrived_ns": -1, "lines": 0xFFFF, "lines_read": 1, "triggers": frames.TRIGGERS_UNKNOWN,
                "gain_mdb": frames.GAIN_UNKNOWN}
     for field, value in changes.items():
@@ -106,7 +106,7 @@ def test_reserved_bytes_are_written_zero_and_not_looked_at():
 
 
 @pytest.mark.parametrize(("at", "value", "says"), [
-    (0, b"XIMG", "XSFR"), (4, struct.pack("<H", 2), "version 2"), (6, b"\x04", "slot 4"), (7, b"\x03", "barcode 3"),
+    (0, b"XIMG", "XSFR"), (4, struct.pack("<H", 2), "version 2"), (6, b"\x05", "slot 5"), (7, b"\x03", "barcode 3"),
     (36, b"\x00\x00", "0 x 3"), (38, b"\x00\x00", "4 x 0"), (48, b"\x0a", "10 bits"), (49, b"\x04", "pixel format 4"),
 ])
 def test_what_the_format_forbids_is_refused(at, value, says):
@@ -117,7 +117,7 @@ def test_what_the_format_forbids_is_refused(at, value, says):
 
 
 def test_a_record_that_breaks_the_format_is_never_written():
-    for bad in (dict(slot=4), dict(barcode=3), dict(width=0), dict(bits=10), dict(pixels=bytes(11)),
+    for bad in (dict(slot=5), dict(barcode=3), dict(width=0), dict(bits=10), dict(pixels=bytes(11)),
                 dict(frame=-1), dict(gain_mdb=2**31)):
         with pytest.raises(frames.FormatError):
             frames.pack(_record(**bad))
@@ -256,5 +256,5 @@ def test_footage_needs_images_and_a_slot_of_the_rig(tmp_path):
     done = _make_footage("--from", empty, "--slot", 0, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
     assert done.returncode != 0 and "no .pgm" in done.stderr
     _pgm(empty / "0.pgm", np.zeros((120, 192)))
-    done = _make_footage("--from", empty, "--slot", 4, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
+    done = _make_footage("--from", empty, "--slot", 5, "--camera", SMALL, "--to", tmp_path / "o.xsfr")
     assert done.returncode != 0 and "slot" in done.stderr

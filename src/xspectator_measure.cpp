@@ -7,7 +7,7 @@
 //   xspectator-measure about
 //
 // `about` prints what the program was built with: {"built_with_gpu": true|false}.
-// `pose` runs `--warmup` sets untimed and then `--sets` timed, four frames of `--size` each (the camera file's size,
+// `pose` runs `--warmup` sets untimed and then `--sets` timed, a set's frames of `--size` each (the camera file's size,
 // preflight F10), and prints one JSON object: what ran, the times in ms (median, 99%, 99.9%, largest) and the heap
 // allocations of the thread that ran pose. `tools/measure_pose.py` writes the record from it.
 // `match --golden DIR` takes tests/golden/pose-v1/'s layout (PyTorch's outputs, Task 4's tolerance) or, when DIR holds

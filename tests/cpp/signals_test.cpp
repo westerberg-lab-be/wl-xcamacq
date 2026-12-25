@@ -190,7 +190,7 @@ struct Inputs {
     features.assign(table.sound.size(), -60.0f);
   }
   std::vector<Keypoint> keypoints;
-  std::array<std::uint8_t, 4> status{};
+  std::array<std::uint8_t, message::kSlots> status{};
   std::vector<float> features;
 };
 
@@ -203,9 +203,9 @@ TEST(Signals, AllocatesNothingWhenStepping) {
   for (std::uint64_t set = 0; set < 2000; ++set) {
     in.keypoints[set % in.keypoints.size()].x += 3.0f;  // something moves
     in.keypoints[(set * 7) % in.keypoints.size()].likelihood = set % 3 ? 1.0f : 0.1f;
-    in.status[set % 4] = static_cast<std::uint8_t>(set % 5);
+    in.status[set % message::kSlots] = static_cast<std::uint8_t>(set % 7);
     in.features[set % in.features.size()] = set % 11 ? -20.0f : std::numeric_limits<float>::quiet_NaN();
-    signals.step(set, in.keypoints, std::span<const std::uint8_t, 4>(in.status), in.features, out);
+    signals.step(set, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
   }
   EXPECT_EQ(counted.count(), 0U);
 }
@@ -218,7 +218,7 @@ TEST(Signals, AHoldAGapAndTheLowestReason) {
   const std::size_t hand = set.rules[0].keypoints[0];
   std::vector<SignalState> out(table.signals.size());
   const auto step = [&](std::uint64_t s) {
-    signals.step(s, in.keypoints, std::span<const std::uint8_t, 4>(in.status), in.features, out);
+    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
     return out[0];
   };
   in.keypoints[hand] = {40.0f, 10.0f, 1.0f};  // inside its polygon from set 0
@@ -232,6 +232,11 @@ TEST(Signals, AHoldAGapAndTheLowestReason) {
   EXPECT_EQ(out[0].changes, 2);  // the "on" ended
   in.status[2] = 2;  // and the camera lost, at once
   EXPECT_EQ(step(5).why, 1);
+  in.status[2] = 5;  // not due: the camera has no picture of this set
+  EXPECT_EQ(step(5).why, 1);
+  in.status[2] = 6;  // blocked: said as itself, though the keypoint is not measured
+  EXPECT_EQ(step(5).state, 2);
+  EXPECT_EQ(out[0].why, 10);
   in.status[2] = 0;
   in.keypoints[hand].likelihood = 1.0f;
   EXPECT_EQ(step(6).state, 0);  // the hold starts over

@@ -1,6 +1,6 @@
 #pragma once
 
-// Pose: four frames of one set in, every slot's keypoints out, behind one interface (design §4.3).
+// Pose: one set's frames in, every slot's keypoints out, behind one interface (design §4.3).
 //
 // The model folder is docs/contracts/model-folder.md; the truth file of the simulated rig is docs/contracts/truth.md.
 // `preprocess` and `to_keypoints` are DeepLabCut 3's own steps as read from its source (the contract cites the files);
@@ -24,7 +24,7 @@
 namespace xspectator {
 
 inline constexpr std::size_t kSlots = message::kSlots;
-inline constexpr int kBatch = 4;  // one batch is the four frames of one set
+inline constexpr int kBatch = static_cast<int>(kSlots);  // one batch is one set's frames, a slot each
 
 /// x, y in full-sensor pixels and a likelihood; NaN, NaN, 0 where not measured. The message's own keypoint.
 using Keypoint = message::Keypoint;
@@ -88,7 +88,7 @@ struct ModelFacts {
 /// Reads `dir/model.json`. Throws PoseError naming the field that is missing or wrong, and the file.
 ModelFacts load_model(const std::string& dir);
 
-/// Turns four frames into keypoints.
+/// Turns one set's frames into keypoints.
 class Pose {
  public:
   virtual ~Pose() = default;

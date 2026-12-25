@@ -32,11 +32,11 @@ class Lines {
 
   /// One set's lines, in table order. The inputs are `Signals::step`'s; spans of the wrong size give no value, and an
   /// `out` of the wrong size is left as it was.
-  void step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, 4> status,
+  void step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
             std::span<const float> features, std::span<Line> out) noexcept;
 
  private:
-  Line line(std::size_t r, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, 4> status,
+  Line line(std::size_t r, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
             std::span<const float> features, std::span<const Line> out) noexcept;
 
   std::vector<Rule> rules_;

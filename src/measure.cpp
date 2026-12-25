@@ -133,7 +133,7 @@ GoldenMatch match_golden(Pose& pose, const RawOutputs& raw, const std::string& g
   const int w = want.at("frame").at(0).get<int>(), h = want.at("frame").at(1).get<int>();
   const auto pixels = whole_file(dir / "inputs.bin", "inputs.bin");
   const std::size_t one = static_cast<std::size_t>(w) * h;
-  if (pixels.size() != kSlots * one) throw PoseError(golden_dir + ": inputs.bin is not four frames", "inputs.bin");
+  if (pixels.size() != kSlots * one) throw PoseError(golden_dir + ": inputs.bin is not " + std::to_string(kSlots) + " frames", "inputs.bin");
   const auto heat = floats(dir / "heatmaps.bin", kBatch * f.heatmap_floats());
   const auto loc = floats(dir / "locrefs.bin", kBatch * f.locref_floats());
 

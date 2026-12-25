@@ -495,7 +495,7 @@ class States:
             points, why = self._read(record, eye.slot, (eye.upper, eye.lower, *eye.reference), eye.floor)
             reference = 0.0 if why else _distance(*points[2][:2], *points[3][:2])
             if why or not reference > 0:
-                unseen[eye.camera] = min(unseen.get(eye.camera, 9), why or 7)
+                unseen[eye.camera] = min(unseen.get(eye.camera, why or 7), why or 7)
                 continue
             below.append(_distance(*points[0][:2], *points[1][:2]) / reference < self.set.ratio)
             if eye.camera not in cameras:

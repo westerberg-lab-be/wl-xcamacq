@@ -11,11 +11,11 @@ is LGPL-3.0-or-later; the PI allowed it here on 2026-12-19 (`docs/decisions.md`,
   `pytorch_config.yaml`. Only a bottom-up, single-animal model with one heatmap head and location refinement is taken:
   that is what the live path runs (`include/xspectator/pose.hpp`).
 - `--input` is the network's input size. DeepLabCut 3.0.3 gives no ONNX (its `export_model` writes a PyTorch `.pt`,
-  `apis/export.py`), so the network is exported here with `torch.onnx`, at a batch of 4, and `model.json` says
+  `apis/export.py`), so the network is exported here with `torch.onnx`, at a batch of one frame a slot (5), and `model.json` says
   `"onnx_from": "torch.onnx"`. It is written twice: `model.onnx`, and `model_fp16.onnx`, the same network in float16
   with its input and outputs float32, which a TensorRT FP16 engine is built from (TensorRT 11 takes the precision from
   the network's own types; `docs/contracts/model-folder.md`).
-- `--slots` is a JSON list of four `{"role": ..., "keypoints": [...]}`, slot k at index k, each keypoint one of the
+- `--slots` is a JSON list of five `{"role": ..., "keypoints": [...]}`, slot k at index k, each keypoint one of the
   model's bodyparts.
 - `--frames` is a folder of 8-bit gray images (PNG, PGM or JPEG). DeepLabCut's own inference runs on each, with the
   same `resize` (keeping the ratio) the live path uses, and its keypoints go to `dlc_keypoints.json`, for the match
@@ -61,7 +61,7 @@ def parse(argv):
     p.add_argument("--version", required=True)
     p.add_argument("--animal", required=True, help='an animal ID, or "shared"')
     p.add_argument("--starting-model", required=True, help="its key in the lab's reference library")
-    p.add_argument("--slots", required=True, help="JSON: four {role, keypoints}, slot k at index k")
+    p.add_argument("--slots", required=True, help="JSON: five {role, keypoints}, slot k at index k")
     return p.parse_args(argv)
 
 
@@ -158,7 +158,7 @@ def export(args) -> None:
             return out["heatmap"], out["locref"]
 
     net = Outputs(model).eval()
-    example = torch.zeros(4, 3, height, width)
+    example = torch.zeros(len(slots), 3, height, width)
     with torch.no_grad():
         heat, loc = net(example)
     with tempfile.TemporaryDirectory() as scratch:

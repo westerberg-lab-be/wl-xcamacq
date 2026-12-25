@@ -4,7 +4,7 @@
     python3 tools/make_signals_fixture.py            # write it
     python3 tools/make_signals_fixture.py --check    # say whether it is what the code makes now; exit 1 if not
 
-The table is the simulated small rig's (`tests/fixtures/rig/small.toml`): its four cameras' keypoints, its two pairs,
+The table is the simulated small rig's (`tests/fixtures/rig/small.toml`): its cameras' keypoints, its two pairs,
 the signals of `tests/fixtures/signals/example.toml` in that file's order, and the sound features
 (`wl_xspectator.signalsref.table_of`). Every name in it is a fixture's.
 """

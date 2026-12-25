@@ -23,7 +23,13 @@ std::uint64_t sets_of(double ms, double rate_hz) {
 }
 
 std::uint8_t why_of_status(std::uint8_t status) noexcept {
-  return status == 0 ? 0 : status == 3 ? 2 : status == 4 ? 3 : 1;  // the lamp, the model, else the camera
+  switch (status) {
+    case 0: return 0;
+    case 3: return 2;   // the lamp
+    case 4: return 3;   // the model
+    case 6: return 10;  // blocked
+    default: return 1;  // the camera: not due (5) too, which has no picture of this set
+  }
 }
 
 double distance(double ax, double ay, double bx, double by) noexcept {
@@ -77,9 +83,9 @@ void States::Window::forget_through(std::uint64_t set) noexcept {
 double States::Window::median() const noexcept { return middle(sorted_); }
 
 std::uint8_t States::Window::lowest_why(std::size_t sets) const noexcept {
-  for (std::uint8_t why = 1; why < page::kWhyNoData; ++why)
-    if (whys_[why]) return why;
-  return whys_[page::kWhyNoData] || count_ < sets ? page::kWhyNoData : 0;
+  for (std::uint8_t why = 1; why < whys_.size(); ++why)
+    if (whys_[why] || (why == page::kWhyNoData && count_ < sets)) return why;
+  return 0;
 }
 
 // ---- States ----

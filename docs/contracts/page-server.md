@@ -43,7 +43,7 @@ answered and its connection closed.
 | `/steps` | a list of step messages, oldest first |
 | `/live` | server-sent events (below) |
 | `/picture/<slot>/<set>.jpg` | that picture, 8-bit gray JPEG, or 404 when it is not held |
-| `/past?lab_us=N` | a list of four, one a slot: the nearest kept picture's notice, or `null` when none lies within `past_within_ms`. `N` is a whole number; anything else is **400** |
+| `/past?lab_us=N` | a list of five, one a slot: the nearest kept picture's notice, or `null` when none lies within `past_within_ms`. `N` is a whole number; anything else is **400** |
 
 A **picture notice** is `{"slot","set","lab_us","scale","keypoints"}`. `keypoints` has one `[x, y, likelihood]` for
 each of the table's keypoints of that camera, in its order, `x` and `y` in full-sensor pixels; multiply by `scale` for

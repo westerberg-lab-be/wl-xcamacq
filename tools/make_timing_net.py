@@ -21,7 +21,8 @@ when wl-xeval's training is designed; the go/no-go reads that model's row). **Ne
 - **`--input`** is the network's input. An HRNet's is rounded up to a multiple of 32, as DeepLabCut pads it
   (`auto_padding` in its `config/backbones/hrnet_w32.yaml`), and `timing_net.json` says so.
 - **`--bodyparts`** is the number of heatmap channels: 39 by default, SuperAnimal-Quadruped's (DeepLabCut 3.0.3,
-  `modelzoo/project_configs/superanimal_quadruped.yaml`, read 2026-12-19). Each camera's slot sends all of them.
+  `modelzoo/project_configs/superanimal_quadruped.yaml`, read 2026-12-19). Each camera's slot sends the first 36 of them,
+  the most the signals message takes; the network, which is what is timed, keeps them all.
 
 - **Batch normalization is settled first** (`settled`): with its starting averages an untrained HRNet's outputs grow to
   millions, past float16's 65,504, and its FP16 engine gave NaN, whose peaks take no time to find (2026-12-24). One
@@ -77,7 +78,6 @@ BACKBONES: dict[str, dict] = {
     },
 }
 QUADRUPED_BODYPARTS = 39
-ROLES = ("face_left", "face_right", "body_left", "body_right")
 #: DeepLabCut's Normalize (data/transforms.py) and its head's locref_std (config/base/head_bodyparts.yaml), 3.0.3.
 DLC_MEAN = [0.485, 0.456, 0.406]
 DLC_STD = [0.229, 0.224, 0.225]
@@ -197,13 +197,15 @@ def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUA
 
     from make_fixture_net import exported, float16_module
     from wl_xspectator import poseref
+    from wl_xspectator.message import MAX_KEYPOINTS
+    from wl_xspectator.rig import ROLES
 
     if backbone not in BACKBONES:
         raise Refused(f"--backbone must be one of {', '.join(BACKBONES)}, not {backbone!r}")
     if to.exists():
         raise Refused(f"{to} exists; nothing is overwritten")
-    if not 1 <= bodyparts <= 48:
-        raise Refused("--bodyparts must be 1 to 48, what one camera's slot may send")
+    if not 1 <= bodyparts <= 1024:
+        raise Refused("--bodyparts must be 1 to 1024, what a model folder may hold")
     names = [f"k{i:02d}" for i in range(bodyparts)]
     w, h = network_input(backbone, width, height)
     torch.manual_seed(0)
@@ -213,7 +215,7 @@ def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUA
         except ImportError:
             net, facts, how = with_torchvision(backbone, bodyparts)
     net = settled(net)
-    example = torch.zeros(1, 3, h, w)  # traced on one frame, the batch left open: run at 4
+    example = torch.zeros(1, 3, h, w)  # traced on one frame, the batch left open: run at one a slot
     with torch.no_grad():
         heat, loc = net(example)
     graph = exported(net, example, open_batch=True)
@@ -238,7 +240,8 @@ def build(backbone: str, width: int, height: int, to: Path, bodyparts: int = QUA
         "heatmap_width": int(heat.shape[3]),
         "heatmap_height": int(heat.shape[2]),
         "bodyparts": names,
-        "slots": [{"role": role, "keypoints": names} for role in ROLES],
+        # A camera sends at most MAX_KEYPOINTS; the network's size, which is timed, stays as asked.
+        "slots": [{"role": role, "keypoints": names[:MAX_KEYPOINTS]} for role in ROLES],
     }
     if tuple(loc.shape[1:]) != (2 * bodyparts, heat.shape[2], heat.shape[3]):
         raise Refused(f"the location refinement is {tuple(loc.shape)}, not twice the heatmaps")

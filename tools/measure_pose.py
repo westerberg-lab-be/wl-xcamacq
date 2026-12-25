@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Times pose, four frames as one batch, and writes the record (design §4.2, §9 stage 0; the plan's Task 5).
+"""Times pose, a set's frames as one batch, and writes the record (design §4.2, §9 stage 0; the plan's Task 5).
 
     python3 tools/measure_pose.py --machine LABEL (--camera FILE | --size WxH) [--stand-in cpu] [--model DIR]
                                   [--sets N] [--warmup W] [--out DIR] [--build DIR] [--device D]
                                   [--backbone B ...]
 
 **The grid** (the plan's Call 17): each backbone `tools/make_timing_net.py --list` gives, at the camera file's size,
-half and a third (the network's input; the frames are always the camera's size), FP16 and FP32, batch 4, 500 sets of
+half and a third (the network's input; the frames are always the camera's size), FP16 and FP32, one frame a slot as the batch, 500 sets of
 warm-up then 10,000 timed. Each untrained network is made by `make_timing_net.py`, its engine by `xspectator-engine`, and
 it is timed by `xspectator-measure pose`. `--model DIR` times that one model folder instead of the grid.
 `--backbone B`, which may be given more than once, times only those of the grid, and the record's name ends in them: the
@@ -43,7 +43,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
 STAND_IN_LINE = "CPU stand-in: not a GPU number"
-TARGET = "TARGET (design §4.2): 12 ms median, 20 ms for 99.9%, four frames as one batch; not judged here"
+TARGET = "TARGET (design §4.2): 12 ms median, 20 ms for 99.9%, a set's frames as one batch; not judged here"
 INDICATIVE = ("A number from a GPU other than rig 1's RTX 5070 Ti is indicative only: the go/no-go is repeated there "
               "before the cameras are ordered (design §9).")
 NONE = "none"
@@ -224,7 +224,7 @@ def measure(args) -> tuple[dict, Path]:
         "after": now_and_load(),
         "backbones": args.backbone or "all",
         "frame": list(frame),
-        "batch": 4,
+        "batch": rows[0]["batch"],
         "sets": sets,
         "warmup": warmup,
         "target": TARGET,
@@ -255,7 +255,7 @@ def markdown(r: dict) -> str:
         lines += [f"**{r['stand_in']}.** ONNX Runtime on this machine's CPU, FP32: it tests the tool, not the GPU.",
                   ""]
     lines += [
-        "Written by `tools/measure_pose.py` (the plan's Task 5). Four frames of the camera's size as one batch, timed "
+        "Written by `tools/measure_pose.py` (the plan's Task 5). A set's frames of the camera's size as one batch, timed "
         "from frames in memory to keypoints, by `xspectator-measure pose`.", "",
         f"- Machine: {r['machine']} (a label)",
         f"- GPU: {r['gpu']}",

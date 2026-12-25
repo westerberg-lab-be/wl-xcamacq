@@ -1,5 +1,5 @@
 // The signals message in C++ (docs/contracts/signals-message.md), held to the golden files Python writes
-// (tests/golden/message-v1/, tools/make_golden.py): C++ reads Python's bytes, and what it packs again is the same.
+// (tests/golden/message-v2/, tools/make_golden.py): C++ reads Python's bytes, and what it packs again is the same.
 
 #include "xspectator/message.hpp"
 
@@ -27,7 +27,8 @@ using namespace xspectator::message;
 namespace {
 
 using Bytes = std::vector<std::byte>;
-const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "message-v1";
+const fs::path kGolden = fs::path(XSPECTATOR_TESTS) / "golden" / "message-v2";
+constexpr std::array<std::uint8_t, 10> kWhys{0, 1, 2, 3, 4, 5, 6, 7, 10, 11};  // 8 and 9 are the page message's
 constexpr float kNan = std::numeric_limits<float>::quiet_NaN();
 
 Bytes read(const fs::path& path) {
@@ -102,7 +103,7 @@ TEST(Crc32, IsZlibs) {
 TEST(MessageGolden, PythonAndCppReadEachOthersBytes) {
   const auto files = all_golden();
   for (const char* name : {"table_example", "table_escapes", "table_crc_zero", "largest_table", "one_set", "two_sets",
-                           "camera_lost", "each_why", "clock_unknown", "skipped_saturated", "largest"})
+                           "camera_lost", "each_why", "clock_unknown", "skipped_saturated", "no_head", "largest"})
     ASSERT_TRUE(files.contains(name)) << name;
   std::map<std::uint32_t, Table> tables;
   for (const auto& [name, bytes] : files) {
@@ -134,8 +135,8 @@ TEST(MessageGolden, PythonAndCppReadEachOthersBytes) {
     ASSERT_EQ(repack(layout, *header, std::span(views).first(header->records), out), bytes.size()) << name;
     EXPECT_EQ(out, bytes) << name;
   }
-  EXPECT_EQ(pulses, 7);
-  EXPECT_EQ(files.at("largest").size(), 7792u);
+  EXPECT_EQ(pulses, 8);
+  EXPECT_EQ(files.at("largest").size(), 7624u);
   EXPECT_LE(files.at("largest_table").size(), kMaxBytes);
   // What C++ read, in the escaped table: the four-byte character came back whole.
   EXPECT_EQ(unpack_table(files.at("table_escapes")).value().cameras[0].keypoints[3], "smile \xF0\x9F\x98\x80");
@@ -166,8 +167,8 @@ TEST(MessageGolden, CppReadsEachFieldAsPythonWroteIt) {
   EXPECT_EQ(v.lab_error_ns, 400'000u);
   EXPECT_EQ(v.skipped, 0);
   EXPECT_EQ(v.flags, 0);
-  EXPECT_EQ(v.present, 0x0F);
-  EXPECT_EQ(v.status, (std::array<std::uint8_t, 4>{0, 0, 0, 0}));
+  EXPECT_EQ(v.present, 0x1F);
+  EXPECT_EQ(v.status, (std::array<std::uint8_t, kSlots>{0, 0, 0, 0, 0}));
   // Keypoint j of slot k: 100 + 16.25 j + shift, 50 + 8.5 k + shift, (j mod 9) / 8; shift 0.5 (set mod 7) = 1.5.
   EXPECT_EQ(v.keypoints[3][11].x, 100.0f + 16.25f * 11 + 1.5f);
   EXPECT_EQ(v.keypoints[3][11].y, 50.0f + 8.5f * 3 + 1.5f);
@@ -176,6 +177,16 @@ TEST(MessageGolden, CppReadsEachFieldAsPythonWroteIt) {
   EXPECT_EQ(v.signals[4].state, 0);
   EXPECT_EQ(v.signals[4].changes, 2 * 4 + 101 % 5);
   EXPECT_EQ(v.sound[5], -30.0f + 2.5f * 5 + 1.5f);
+  EXPECT_EQ(v.head.state, 0);
+  EXPECT_EQ(v.head.why, 0);
+  EXPECT_EQ(v.head.flags, 0);
+  EXPECT_EQ(v.head.cameras, 0b10011);
+  EXPECT_EQ(v.head.used, 21);
+  EXPECT_EQ(v.head.left_out, 1);
+  EXPECT_EQ(v.head.mm, (std::array<float, 3>{12.5f + 1.5f, -20.25f, 305.0f}));
+  EXPECT_EQ(v.head.mm_error, (std::array<float, 3>{1.5f, 1.25f, 3.5f}));
+  EXPECT_EQ(v.head.deg, (std::array<float, 3>{-15.5f + 1.5f, 4.75f, 2.25f}));
+  EXPECT_EQ(v.head.deg_error, (std::array<float, 3>{2.0f, 1.75f, 1.0f}));
   ASSERT_TRUE(unpack_record(layout, two, 1, r.view()));
   EXPECT_EQ(r.view().set, 100u);
 
@@ -192,18 +203,26 @@ TEST(MessageGolden, CppReadsEachFieldAsPythonWroteIt) {
   EXPECT_EQ(r.view().set, 200'000u);
 
   ASSERT_TRUE(unpack_record(layout, golden("each_why"), 0, r.view()));
-  for (std::uint8_t why = 0; why <= 7; ++why) {
-    EXPECT_EQ(r.view().signals[why].why, why);
-    EXPECT_EQ(r.view().signals[why].state, why == 0 ? 1 : 2);
+  ASSERT_EQ(r.view().signals.size(), kWhys.size());
+  for (std::size_t i = 0; i < kWhys.size(); ++i) {
+    EXPECT_EQ(r.view().signals[i].why, kWhys[i]);
+    EXPECT_EQ(r.view().signals[i].state, i == 0 ? 1 : 2);
   }
-  EXPECT_EQ(r.view().status, (std::array<std::uint8_t, 4>{0, 1, 3, 4}));
-  EXPECT_EQ(r.view().present, 0b1101);
+  EXPECT_EQ(r.view().status, (std::array<std::uint8_t, kSlots>{0, 1, 3, 4, 6}));
+  EXPECT_EQ(r.view().present, 0b01101);
+  EXPECT_EQ(r.view().head.state, 2);
+  EXPECT_EQ(r.view().head.why, static_cast<std::uint8_t>(Why::likelihood));
+  EXPECT_EQ(r.view().head.flags, kHeadProvisional);
+  EXPECT_TRUE(std::isnan(r.view().head.mm[0]) && std::isnan(r.view().head.deg_error[2]));
   EXPECT_TRUE(std::isnan(r.view().sound[0]));
   EXPECT_TRUE(std::isnan(r.view().keypoints[1][0].x));
+  ASSERT_TRUE(unpack_record(layout, golden("each_why"), 1, r.view()));
+  EXPECT_EQ(r.view().status, (std::array<std::uint8_t, kSlots>{0, 5, 0, 0, 0}));
+  EXPECT_EQ(r.view().present, 0b11101);
 
   ASSERT_TRUE(unpack_record(layout, golden("camera_lost"), 0, r.view()));
   EXPECT_EQ(r.view().status[2], static_cast<std::uint8_t>(Status::camera_lost));
-  EXPECT_EQ(r.view().present, 0b1011);
+  EXPECT_EQ(r.view().present, 0b11011);
   EXPECT_EQ(r.view().signals[0].why, static_cast<std::uint8_t>(Why::camera));
 }
 
@@ -246,7 +265,8 @@ TEST(MessageRefusals, DamagedMessagesAreRefusedNeverMisread) {
   const std::uint32_t bytes = static_cast<std::uint32_t>(two.size() - kHeaderBytes);
   const std::map<std::string, Bytes> damaged = {
       {"magic", patched(3, {'H'})},
-      {"version 2", patched(4, {2, 0})},
+      {"version 1", patched(4, {1, 0})},
+      {"version 3", patched(4, {3, 0})},
       {"kind 3", patched(6, {3})},
       {"0 records", patched(7, {0})},
       {"3 records", patched(7, {3})},
@@ -355,13 +375,14 @@ TEST(MessageRules, NotMeasuredCarriesItsReason) {
   ASSERT_TRUE(unpack_record(layout, one, 0, r.view()));
   Bytes out(kMaxBytes);
   const std::array<RecordView, 1> views{r.view()};
-  for (std::uint8_t why = 0; why <= 7; ++why) {  // the good ones
+  for (const std::uint8_t why : kWhys) {  // the good ones
     r.view().signals[3] = {why == 0 ? std::uint8_t{1} : std::uint8_t{2}, why, 0};
     EXPECT_GT(pack_pulses(layout, header, views, out), 0u) << int(why);
     EXPECT_TRUE(unpack_record(layout, signal_patched(layout, r.view().signals[3].state, why), 0, r.view()));
     ASSERT_TRUE(unpack_record(layout, one, 0, r.view()));
   }
-  const std::array<std::pair<std::uint8_t, std::uint8_t>, 6> bad{{{2, 0}, {0, 1}, {1, 7}, {1, 6}, {3, 1}, {2, 8}}};
+  const std::array<std::pair<std::uint8_t, std::uint8_t>, 9> bad{
+      {{2, 0}, {0, 1}, {1, 7}, {1, 6}, {3, 1}, {2, 8}, {2, 9}, {2, 12}, {0, 10}}};
   for (const auto& [state, why] : bad) {
     r.view().signals[3] = {state, why, 0};
     EXPECT_EQ(pack_pulses(layout, header, views, out), 0u) << int(state) << " " << int(why);
@@ -402,6 +423,162 @@ TEST(MessageRules, ALostCameraCannotCarryAKeypoint) {
   two->newer.view().present &= static_cast<std::uint8_t>(~0b0001);
   views = two->views();
   EXPECT_EQ(repack(layout, header, views, out), 0u);
+}
+
+TEST(MessageRules, ASlotNotDueOrBlockedHasNoPictureAndNoKeypoint) {
+  const Layout layout(example());
+  const Bytes one = golden("one_set");
+  const Header header = unpack_header(one).value();
+  for (const Status status : {Status::not_due, Status::blocked}) {
+    RecordStorage r(layout);
+    ASSERT_TRUE(unpack_record(layout, one, 0, r.view()));
+    RecordView& v = r.view();
+    v.status[2] = static_cast<std::uint8_t>(status);
+    v.present = 0b11011;
+    Bytes out;
+    EXPECT_EQ(repack(layout, header, std::span(&v, 1), out), 0u);  // it carries keypoints still
+    for (auto& k : v.keypoints[2]) k = {kNan, kNan, 0.0f};
+    ASSERT_EQ(repack(layout, header, std::span(&v, 1), out), one.size());
+    RecordStorage back(layout);
+    ASSERT_TRUE(unpack_record(layout, out, 0, back.view()));
+    EXPECT_EQ(back.view().status[2], static_cast<std::uint8_t>(status));
+    v.keypoints[2][11].likelihood = 0.5f;
+    EXPECT_EQ(repack(layout, header, std::span(&v, 1), out), 0u);
+    v.keypoints[2][11].likelihood = 0.0f;
+    v.present = 0b11111;
+    EXPECT_EQ(repack(layout, header, std::span(&v, 1), out), 0u);
+    v.present = 0b11011;
+    v.status[2] = 7;
+    EXPECT_EQ(repack(layout, header, std::span(&v, 1), out), 0u);
+  }
+}
+
+namespace {
+
+/// Whether a record of `one_set`'s with `head` in it is packed under `layout`.
+bool packs(const Layout& layout, const Head& head, std::uint8_t last_status = 0) {
+  const Bytes one = golden("one_set");
+  Header header = unpack_header(one).value();
+  header.table_id = layout.table_id();
+  RecordStorage r(layout);
+  EXPECT_TRUE(unpack_record(Layout(example()), one, 0, r.view()));
+  RecordView& v = r.view();
+  v.head = head;
+  if (last_status != 0) {
+    v.status[4] = last_status;
+    v.present = 0b01111;
+    for (auto& k : v.keypoints[4]) k = {kNan, kNan, 0.0f};
+  }
+  Bytes out;
+  return repack(layout, header, std::span(&v, 1), out) > 0;
+}
+
+Head a_head() { return {0, 0, 0, 0b10011, 21, 1, {12, -20, 305}, {1.5f, 1, 3}, {-15, 4, 2}, {2, 1, 1}}; }
+
+}  // namespace
+
+TEST(MessageHead, AHeadAsMadeSaysNotMeasuredForNoCalibration) {
+  const Head h;
+  EXPECT_EQ(h.state, static_cast<std::uint8_t>(State::not_measured));
+  EXPECT_EQ(h.why, static_cast<std::uint8_t>(Why::not_calibrated));
+  for (const auto& part : {h.mm, h.mm_error, h.deg, h.deg_error})
+    for (const float v : part) EXPECT_TRUE(std::isnan(v));
+  EXPECT_EQ(h.flags + h.cameras + h.used + h.left_out, 0);
+  EXPECT_TRUE(packs(Layout(example()), h));
+}
+
+TEST(MessageHead, AMeasuredHeadIsANumberWithItsError) {
+  const Layout layout(example());
+  ASSERT_TRUE(packs(layout, a_head()));
+  for (const auto part : {&Head::mm, &Head::mm_error, &Head::deg, &Head::deg_error})
+    for (std::size_t i = 0; i < 3; ++i) {
+      for (const float bad : {kNan, std::numeric_limits<float>::infinity()}) {
+        Head h = a_head();
+        (h.*part)[i] = bad;
+        EXPECT_FALSE(packs(layout, h)) << i;
+      }
+      const bool error = part == &Head::mm_error || part == &Head::deg_error;
+      for (const float value : {0.0f, -1.0f}) {
+        Head h = a_head();
+        (h.*part)[i] = value;
+        EXPECT_EQ(packs(layout, h), !error) << i;
+      }
+    }
+  for (const auto count : {&Head::cameras, &Head::used}) {  // measured by no camera, or from no point
+    Head h = a_head();
+    h.*count = 0;
+    EXPECT_FALSE(packs(layout, h));
+  }
+  Head h = a_head();
+  h.flags = kHeadProvisional;
+  EXPECT_TRUE(packs(layout, h));
+  h.flags = 2;
+  EXPECT_FALSE(packs(layout, h));
+}
+
+TEST(MessageHead, AHeadNamesOnlyCamerasThatWereMeasured) {
+  const Layout layout(example());
+  Head without = a_head(), beyond = a_head();
+  without.cameras = 0b00011;
+  beyond.cameras = 0b100000;
+  EXPECT_FALSE(packs(layout, beyond));
+  for (const std::uint8_t status : {1, 2, 3, 4, 5, 6}) {
+    EXPECT_FALSE(packs(layout, a_head(), status)) << int(status);
+    EXPECT_TRUE(packs(layout, without, status)) << int(status);
+  }
+}
+
+TEST(MessageHead, AHeadNotMeasuredSaysWhyAndCarriesNoNumber) {
+  const Layout layout(example());
+  const std::array<std::pair<std::uint8_t, std::uint8_t>, 8> bad{
+      {{0, 7}, {2, 0}, {1, 0}, {1, 7}, {3, 7}, {2, 8}, {2, 9}, {2, 12}}};
+  for (Head h : {Head{}, a_head()})
+    for (const auto& [state, why] : bad) {
+      h.state = state, h.why = why;
+      EXPECT_FALSE(packs(layout, h)) << int(state) << " " << int(why);
+    }
+  for (const std::uint8_t why : kWhys) {
+    Head h;
+    h.why = why;
+    EXPECT_EQ(packs(layout, h), why != 0) << int(why);
+  }
+  for (const auto part : {&Head::mm, &Head::mm_error, &Head::deg, &Head::deg_error})
+    for (std::size_t i = 0; i < 3; ++i) {
+      Head h;
+      (h.*part)[i] = 0.0f;
+      EXPECT_FALSE(packs(layout, h)) << i;
+    }
+  for (const auto count : {&Head::cameras, &Head::used, &Head::left_out}) {
+    Head h;
+    h.*count = 1;
+    EXPECT_FALSE(packs(layout, h));
+  }
+}
+
+TEST(MessageHead, ATableWithoutAShapeOrACalibrationHasNoHead) {
+  for (const HeadEntry& entry : {HeadEntry{}, HeadEntry{"fixture-head@1", ""}, HeadEntry{"", "0011223344556677"}}) {
+    Table table = example();
+    table.head = entry;
+    const Layout layout(table);
+    EXPECT_FALSE(packs(layout, a_head()));
+    for (const std::uint8_t why : kWhys) {
+      Head h;
+      h.why = why;
+      EXPECT_EQ(packs(layout, h), why == 5 || why == 6) << int(why);
+    }
+  }
+}
+
+TEST(MessageHead, AZeroByteThatIsNotZeroIsRefused) {
+  const Layout layout(example());
+  const Bytes one = golden("one_set");
+  RecordStorage r(layout);
+  ASSERT_TRUE(unpack_record(layout, one, 0, r.view()));
+  for (const std::size_t at : {41, 42, 43, 50, 51}) {
+    Bytes b = one;
+    b[kHeaderBytes + at] = std::byte{1};
+    EXPECT_FALSE(unpack_record(layout, b, 0, r.view())) << at;
+  }
 }
 
 TEST(MessageRules, PackPulsesAllocatesNothing) {
@@ -531,8 +708,17 @@ TEST(MessageRules, NamesAndLimits) {
   t.pairs = {{"same", {1, 1}, {}}};
   EXPECT_TRUE(refused(t));
   t = base;
-  t.pairs = {{"far", {0, 4}, {}}};
+  t.pairs = {{"far", {0, 5}, {}}};
   EXPECT_TRUE(refused(t));
+  t = base;
+  t.head.shape = std::string(65, 's');
+  EXPECT_TRUE(refused(t));
+  t = base;
+  t.head.calibration = std::string(17, 'c');
+  EXPECT_TRUE(refused(t));
+  t = base;
+  t.head = {"", ""};
+  EXPECT_FALSE(refused(t));
   // Every limit at once, with names that escape to six bytes a character: past 8160 bytes of JSON.
   t = unpack_table(golden("largest_table")).value();
   ASSERT_NE(table_id(t), 0u);

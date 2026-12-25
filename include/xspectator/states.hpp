@@ -142,7 +142,7 @@ class States {
     std::vector<Entry> ring_;
     std::size_t begin_ = 0, count_ = 0;
     std::vector<double> sorted_;
-    std::array<std::size_t, 16> whys_{};
+    std::array<std::size_t, 16> whys_{};  // by why: 0 to 11
   };
   struct Places {  // a movement's keypoints at its measured sets
     std::size_t sets = 0;

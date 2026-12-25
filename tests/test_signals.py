@@ -14,6 +14,7 @@ import pytest
 
 import signals_replay as rp
 from wl_xspectator import message, signalsref, simrig, simsound
+from wl_xspectator.message import SLOTS
 
 ROOT = Path(__file__).resolve().parent.parent
 RATE = 100.0
@@ -150,13 +151,13 @@ def test_a_gap_is_never_on_or_off(tmp_path):
     assert (whys[states != NM] == 0).all()
 
 
-@pytest.mark.parametrize("status, why", [(2, 1), (1, 1), (3, 2), (4, 3)])
+@pytest.mark.parametrize("status, why", [(2, 1), (1, 1), (3, 2), (4, 3), (5, 1)])
 def test_the_lowest_reason_wins(tmp_path, status, why):
     """A camera lost (or no frame, a wrong lamp, no model) and a low likelihood at once give the camera's reason, never
     the likelihood's 7."""
     run = _run(simrig.Event("raise_hand", 0.5, 2.5, side="left"))
     hand = sum(len(n) for n in run.names[:2]) + run.names[2].index("hand_l")
-    states = np.zeros((run.sets, 4), np.uint8)
+    states = np.zeros((run.sets, SLOTS), np.uint8)
     states[120:130, 2] = status
 
     def low(inputs):
@@ -165,6 +166,16 @@ def test_the_lowest_reason_wins(tmp_path, status, why):
     said, _, _ = _judge(tmp_path, {"hand": HAND}, run, status=states, change=low)
     assert (said.why[120:130, 0] == why).all()
     assert (said.why[115:120, 0] == 7).all() and (said.why[130:135, 0] == 7).all()
+
+
+def test_a_blocked_camera_is_said_as_itself(tmp_path):
+    """Reason 10, never the likelihood's 7: a camera not measured gives no keypoint to doubt."""
+    run = _run(simrig.Event("raise_hand", 0.5, 2.5, side="left"))
+    states = np.zeros((run.sets, SLOTS), np.uint8)
+    states[120:130, 2] = 6
+    said, _, _ = _judge(tmp_path, {"hand": HAND, "tongue": TONGUE}, run, status=states)  # both languages
+    assert (said.state[120:130, 0] == NM).all() and (said.why[120:130, 0] == 10).all()
+    assert (said.why[:, 1] == 0).all(), "another camera's signal is judged as before"
 
 
 def test_every_change_is_counted(tmp_path):
@@ -186,7 +197,7 @@ def test_every_change_is_counted(tmp_path):
 def test_an_end_by_a_gap_is_counted(tmp_path):
     """An "on" that becomes "not measured" has ended: one change, and the onset after the gap another."""
     run = _run(simrig.Event("raise_hand", 0.5, 2.5, side="left"))
-    states = np.zeros((run.sets, 4), np.uint8)
+    states = np.zeros((run.sets, SLOTS), np.uint8)
     states[120:130, 2] = 2
     said, _, _ = _judge(tmp_path, {"hand": dict(HAND, on_after_ms=0.0)}, run, status=states)
     changes = said.changes[:, 0]
@@ -203,7 +214,7 @@ def _ten_minute_script(rng) -> tuple[list, list]:
         if kind == "raise_hand":
             events.append(simrig.Event(kind, float(start), end, side=str(rng.choice(["left", "right"]))))
         elif kind in ("camera_off", "lamp_dim"):
-            events.append(simrig.Event(kind, float(start), end, slot=int(rng.integers(4))))
+            events.append(simrig.Event(kind, float(start), end, slot=int(rng.integers(SLOTS))))
         elif kind == "mic_off":
             events.append(simrig.Event(kind, float(start), end, channel=str(rng.choice(["MIC", "MIC2"]))))
         elif kind == "sound":
@@ -223,11 +234,13 @@ def test_cpp_and_python_agree_on_every_record(tmp_path):
     rng = np.random.default_rng(2026)
     events, sounds = _ten_minute_script(rng)
     run = simrig.draw(simrig.Script(events), rp.SMALL_RIG, 600.0, 5)
-    status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(4)], axis=1).astype(np.uint8)
-    for s in range(4):
+    status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(SLOTS)], axis=1).astype(np.uint8)
+    for s in range(SLOTS):
         status[run.states[f"lamp_dim_{s}"] & (status[:, s] == 0), s] = 3  # what the lamp check will say
     status[30_000:30_500, 1] = 2  # a camera lost
     status[40_000:40_300, 3] = 4  # no model
+    status[41_000:41_300, 2] = 5  # not due
+    status[42_000:42_300, 0] = 6  # blocked
 
     def gaps(inputs):
         n, k = inputs.keypoints.shape[:2]
@@ -372,7 +385,7 @@ def test_a_rate_that_is_not_above_zero_is_refused():
 
 def _no_sets(table) -> rp.Inputs:
     k = sum(len(c.keypoints) for c in table.cameras)
-    return rp.Inputs(np.zeros(0, np.uint64), np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros((0, 4), np.uint8),
+    return rp.Inputs(np.zeros(0, np.uint64), np.zeros(0, np.int64), np.zeros(0, np.int64), np.zeros((0, SLOTS), np.uint8),
                      np.zeros((0, k, 3), np.float32), np.zeros((0, len(table.sound)), np.float32))
 
 

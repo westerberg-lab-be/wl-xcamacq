@@ -14,7 +14,7 @@ drinking", the eye tracker's share of drowsy, the session before these minutes, 
 `/mock/console.json` and `/mock/rewards.json`, which are the mock-up's own and no contract.
 
 OUT gets `write_folder`'s files, `rewards.json` and `console.json` (as they are at the session's end). Play it with
-`python -m wl_xspectator.page --config tests/fixtures/page/page.toml --folder OUT`. It takes about 230 MB.
+`python -m wl_xspectator.page --config tests/fixtures/page/page.toml --folder OUT`. It takes about 280 MB.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def _turned(run: simrig.SimRun) -> None:
     """The face seen from its left or right: each point turned about the head's middle, by a depth made up for it."""
     at = 0
     for slot, names in enumerate(run.names):
-        if run.roles[slot].startswith("face"):
+        if run.roles[slot] in ("face_left", "face_right"):  # the front camera sees it straight
             camera, side = run.rig.slots[slot].camera, 1 if run.roles[slot].endswith("left") else -1
             for i, name in enumerate(names):
                 x = (run.x[:, at + i] + 0.5 - camera.width_px * 0.5) / camera.height_px
@@ -140,7 +140,7 @@ def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int) -> np.ndarray:
     likely = 0.9 + 1.2 * _smooth(rng.normal(0, 0.05, (n, k)), 15) + rng.normal(0, 0.008, (n, k))
     seen = run.visible.copy()
     low_lids = (times >= LID_LOW[0]) & (times < LID_LOW[1])
-    for slot in (0, 1):
+    for slot in (0, 1, 4):
         for eye in _columns(run, slot, "eye_l", "eye_r"):  # heavy lids, not shut ones: the eyes are still found
             seen[low_lids, eye] = True
     likely[~seen] -= 0.78
@@ -160,20 +160,21 @@ def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int) -> np.ndarray:
 # ---- The animal, as pictures ----------------------------------------------------------------------------------------
 
 
-def _face(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, left: bool) -> None:
+def _face(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, side: int) -> None:
+    """A face seen from its left (`side` 1), its right (-1) or the front (0)."""
+
     def oval(x, y, rx, ry, gray):
         draw.ellipse([x - rx * h, y - ry * h, x + rx * h, y + ry * h], fill=gray)
 
-    side = 1 if left else -1
     eye_l, eye_r, nose, top, low, chin = (p[n] for n in ("eye_l", "eye_r", "nose", "mouth_top", "mouth_low", "chin"))
     middle = (eye_l[0] + eye_r[0]) / 2
     back = middle - side * 0.13 * h
     draw.polygon([(back - 0.34 * h, 0.55 * h), (back + 0.3 * h, 0.6 * h), (back + 0.46 * h, 1.02 * h),
                   (back - 0.5 * h, 1.02 * h)], fill=66)
-    near = p["ear_l"] if left else p["ear_r"]
     oval(back, 0.45 * h, 0.4, 0.37, 74)
-    oval(near[0], near[1], 0.075, 0.095, 112)
-    oval(near[0], near[1], 0.045, 0.06, 84)
+    for ear in {1: ("ear_l",), -1: ("ear_r",), 0: ("ear_l", "ear_r")}[side]:  # the near one, or both
+        oval(p[ear][0], p[ear][1], 0.075, 0.095, 112)
+        oval(p[ear][0], p[ear][1], 0.045, 0.06, 84)
     oval(middle, 0.4 * h, 0.27, 0.18, 138)
     jaw = (chin[1] + 0.035 * h + nose[1] - 0.06 * h) / 2
     oval((nose[0] + chin[0]) / 2, jaw, 0.185, (chin[1] + 0.035 * h - jaw) / h, 138)
@@ -254,7 +255,7 @@ class Session:
         at = {n: (float(x) * big, float(y) * big, float(p)) for n, (x, y, p) in zip(self.names[slot], points)}
         image = Image.new("L", (2 * w, 2 * h), 27)
         if self.roles[slot].startswith("face"):
-            _face(ImageDraw.Draw(image), at, 2 * w, 2 * h, self.roles[slot].endswith("left"))
+            _face(ImageDraw.Draw(image), at, 2 * w, 2 * h, {"face_left": 1, "face_right": -1}.get(self.roles[slot], 0))
         else:
             _body(ImageDraw.Draw(image), at, 2 * w, 2 * h)
         return Picture(slot, s, base_us + s * STEP_US, w, h, image.reduce(2).tobytes(), scale,
@@ -302,7 +303,7 @@ class Session:
                      "drowsy": [{"from_us": at(LID_LOW[0] + 5), "to_us": at(LID_LOW[1] + 5)}]},
             "own_model": True,
             "recording": {"pictures_lost_percent": round(100 * lost / 40, 1), "points_age_ms": 11,
-                          "cameras": 4 - len(off), "hours_left": 61, "files_waiting": 3,
+                          "cameras": message.SLOTS - len(off), "hours_left": 61, "files_waiting": 3,
                           "not_measured_percent": share},
         }
 
@@ -330,7 +331,7 @@ def make() -> Session:
     records, drawn = [], []
     for s in range(run.sets):
         start = s * STEP_US * 1000
-        status = tuple(0 if run.present[s] >> k & 1 else 1 for k in range(4))
+        status = tuple(0 if run.present[s] >> k & 1 else 1 for k in range(message.SLOTS))
         features, _ = sound.features(start, start + exposure_ns)
         said = signals.step(s, points[s], status, features)
         middle = start + exposure_ns // 2

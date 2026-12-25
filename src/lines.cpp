@@ -68,14 +68,14 @@ Lines::Lines(const SignalSet& signals)
   scratch_.assign(most, 0.0f);
 }
 
-void Lines::step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, 4> status,
+void Lines::step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
                  std::span<const float> features, std::span<Line> out) noexcept {
   if (out.size() != rules_.size()) return;
   for (std::size_t r : order_) out[r] = line(r, keypoints, status, features, out);
 }
 
 Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
-                 std::span<const std::uint8_t, 4> status, std::span<const float> features,
+                 std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
                  std::span<const Line> out) noexcept {
   const Rule& rule = rules_[r];
   if (rule.kind == RuleKind::any || rule.kind == RuleKind::all) {

@@ -29,7 +29,8 @@ std::uint8_t why_of_status(std::uint8_t status) noexcept {
     case 2: return 1;  // no frame, camera lost: the camera
     case 3: return 2;  // the lamp
     case 4: return 3;  // the model
-    default: return 1;
+    case 6: return 10;  // blocked
+    default: return 1;  // not due (5) too: the camera has no picture of this set
   }
 }
 
@@ -91,7 +92,7 @@ void Signals::reset() noexcept {
   }
 }
 
-void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::span<const std::uint8_t, 4> status,
+void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
                    std::span<const float> features, std::span<SignalState> out) noexcept {
   if (out.size() != rules_.size()) return;
   for (std::size_t r : order_) {
@@ -121,7 +122,7 @@ void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::
 }
 
 Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
-                          std::span<const std::uint8_t, 4> status, std::span<const float> features,
+                          std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
                           std::span<const SignalState> out) noexcept {
   const Rule& rule = rules_[r];
   const auto state = [&](std::size_t i) { return static_cast<State>(out[i].state); };
@@ -150,12 +151,12 @@ Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keyp
   if (keypoints.size() != keypoints_) return {false, 3};
   std::uint8_t why = why_of_status(status[static_cast<std::size_t>(rule.slot)]);
   const bool places = rule.kind == RuleKind::inside || rule.kind == RuleKind::apart || rule.kind == RuleKind::moving;
-  if (places) {
+  if (places && !why) {  // a camera not measured gives no keypoint: the reason is the camera's
     bool all_measured = true;
     for (std::size_t k : rule.keypoints) all_measured = all_measured && measured(keypoints[k], rule.floor);
     if (rule.kind != RuleKind::inside)
       for (std::size_t k : rule.reference) all_measured = all_measured && measured(keypoints[k], rule.floor);
-    if (!all_measured) why = lower(why, 7);
+    if (!all_measured) why = 7;
   }
   if (why) return {false, why};
   switch (rule.kind) {

@@ -27,7 +27,8 @@ def test_the_example_files_read_as_written():
     assert (camera.pixel_um, camera.read_noise_e, camera.well_e, camera.dn_per_e) == (9.0, 4.7, 19557.0, 0.1)
     loaded = rig.load_rig(EXAMPLE_RIG)
     assert [(s.slot, s.role, s.serial) for s in loaded.slots] == [
-        (0, "face_left", ""), (1, "face_right", ""), (2, "body_left", ""), (3, "body_right", "")]
+        (0, "face_left", ""), (1, "face_right", ""), (2, "body_left", ""), (3, "body_right", ""),
+        (4, "face_front", "")]
     assert all(s.camera == camera for s in loaded.slots)
     assert [(p.name, p.slots) for p in loaded.pairs] == [("face", (0, 1)), ("body", (2, 3))]
 
@@ -95,7 +96,7 @@ def _rig_file(tmp_path: Path, text: str) -> Path:
 
 def _cameras(override: dict | None = None) -> str:
     rows = []
-    for slot, role in enumerate(("face_left", "face_right", "body_left", "body_right")):
+    for slot, role in enumerate(("face_left", "face_right", "body_left", "body_right", "face_front")):
         fields = {"slot": str(slot), "role": f'"{role}"', "file": '"../cameras/c.toml"', "serial": '""'}
         fields.update((override or {}).get(slot, {}))
         rows.append("[[camera]]\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v is not None))
@@ -114,12 +115,12 @@ def test_a_rig_file_names_its_cameras_relative_to_itself(tmp_path):
 @pytest.mark.parametrize(("text", "says"), [
     (_cameras({2: {"serial": None}}) + PAIRS, "camera[2]: missing: serial"),
     (_cameras({2: {"role": '"face_left"'}}) + PAIRS, "camera[2]: role face_left is another camera's too"),
-    (_cameras({2: {"role": '"tail"'}}) + PAIRS, "camera[2]: role is not face_left, face_right, body_left or body_right"),
+    (_cameras({2: {"role": '"tail"'}}) + PAIRS, "camera[2]: role is not face_left, face_right, body_left, body_right or face_front"),
     (_cameras({2: {"slot": "0"}}) + PAIRS, "camera[2]: slot 0 is another camera's too"),
-    (_cameras({2: {"slot": "4"}}) + PAIRS, "camera[2]: slot is not 0 to 3"),
+    (_cameras({2: {"slot": "5"}}) + PAIRS, "camera[2]: slot is not 0 to 4"),
     (_cameras({2: {"file": '"../cameras/none.toml"'}}) + PAIRS, "none.toml: cannot be read"),
     (_cameras({2: {"lens": '"x"'}}) + PAIRS, "camera[2]: unknown: lens"),
-    (_cameras().split("\n[[camera]]", 1)[0] + PAIRS, "4 [[camera]], not 1"),
+    (_cameras().split("\n[[camera]]", 1)[0] + PAIRS, "5 [[camera]], not 1"),
     (_cameras() + '[[pair]]\nname = "face"\nslots = [0, 0]\n', "pair[0]: slots are not two different slots"),
     (_cameras() + '[[pair]]\nname = "face"\nslots = [0, 7]\n', "pair[0]: slots are not two different slots"),
     (_cameras() + PAIRS + '[[pair]]\nname = "more"\nslots = [0, 2]\n', "at most 2 [[pair]], not 3"),

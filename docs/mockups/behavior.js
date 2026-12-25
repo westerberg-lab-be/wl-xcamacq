@@ -599,8 +599,9 @@ function sayStates(piece, pieces, now) {
   const known = !silent && told && told.recording && fresh(toldAt) ? told.recording : null, warn = (node, text, bad) => { say(node, text); node.classList.toggle("warned", bad); };
   warn($("lost"), known ? `${known.pictures_lost_percent.toFixed(1)} %` : "not known", !known || known.pictures_lost_percent > 0);
   warn($("age"), silent ? newest && present() !== null ? ago(now - (newest.step + 1) * STEP).replace(" ago", " old") : "none" : known ? `${known.points_age_ms} ms old` : "not known", silent || !known);
-  warn($("recorded"), known ? known.cameras === 4 ? "all four" : `${known.cameras} of 4` : "not known", !known || known.cameras !== 4);
-  $("recorded").classList.toggle("fine", Boolean(known) && known.cameras === 4);
+  const all = page.table.cameras.length;
+  warn($("recorded"), known ? known.cameras === all ? `all ${all}` : `${known.cameras} of ${all}` : "not known", !known || known.cameras !== all);
+  $("recorded").classList.toggle("fine", Boolean(known) && known.cameras === all);
   const usual = silent ? "not known" : usualWords();
   warn($("usual"), usual, !usual.startsWith("past days"));
   const today = silent ? "" : todayFrom();
@@ -638,6 +639,8 @@ function sayGaps() {
 // ---- The cameras ------------------------------------------------------------------------------------------------------
 
 const SVG = "http://www.w3.org/2000/svg";
+/** The pictures there is room for, by slot: the first four. The front face camera (slot 4) gets its place with the head's row. */
+const SHOWN = 4;
 const cameras = [];
 const title = (role) => { const text = role.replaceAll("_", " "); return text[0].toUpperCase() + text.slice(1); };
 
@@ -797,7 +800,7 @@ async function picture({slot, set}) {
 
 function layCameras() {
   if ($("big").open) $("big").close();
-  cameras.splice(0, cameras.length, ...page.table.cameras.map((_, slot) => new Camera(slot)));
+  cameras.splice(0, cameras.length, ...page.table.cameras.slice(0, SHOWN).map((_, slot) => new Camera(slot)));
   $("four").replaceChildren(...cameras.map((c) => c.main.box));
   $("faces").replaceChildren(...cameras.filter((c) => c.side).map((c) => c.side.box));
 }

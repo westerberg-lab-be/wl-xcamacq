@@ -84,14 +84,14 @@ def test_the_golden_files_hold_what_their_names_say():
 
 def test_the_bytes_are_these():
     """Written out by hand, so that the code cannot move the format without this file saying so."""
-    cameras = tuple(p.PageCamera(role, (), ()) for role in ("a", "b", "c", "d"))
+    cameras = tuple(p.PageCamera(role, (), ()) for role in ("a", "b", "c", "d", "e"))
     cameras = (p.PageCamera("a", ("é",), (None,)),) + cameras[1:]
     table = p.PageTable(7, (p.SignalEntry("s", "level"),), cameras)
     without = (
         b'{"v":1,"kind":"table","run":7,"step_ms":50,"signals":[{"name":"s","line":"level"}],'
         b'"states":["drowsy","restless","looking_away"],"cameras":[{"role":"a","keypoints":["\\u00e9"],'
         b'"floors":[null]},{"role":"b","keypoints":[],"floors":[]},{"role":"c","keypoints":[],"floors":[]},'
-        b'{"role":"d","keypoints":[],"floors":[]}]}'
+        b'{"role":"d","keypoints":[],"floors":[]},{"role":"e","keypoints":[],"floors":[]}]}'
     )
     ident = zlib.crc32(without)
     assert p.table_id(table) == ident
@@ -238,7 +238,7 @@ def _changed(name: str, change) -> bytes:
     (lambda: _changed("step_example", lambda d: d.update(kind="steps")), "kind 'steps'"),
     (lambda: _changed("step_example", lambda d: d["signals"][0].pop()), "signal 0 has 3 entries, not 4"),
     (lambda: _changed("step_example", lambda d: d["states"].pop()), "states: 2, not 3"),
-    (lambda: _changed("table_example", lambda d: d["cameras"].pop()), "cameras: 3, not 4"),
+    (lambda: _changed("table_example", lambda d: d["cameras"].pop()), "cameras: 4, not 5"),
     (lambda: _changed("table_example", lambda d: d["cameras"][0]["floors"].pop()), "floors"),
     (lambda: _changed("table_example", lambda d: d["states"].reverse()), "states"),
     (lambda: _changed("table_example", lambda d: d.update(step_ms=100)), "step_ms"),
@@ -264,9 +264,9 @@ def test_a_wrong_message_is_refused_by_name(data, match):
     (dict(signals=(p.SignalEntry("é" * 9, "none"),)), "18 bytes"),
     (dict(signals=(p.SignalEntry("a\tb", "none"),)), "control"),
     (dict(signals=(p.SignalEntry("\ud800", "none"),)), "UTF-8"),
-    (dict(cameras=(p.PageCamera("a", (), ()),) * 4), "one role"),
-    (dict(cameras=(p.PageCamera("a", tuple(f"k{i}" for i in range(49)), (None,) * 49),) + TABLE.cameras[1:]),
-     "keypoints: 49"),
+    (dict(cameras=(p.PageCamera("a", (), ()),) * 5), "one role"),
+    (dict(cameras=(p.PageCamera("a", tuple(f"k{i}" for i in range(37)), (None,) * 37),) + TABLE.cameras[1:]),
+     "keypoints: 37"),
     (dict(run=2**32), "run"),
 ])
 def test_a_table_past_a_limit_is_refused(change, match):

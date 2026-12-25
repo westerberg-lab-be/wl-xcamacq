@@ -41,14 +41,14 @@ TEST(Lines, AllocatesNothing) {
   Lines lines(set);
   std::vector<Keypoint> keypoints(set.keypoints, Keypoint{10.0f, 10.0f, 0.9f});
   std::vector<float> features(set.features, -20.0f);
-  std::array<std::uint8_t, 4> status{};
+  std::array<std::uint8_t, message::kSlots> status{};
   std::vector<Line> out(set.rules.size());
   CountAllocations counted;
   for (std::size_t n = 0; n < 2000; ++n) {
     keypoints[n % keypoints.size()].likelihood = n % 3 ? 1.0f : std::numeric_limits<float>::quiet_NaN();
-    status[n % 4] = static_cast<std::uint8_t>(n % 5);
+    status[n % message::kSlots] = static_cast<std::uint8_t>(n % 7);
     features[n % features.size()] = n % 11 ? -20.0f : std::numeric_limits<float>::quiet_NaN();
-    lines.step(keypoints, std::span<const std::uint8_t, 4>(status), features, out);
+    lines.step(keypoints, std::span<const std::uint8_t, message::kSlots>(status), features, out);
   }
   EXPECT_EQ(counted.count(), 0U);
 }
@@ -61,12 +61,12 @@ TEST(Lines, ALikelihoodAtTheFloorIsNotUnderItsThreshold) {
   Lines lines(set);
   std::vector<Keypoint> keypoints(set.keypoints, Keypoint{10.0f, 10.0f, 0.7f});
   const std::vector<float> features(set.features, -20.0f);
-  const std::array<std::uint8_t, 4> status{};
+  const std::array<std::uint8_t, message::kSlots> status{};
   std::vector<Line> out(set.rules.size());
-  lines.step(keypoints, std::span<const std::uint8_t, 4>(status), features, out);
+  lines.step(keypoints, std::span<const std::uint8_t, message::kSlots>(status), features, out);
   EXPECT_LT(out[0].value, out[0].threshold);
   keypoints[set.rules[0].keypoints[0]].likelihood = std::nextafter(0.7f, 1.0f);
-  lines.step(keypoints, std::span<const std::uint8_t, 4>(status), features, out);
+  lines.step(keypoints, std::span<const std::uint8_t, message::kSlots>(status), features, out);
   EXPECT_GE(out[0].value, out[0].threshold);
 }
 

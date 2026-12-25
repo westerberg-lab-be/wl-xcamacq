@@ -25,7 +25,7 @@ FIELDS = (
 )
 ONNX_FROM = ("torch.onnx", "deeplabcut")
 MAX_SIDE = 8192  # pixels or heatmap cells a side: a guard against a misread number, not a camera's
-BATCH = 4
+BATCH = SLOTS  # one set's frames
 
 
 class PoseError(ValueError):
@@ -213,7 +213,7 @@ def load_model(folder) -> ModelFacts:
     if "slots" not in j:
         _refuse(file, "slots", "is missing")
     if not isinstance(j["slots"], list) or len(j["slots"]) != SLOTS:
-        _refuse(file, "slots", "must be a list of 4, slot k at index k")
+        _refuse(file, "slots", f"must be a list of {SLOTS}, slot k at index k")
     slots, roles = [], set()
     for k, s in enumerate(j["slots"]):
         where = f"slots[{k}]"

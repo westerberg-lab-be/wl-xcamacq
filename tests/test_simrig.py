@@ -1,4 +1,4 @@
-"""The simulated rig (`wl_xspectator/simrig.py`): four cameras on one trigger, a puppet that does what its script says,
+"""The simulated rig (`wl_xspectator/simrig.py`): five cameras on one trigger, a puppet that does what its script says,
 the truth beside it (`docs/contracts/truth.md`), and frames as `XSFR` records (`docs/contracts/frame-record.md`)."""
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SMALL_RIG = ROOT / "tests" / "fixtures" / "rig" / "small.toml"
 EXAMPLE_RIG = ROOT / "rig" / "example.toml"
 SMALL = rig.load_rig(SMALL_RIG)
-FACE, BODY = (0, 1), (2, 3)
+FACE, BODY = (0, 1, 4), (2, 3)
+SLOTS = 5
 
 
 def _draw(*events, seconds=1.0, seed=7, rig_=SMALL) -> simrig.SimRun:
@@ -38,12 +39,12 @@ def _sets(run: simrig.SimRun, start_s: float, end_s: float) -> np.ndarray:
 def test_a_run_has_a_set_per_trigger_and_names_in_table_order():
     run = _draw(seconds=0.5)
     assert (run.rate_hz, run.first_trigger, run.sets, run.triggers) == (100.0, 0, 50, 50)
-    assert run.roles == ("face_left", "face_right", "body_left", "body_right")
-    assert run.names[0] == run.names[1] == simrig.FACE and run.names[2] == run.names[3] == simrig.BODY
+    assert run.roles == ("face_left", "face_right", "body_left", "body_right", "face_front")
+    assert run.names[0] == run.names[1] == run.names[4] == simrig.FACE and run.names[2] == run.names[3] == simrig.BODY
     keypoints = sum(map(len, run.names))
     assert run.x.shape == run.y.shape == run.visible.shape == (50, keypoints)
     assert (run.x.dtype, run.visible.dtype) == (np.float32, np.bool_)
-    assert run.present.tolist() == [0b1111] * 50
+    assert run.present.tolist() == [0b11111] * 50
     assert run.channels == {} and run.barcode.shape == (50,)
 
 
@@ -60,13 +61,14 @@ def test_the_same_seed_draws_the_same_rig_and_another_seed_another():
 def test_the_truth_file_is_written_by_its_contract(tmp_path):
     run = _draw(simrig.Event("camera_off", 0.0, 0.03, slot=0), simrig.Event("tongue", 0.1, 0.2), seconds=0.3)
     paths = run.write(tmp_path)
-    assert sorted(p.name for p in paths) == ["slot0.xsfr", "slot1.xsfr", "slot2.xsfr", "slot3.xsfr", "truth.bin"]
+    assert sorted(p.name for p in paths) == ["slot0.xsfr", "slot1.xsfr", "slot2.xsfr", "slot3.xsfr", "slot4.xsfr",
+                                              "truth.bin"]
     read = truth.read(tmp_path / "truth.bin")
     assert read.first_trigger == run.first_trigger == 0 and read.sets == run.sets == 30
     assert read.slots == tuple(zip(run.roles, run.names))
     assert np.array_equal(read.x, run.x) and np.array_equal(read.y, run.y)
     assert np.array_equal(read.visible, run.visible)
-    for slot in range(4):
+    for slot in range(SLOTS):
         records = list(frames.read(tmp_path / f"slot{slot}.xsfr"))
         assert [r.frame for r in records] == [t for t in range(30) if slot != 0 or t >= 3]
         assert {r.slot for r in records} == {slot}
@@ -74,14 +76,14 @@ def test_the_truth_file_is_written_by_its_contract(tmp_path):
 
 def test_set_zero_is_the_first_trigger_any_camera_took():
     """The program's set 0 is its first frame of any camera (the plan's Call 8), so the truth starts there."""
-    off = [simrig.Event("camera_off", 0.0, 0.05, slot=s) for s in range(4)]
+    off = [simrig.Event("camera_off", 0.0, 0.05, slot=s) for s in range(SLOTS)]
     run = _draw(*off, simrig.Event("camera_off", 0.0, 0.08, slot=1), seconds=0.5)
     assert (run.first_trigger, run.sets, run.triggers) == (5, 45, 50)
     assert run.truth().first_trigger == 5
-    assert run.present[:3].tolist() == [0b1101] * 3 and run.present[3:].tolist() == [0b1111] * 42
+    assert run.present[:3].tolist() == [0b11101] * 3 and run.present[3:].tolist() == [0b11111] * 42
     assert run.record(1, 0) is None and run.record(0, 0).frame == 5 and run.record(1, 3).frame == 8
     with pytest.raises(ValueError, match="no camera takes a frame"):
-        _draw(*[simrig.Event("camera_off", 0.0, 2.0, slot=s) for s in range(4)])
+        _draw(*[simrig.Event("camera_off", 0.0, 2.0, slot=s) for s in range(SLOTS)])
 
 
 def test_the_states_follow_the_script_to_the_set():
@@ -91,10 +93,10 @@ def test_the_states_follow_the_script_to_the_set():
     on = {name: np.flatnonzero(state).tolist() for name, state in run.states.items() if state.any()}
     assert on == {"raise_hand_right": list(range(11, 20)), "mic_off_MIC2": list(range(50, 70)),
                   "lamp_dim_3": list(range(30, 40)) + list(range(60, 65)),
-                  **{f"lamp_dim_{s}": list(range(60, 65)) for s in range(3)}, "shake": list(range(90, 100))}
+                  **{f"lamp_dim_{s}": list(range(60, 65)) for s in (0, 1, 2, 4)}, "shake": list(range(90, 100))}
     assert set(run.states) == {"raise_hand_left", "raise_hand_right", "mouth_open", "tongue", "move", "shake", "blink",
-                               "mic_off_MIC", "mic_off_MIC2", *(f"camera_off_{s}" for s in range(4)),
-                               *(f"lamp_dim_{s}" for s in range(4))}
+                               "mic_off_MIC", "mic_off_MIC2", *(f"camera_off_{s}" for s in range(SLOTS)),
+                               *(f"lamp_dim_{s}" for s in range(SLOTS))}
     assert all(state.shape == (run.sets,) and state.dtype == np.bool_ for state in run.states.values())
 
 
@@ -103,7 +105,7 @@ def test_the_states_follow_the_script_to_the_set():
 
 def test_each_visible_keypoint_is_its_disc_and_a_hidden_one_is_not_drawn():
     run = _draw(simrig.Event("tongue", 0.5, 0.6))
-    for slot in range(4):
+    for slot in range(SLOTS):
         for s in (10, 55):
             image = run.image(slot, s).astype(int)
             for name in run.names[slot]:
@@ -167,7 +169,7 @@ def test_a_dim_lamp_darkens_its_cameras_images_and_moves_nothing():
         ratio = dim.image(slot, s).astype(float).mean() / plain.image(slot, s).astype(float).mean()
         assert ratio == pytest.approx(0.5 if (slot, s) == (1, 25) else 1.0, abs=0.01), (slot, s)
     every = _draw(simrig.Event("lamp_dim", 0.2, 0.3))  # every camera, at the simulation's default
-    for slot in range(4):
+    for slot in range(SLOTS):
         ratio = every.image(slot, 25).astype(float).mean() / plain.image(slot, 25).astype(float).mean()
         assert ratio == pytest.approx(simrig.LAMP_DIM_FACTOR, abs=0.01) and simrig.LAMP_DIM_FACTOR < 1, slot
 
@@ -175,7 +177,7 @@ def test_a_dim_lamp_darkens_its_cameras_images_and_moves_nothing():
 def test_a_camera_off_takes_no_frame_and_the_others_still_do():
     run = _draw(simrig.Event("camera_off", 0.2, 0.3, slot=2))
     gone = _sets(run, 0.2, 0.3)
-    assert run.present[gone].tolist() == [0b1011] * 10 and set(run.present[~gone].tolist()) == {0b1111}
+    assert run.present[gone].tolist() == [0b11011] * 10 and set(run.present[~gone].tolist()) == {0b11111}
     assert run.image(2, 25) is None and run.record(2, 25) is None and run.image(3, 25) is not None
     assert [r.frame for r in run.records(2)] == [t for t in range(100) if not 20 <= t < 30]
 
@@ -183,7 +185,7 @@ def test_a_camera_off_takes_no_frame_and_the_others_still_do():
 def test_the_sounds_and_shaking_are_left_for_the_sound_and_change_no_image():
     plain = _draw()
     run = _draw(simrig.Event("mic_off", 0.0, 1.0, channel="MIC"), simrig.Event("shake", 0.0, 1.0))
-    assert all(np.array_equal(run.image(slot, 40), plain.image(slot, 40)) for slot in range(4))
+    assert all(np.array_equal(run.image(slot, 40), plain.image(slot, 40)) for slot in range(SLOTS))
     assert run.states["mic_off_MIC"].all() and run.states["shake"].all() and run.channels == {}
 
 
@@ -232,7 +234,7 @@ def test_no_camera_number_in_the_code():
     assert np.array_equal(small.present, large.present) and np.array_equal(small.visible, large.visible)
     assert all(np.array_equal(small.states[k], large.states[k]) for k in small.states)
     example = rig.load_camera(ROOT / "cameras" / "example.toml")
-    for slot in range(4):
+    for slot in range(SLOTS):
         columns = [_index(small, slot, name) for name in small.names[slot]]
         for axis, size in (("x", "width_px"), ("y", "height_px")):
             shares = [(getattr(run, axis)[:, columns] + 0.5) / getattr(camera, size)
@@ -251,7 +253,7 @@ def test_no_camera_number_in_the_code():
     (dict(kind="blink", start_s=0, end_s=float("inf")), "not a finite"),
     (dict(kind="raise_hand", start_s=0, end_s=1), "side"),
     (dict(kind="raise_hand", start_s=0, end_s=1, side="up"), "side"),
-    (dict(kind="camera_off", start_s=0, end_s=1, slot=4), "slot"),
+    (dict(kind="camera_off", start_s=0, end_s=1, slot=5), "slot"),
     (dict(kind="mic_off", start_s=0, end_s=1, channel="ACC"), "channel"),
     (dict(kind="lamp_dim", start_s=0, end_s=1, factor=1.5), "factor"),
     (dict(kind="blink", start_s=0, end_s=1, side="left"), "blink takes no side"),

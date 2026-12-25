@@ -102,7 +102,7 @@ def test_a_peak_placed_at_a_known_place_is_found_there(sigmoid, size):
 
     facts = dataclasses.replace(FACTS, apply_sigmoid=sigmoid, clip_scores=not sigmoid)
     for place in range(20):
-        slot = place % 4
+        slot = place % poseref.BATCH
         heat, loc, which, want_x, want_y = _peak(facts, slot, place, size)
         got = poseref.keypoints(heat, loc, facts, slot, size)
         assert abs(got[which, 0] - want_x) <= 1e-3 and abs(got[which, 1] - want_y) <= 1e-3, place
@@ -131,8 +131,8 @@ def test_preprocessing_matches_the_judge():
     """Python half: the judge's input for each golden frame is the committed one (pose_test.cpp holds C++ to the same
     files, 1e-6); and, apart from the judge's own code, what DeepLabCut's transforms say it must be."""
     images = fixture.frames()
-    batch = np.fromfile(GOLDEN / "preprocessed_192x120.bin", "<f4").reshape(4, 3, 64, 96)
-    for k in range(4):
+    batch = np.fromfile(GOLDEN / "preprocessed_192x120.bin", "<f4").reshape(poseref.BATCH, 3, 64, 96)
+    for k in range(poseref.BATCH):
         assert np.abs(poseref.preprocess(images[k], FACTS) - batch[k]).max() <= 1e-6
     big = np.fromfile(GOLDEN / "preprocessed_1920x1200.bin", "<f4").reshape(3, 64, 96)
     assert np.abs(poseref.preprocess(fixture.big_frame(), FACTS) - big).max() <= 1e-6
@@ -222,7 +222,7 @@ def test_the_model_folder_contract_lists_every_field():
 def test_the_fixture_model_folder_is_read_whole():
     assert FACTS.model == "fixture@1"
     assert (FACTS.input_width, FACTS.input_height, FACTS.channels) == (96, 64, 3)
-    assert FACTS.keypoints == 13 and FACTS.offset(3) == 11
+    assert FACTS.keypoints == 17 and FACTS.offset(3) == 11
     assert FACTS.slots[3].channels == (FACTS.bodyparts.index("hand_r"), FACTS.bodyparts.index("hand_l"))
 
 

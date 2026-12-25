@@ -3,7 +3,7 @@
 // Pose on the GPU with TensorRT: the rig's live path (design §4.3). Built only with XSPECTATOR_GPU.
 //
 // The engine is built beforehand by `xspectator-engine` (include/xspectator/engine.hpp), never here. `start` loads the one
-// whose key matches this machine now, or refuses. The four frames are copied to the GPU and preprocessed there, as
+// whose key matches this machine now, or refuses. The set's frames are copied to the GPU and preprocessed there, as
 // `preprocess` does on the CPU (src/preprocess.cu), run as one batch, and the heatmaps come back to `to_keypoints`.
 
 #ifndef XSPECTATOR_GPU

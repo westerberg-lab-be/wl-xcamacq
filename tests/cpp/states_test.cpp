@@ -84,7 +84,7 @@ TEST(States, NameWhatIsOutWithNothingAsked) {
   const StateSet set = fixture_set();
   States states(set, {}, 10);
   Animal animal(set);
-  animal.view.status = {1, 1, 1, 0};  // both face cameras and a body camera lost, from the start
+  animal.view.status = {1, 1, 1, 0, 0};  // both side face cameras and a body camera lost, from the start
   CountAllocations counted;
   for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
   EXPECT_EQ(counted.count(), 0U);
@@ -152,6 +152,24 @@ TEST(States, SaveNeverReplacesABrokenUsual) {
   for (const std::string& animal : {std::string(), std::string("a\tb"), std::string(65, 'x'), std::string("\xff")}) {
     EXPECT_THROW(save_usual(path.string(), {}, animal), UsualError);
     EXPECT_FALSE(std::filesystem::exists(path));
+  }
+}
+
+TEST(States, SayABlockedCameraAsItself) {
+  const StateSet set = fixture_set();
+  for (const auto& [status, why] : {std::pair<std::uint8_t, std::uint8_t>{6, 10}, {5, 1}}) {
+    States states(set, {}, 10);
+    Animal animal(set);
+    animal.view.status = {status, status, status, 0, 0};
+    for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
+    const auto now = states.now();
+    EXPECT_EQ(now[0].state, 2);
+    EXPECT_EQ(now[0].why, why);
+    ASSERT_EQ(now[0].out.size(), 2U);
+    EXPECT_EQ(now[0].out[0].why, why);
+    ASSERT_EQ(now[1].out.size(), 1U);
+    EXPECT_EQ(now[1].out[0].source, set.movement[0].name);
+    EXPECT_EQ(now[1].out[0].why, why);
   }
 }
 

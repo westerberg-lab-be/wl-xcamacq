@@ -12,8 +12,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-ROLES = ("face_left", "face_right", "body_left", "body_right")
-SLOTS = 4
+from wl_xspectator.message import SLOTS
+
+ROLES = ("face_left", "face_right", "body_left", "body_right", "face_front")
 MAX_PAIRS = 2
 MAX_NAME_BYTES = 16  # a pair's name, as the signals message holds it
 PIXEL_FORMATS = {"mono8": (8,), "mono10p": (10,), "mono12p": (12,), "mono16": (10, 12, 16)}
@@ -169,14 +170,14 @@ def load_rig(path: str | Path) -> Rig:
     cameras, pairs = top.get("camera"), top.get("pair", required=False) or []
     top.refuse_the_rest()
     if not isinstance(cameras, list) or len(cameras) != SLOTS:
-        top.fail(f"needs 4 [[camera]], not {len(cameras) if isinstance(cameras, list) else 'a list'}")
+        top.fail(f"needs {SLOTS} [[camera]], not {len(cameras) if isinstance(cameras, list) else 'a list'}")
     slots: dict[int, Slot] = {}
     roles: set[str] = set()
     for k, table in enumerate(cameras):
         values = _Values(f"{where}: camera[{k}]", table)
         slot = values.get("slot")
         if type(slot) is not int or not 0 <= slot < SLOTS:
-            values.fail("slot is not 0 to 3")
+            values.fail(f"slot is not 0 to {SLOTS - 1}")
         if slot in slots:
             values.fail(f"slot {slot} is another camera's too")
         role = values.text("role")
@@ -202,7 +203,7 @@ def load_rig(path: str | Path) -> Rig:
         two = values.get("slots")
         if not (isinstance(two, list) and len(two) == 2 and all(type(s) is int and 0 <= s < SLOTS for s in two)
                 and two[0] != two[1]):
-            values.fail("slots are not two different slots, 0 to 3")
+            values.fail(f"slots are not two different slots, 0 to {SLOTS - 1}")
         values.refuse_the_rest()
         named.append(Pair(name, (two[0], two[1])))
     return Rig(path, tuple(slots[k] for k in range(SLOTS)), tuple(named))

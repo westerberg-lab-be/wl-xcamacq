@@ -68,6 +68,15 @@
         "hand_r",
         "hand_l"
       ]
+    },
+    {
+      "role": "face_front",
+      "keypoints": [
+        "nose",
+        "eye_l",
+        "eye_r",
+        "mouth"
+      ]
     }
   ]
 }

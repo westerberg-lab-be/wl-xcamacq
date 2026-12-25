@@ -109,7 +109,7 @@ BuiltEngine build_engine(const std::string& model_dir, EngineChoice choice, int 
   for (const auto which : {nvinfer1::OptProfileSelector::kMIN, nvinfer1::OptProfileSelector::kOPT,
                            nvinfer1::OptProfileSelector::kMAX})
     if (!profile->setDimensions(trt::kInput, which, shape))
-      throw PoseError(onnx.string() + ": its input does not take (4, channels, input_height, input_width) of "
+      throw PoseError(onnx.string() + ": its input does not take (" + std::to_string(kBatch) + ", channels, input_height, input_width) of "
                                       "model.json",
                       onnx_name);
   config->addOptimizationProfile(profile);

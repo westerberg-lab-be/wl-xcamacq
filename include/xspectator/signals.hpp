@@ -69,7 +69,7 @@ class Signals {
 
   /// Set `set`'s states, one per signal in table order. `keypoints` are every camera's in table order; `status` each
   /// slot's (message::Status); `features` the table's sound features. Spans of the wrong size are inputs not measured.
-  void step(std::uint64_t set, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, 4> status,
+  void step(std::uint64_t set, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
             std::span<const float> features, std::span<message::SignalState> out) noexcept;
 
   /// Forgets every state and hold, and the counts of changes: a new run.
@@ -97,7 +97,7 @@ class Signals {
   };
 
   Raw raw(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
-          std::span<const std::uint8_t, 4> status, std::span<const float> features,
+          std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
           std::span<const message::SignalState> out) noexcept;
   Raw moving(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints) noexcept;
 

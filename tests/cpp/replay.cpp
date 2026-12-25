@@ -107,7 +107,7 @@ int run(std::map<std::string, std::string>& args) {
   }
 
   const std::size_t keypoints = set.keypoints, features = set.features, count = set.rules.size();
-  const std::size_t record = 8 + 8 + 8 + 4 + 12 * keypoints + 4 * features;
+  const std::size_t record = 8 + 8 + 8 + message::kSlots + 12 * keypoints + 4 * features;
   const auto sets = bytes_of(args["--sets"]);
   if (sets.size() % record != 0) throw std::runtime_error("the sets file is not whole records");
   std::ofstream out(args["--out"], std::ios::binary);
@@ -138,7 +138,7 @@ int run(std::map<std::string, std::string>& args) {
     const std::byte* p = sets.data() + at;
     const auto number = take<std::uint64_t>(p);
     const auto start = take<std::int64_t>(p), end = take<std::int64_t>(p);
-    std::array<std::uint8_t, 4> status{};
+    std::array<std::uint8_t, message::kSlots> status{};
     for (auto& s : status) s = take<std::uint8_t>(p);
     for (auto& kp : k) kp = {take<float>(p), take<float>(p), take<float>(p)};
     for (auto& v : f) v = take<float>(p);
@@ -163,7 +163,7 @@ int run(std::map<std::string, std::string>& args) {
           if (table->sound[i] == kFeatureNames[j]) f[i] = computed[j];
       }
     }
-    signals.step(number, k, std::span<const std::uint8_t, 4>(status), f, states);
+    signals.step(number, k, std::span<const std::uint8_t, message::kSlots>(status), f, states);
     message::RecordView view;
     view.set = number;
     view.mid_rig_ns = start + (end - start) / 2;
@@ -177,7 +177,7 @@ int run(std::map<std::string, std::string>& args) {
     view.signals = states;
     view.sound = f;
     if (messages.is_open()) {
-      lines.step(k, std::span<const std::uint8_t, 4>(status), f, drawn);
+      lines.step(k, std::span<const std::uint8_t, message::kSlots>(status), f, drawn);
       if (auto step = steps.add(view, drawn)) {
         step->run = page_table.run;
         step->table_id = page_id;

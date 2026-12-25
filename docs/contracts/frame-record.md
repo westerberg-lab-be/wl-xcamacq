@@ -23,7 +23,7 @@ Little-endian, no padding.
 |---|---|---|---|
 | 0 | 4 bytes | `magic` | `XSFR` |
 | 4 | u16 | `version` | 1 |
-| 6 | u8 | `slot` | the camera's slot in the rig file, 0 to 3 |
+| 6 | u8 | `slot` | the camera's slot in the rig file, 0 to 4 |
 | 7 | u8 | `barcode` | the barcode line as the camera read it on this image: 0 low, 1 high, 2 unknown |
 | 8 | u64 | `frame` | the camera's frame number |
 | 16 | u64 | `pulse` | the trigger's number as the source counted it (a simulation's or footage's own count; a camera's is its frame number) |
@@ -79,7 +79,7 @@ decodes it.
 |---|---|
 | `three_frames.bin` | three records of 192 × 120 `mono8`, slot 2: the barcode low, high and unknown; lines read and not; `triggers` and `gain_mdb` known and not |
 | `three_frames.json` | the same records' fields by name, and the rule that made each pixel |
-| `slot_four.bin` | one record whose slot is 4: refused by both readings |
+| `slot_five.bin` | one record whose slot is 5: refused by both readings |
 
 ## Changing it
 

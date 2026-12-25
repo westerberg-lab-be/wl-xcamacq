@@ -153,12 +153,12 @@ def test_a_picture_and_the_past_over_http(serve):
     assert status == 200 and headers["Content-Type"] == "image/jpeg" and body == store.picture(0, 12)
     assert headers["Cache-Control"] == "no-store"
     past = get_json(server, f"/past?lab_us={LAB + 1000}")
-    assert past[0]["set"] == 12 and past[0]["lab_us"] == LAB and past[1:] == [None] * 3
-    assert get_json(server, f"/past?lab_us={LAB + 10_000_000}") == [None] * 4
+    assert past[0]["set"] == 12 and past[0]["lab_us"] == LAB and past[1:] == [None] * 4
+    assert get_json(server, f"/past?lab_us={LAB + 10_000_000}") == [None] * 5
     for path in ("/past", "/past?lab_us=", "/past?lab_us=1.5", "/past?lab_us=-1", "/past?lab_us=1&lab_us=2",
                  "/past?at=1"):
         assert request(server, path)[0] == 400, path
-    for path in ("/picture/0/13.jpg", "/picture/1/12.jpg", "/picture/4/12.jpg", "/picture/0/12.png", "/", "/table/",
+    for path in ("/picture/0/13.jpg", "/picture/1/12.jpg", "/picture/5/12.jpg", "/picture/0/12.png", "/", "/table/",
                  "/pictures", "/picture/0/../0/12.jpg"):
         assert request(server, path)[0] == 404, path
 

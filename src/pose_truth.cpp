@@ -88,7 +88,8 @@ TruthFile read_truth_header(const std::string& path) {
   t.sets = j.at("sets").get<std::uint64_t>();
   if (!j.contains("slots")) refuse(path, "slots", "is missing");
   const Json& slots = j.at("slots");
-  if (!slots.is_array() || slots.size() != kSlots) refuse(path, "slots", "must be a list of 4, slot k at index k");
+  if (!slots.is_array() || slots.size() != kSlots)
+    refuse(path, "slots", "must be a list of " + std::to_string(kSlots) + ", slot k at index k");
   std::set<std::string> roles;
   for (std::size_t k = 0; k < kSlots; ++k) {
     const std::string where = "slots[" + std::to_string(k) + "]";
@@ -106,7 +107,8 @@ TruthFile read_truth_header(const std::string& path) {
         refuse(path, where + ".keypoints", "must be distinct names of 1 to 16 bytes");
       t.slots[k].names.push_back(name.get<std::string>());
     }
-    if (t.slots[k].names.size() > message::kMaxKeypoints) refuse(path, where + ".keypoints", "holds more than 48");
+    if (t.slots[k].names.size() > message::kMaxKeypoints)
+      refuse(path, where + ".keypoints", "holds more than " + std::to_string(message::kMaxKeypoints));
   }
   const auto size = std::filesystem::file_size(path);
   const auto want = t.body_offset + t.sets * t.keypoints() * kKeypointBytes;

@@ -72,15 +72,17 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 
 | Why | When |
 |---|---|
-| 1 camera | its camera's slot has status 1 (no frame) or 2 (camera lost) |
+| 1 camera | its camera's slot has status 1 (no frame), 2 (camera lost) or 5 (not due) |
 | 2 lamp | its camera's slot has status 3 (lamp wrong) |
 | 3 model | its camera's slot has status 4 (no model) |
 | 4 sound input | its sound feature is NaN |
 | 5 not calibrated | it reads a pair's 3D points: there is no stereo yet (the plan's Call 15) |
 | 6 not set | its sound feature is NaN because the feature's band has no edges set |
 | 7 likelihood | a keypoint whose place it reads has a likelihood below `floor`, or a place or likelihood not finite |
+| 10 blocked | its camera's slot has status 6 (blocked) |
 
-- **The lowest reason wins** when several hold at once.
+- **The lowest reason wins** when several hold at once. A camera that was not measured gives no keypoint, so the reason is
+  then the camera's own and never "likelihood".
 - `seen` and `present` read likelihoods, not places: a keypoint below the floor makes them off, not "not measured".
   They are not measured only for their camera's status.
 - `any` is on when one of its signals is on, whatever the others are; otherwise not measured when one is, with the
@@ -204,7 +206,7 @@ bytes, a header missing a key or holding another, and a length that is not a who
 
 `tests/cpp/replay.cpp` (`xspectator_replay`) runs a signal file over sets written by `tests/signals_replay.py`, so the
 Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set, i64 exposure start and end (ns),
-4 x u8 status, then every keypoint as 3 x f32 and every sound feature as f32, in table order. With a card's data
+5 x u8 status, then every keypoint as 3 x f32 and every sound feature as f32, in table order. With a card's data
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0

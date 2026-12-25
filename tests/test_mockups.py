@@ -167,7 +167,7 @@ class Stage:
         self.names = [s.name for s in session.table.signals]
         self.feeder = None
 
-    def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3),
+    def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3, 4),
               kept=None, table=None, usual=("past", "today"), out=lambda t: ((), ()), today_from=None,
               **console):
         """Times `t` are seconds from now, the past below 0.
@@ -214,7 +214,7 @@ class Stage:
                "before_to_us": met,
                "not_drinking": {"judged_from_us": self.zero - 80 * 60 * 10**6, "spans": []},
                "eyes": {"judging": [], "drowsy": []}, "own_model": True,
-               "recording": {"pictures_lost_percent": 0.0, "points_age_ms": 11, "cameras": 4, "hours_left": 61,
+               "recording": {"pictures_lost_percent": 0.0, "points_age_ms": 11, "cameras": 5, "hours_left": 61,
                              "files_waiting": 3, "not_measured_percent": {n: 0.0 for n in self.names}}, **console}
         self.server.console = self.said = lambda: say
         self.server.rewards = lambda: {"rewards": [{"lab_us": self.at(t)} for t in (-50, -35, -22)]}
@@ -1053,7 +1053,7 @@ def test_the_folder_plays(session, tmp_path, monkeypatch):
     for item in FolderSource(tmp_path / "out", float("inf")):
         (store.add_picture if isinstance(item, Picture) else store.add_message)(item)
     assert (store.bad_messages, store.bad_pictures, store.steps_without_table) == (0, 0, 0)
-    assert len(store.steps(0)) == 40 and store.pictures_held() == 40
+    assert len(store.steps(0)) == 40 and store.pictures_held() == 50
     rewards = json.loads((tmp_path / "out" / "rewards.json").read_text())["rewards"]
     assert len(rewards) == len(mock.REWARDS) and rewards[0]["lab_us"] == mock.FOLDER_LAB_US + 8 * 10**6
 

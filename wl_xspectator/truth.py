@@ -33,7 +33,7 @@ class TruthError(ValueError):
 @dataclass(frozen=True)
 class Truth:
     first_trigger: int  # the simulation's trigger at which set 0 was taken
-    slots: tuple[tuple[str, tuple[str, ...]], ...]  # four (role, keypoint names), slot k at index k
+    slots: tuple[tuple[str, tuple[str, ...]], ...]  # one a slot: (role, keypoint names), slot k at index k
     x: np.ndarray  # (sets, keypoints in table order), float32, full-sensor pixels
     y: np.ndarray
     visible: np.ndarray  # (sets, keypoints), bool
@@ -49,7 +49,7 @@ class Truth:
 
 def _check_slots(slots) -> None:
     if len(slots) != SLOTS:
-        raise TruthError("slots: must be a list of 4, slot k at index k", "slots")
+        raise TruthError(f"slots: must be a list of {SLOTS}, slot k at index k", "slots")
     roles = [role for role, _ in slots]
     for k, (role, names) in enumerate(slots):
         if not isinstance(role, str) or not role or roles.count(role) != 1:
@@ -57,7 +57,7 @@ def _check_slots(slots) -> None:
         if len(names) > MAX_KEYPOINTS or len(set(names)) != len(names) or any(
             not isinstance(n, str) or not n or len(n.encode()) > MAX_NAME_BYTES for n in names
         ):
-            raise TruthError(f"slots[{k}].keypoints: must be distinct names of 1 to 16 bytes, at most 48",
+            raise TruthError(f"slots[{k}].keypoints: must be distinct names of 1 to 16 bytes, at most {MAX_KEYPOINTS}",
                              f"slots[{k}].keypoints")
 
 

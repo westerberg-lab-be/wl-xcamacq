@@ -26,10 +26,10 @@ both again (below).
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files
-  (`tests/golden/message-v1/`, `tools/make_golden.py`), the CRC-32 (`include/xspectator/crc32.hpp`) and the counting
+  (`tests/golden/message-v2/`, `tools/make_golden.py`), the CRC-32 (`include/xspectator/crc32.hpp`) and the counting
   `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xsavefile and wl-xgaze
   are in `docs/asks/`; XA-002 is closed by them.
-- **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xspectator/pose.hpp`), turns four frames into
+- **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xspectator/pose.hpp`), turns five frames into
   keypoints in full-sensor pixels. `CpuPose` runs the model on ONNX Runtime 1.32.0 (the stand-in; the GPU's is Task
   5); `TruthPose` reads a simulation's truth file (`docs/contracts/truth.md`) and adds the asked noise. A model is a
   folder, `model.json` and `model.onnx` (`docs/contracts/model-folder.md`, read against DeepLabCut 3.0.3's source);
@@ -40,7 +40,7 @@ both again (below).
   (`cameras/example.toml`, `rig/example.toml`, both examples, not choices; `tests/fixtures/cameras/small.toml` at
   192 x 120) read by `wl_xspectator/rig.py`; one frame's record, `XSFR` (`docs/contracts/frame-record.md`,
   `wl_xspectator/frames.py`, golden files in `tests/golden/frame-v1/` by `tools/make_golden_frames.py`);
-  `wl_xspectator/simrig.py` (`draw`, `Script`, `Event`, `SimRun`: a puppet's four views, its truth file, its frames, the
+  `wl_xspectator/simrig.py` (`draw`, `Script`, `Event`, `SimRun`: a puppet's five views, its truth file, its frames, the
   barcode; `SimRun.channels` is left for Task 7's `simsound.draw`); `tools/make_footage.py` (PGMs to `XSFR`).
 - **Done on `build-1`: Task 7, signals and sound features, in simulation** (`docs/contracts/signals.md`). A signal
   file (`[sound]` and `[signal.<name>]`, every number a setting, none defaulted; `tests/fixtures/signals/example.toml`
@@ -64,6 +64,8 @@ both again (below).
   **Run on a lab RTX 4080 SUPER, 2026-12-24** (`docs/measurements/linux-nvidia/2026-12-24-pose-summary.md`): all five
   GPU tests pass, and four cameras at 100/s fit only at 640 x 400 with a ResNet-50 in FP16. An HRNet needs its peaks
   found on the GPU (XA-005).
+- **Done on `head-tracking-1`: the head tracking plan's Task 1.** The signals message is version 2: five cameras (slot 4 the
+  front face camera), "not due" and "blocked", and the head's place and angles, not measured until the fit is built.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -78,8 +80,8 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 ## What is next
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
-- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1 to 9
-  are next, in simulation. Task 1 makes the signals message version 2, with five cameras. Before Task 10's row, a sketch to the PI.
+- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Task 1 is
+  built; Tasks 2 to 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

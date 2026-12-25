@@ -175,7 +175,7 @@ ModelFacts load_model(const std::string& dir) {
   if (m.bodyparts.empty()) r.refuse("bodyparts", "must name at least one keypoint");
 
   const Json& slots = r.at(j, "slots", "slots");
-  if (!slots.is_array() || slots.size() != kSlots) r.refuse("slots", "must be a list of 4, slot k at index k");
+  if (!slots.is_array() || slots.size() != kSlots) r.refuse("slots", "must be a list of " + std::to_string(kSlots) + ", slot k at index k");
   std::set<std::string> roles;
   for (std::size_t k = 0; k < kSlots; ++k) {
     const std::string where = "slots[" + std::to_string(k) + "]";

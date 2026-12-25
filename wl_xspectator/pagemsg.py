@@ -31,7 +31,7 @@ __all__ = ["State", "Why", "SignalEntry", "PageCamera", "PageTable", "PageSignal
 
 
 class Why(IntEnum):
-    """The signals contract's 0 to 7, and two of the page's own."""
+    """The signals contract's 0 to 7, and two of the page's own. Its 10 and 11 are not yet in this message."""
 
     NONE = 0
     CAMERA = 1
@@ -66,7 +66,7 @@ class PageCamera:
 class PageTable:
     run: int
     signals: tuple[SignalEntry, ...]
-    cameras: tuple[PageCamera, ...]  # four
+    cameras: tuple[PageCamera, ...]  # one a slot
 
 
 @dataclass(frozen=True)

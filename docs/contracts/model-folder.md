@@ -1,6 +1,6 @@
 # The model folder (contract, version 1)
 
-How a trained pose model reaches the camera PC, and exactly how the live path turns four frames into keypoints with
+How a trained pose model reaches the camera PC, and exactly how the live path turns five frames into keypoints with
 it. Design §4.3; the plan's Task 4. A model is trained in wl-xeval, never here (`docs/asks/wl-xeval.md`).
 
 - **Who writes it:** `tools/export_onnx.py`, from a trained DeepLabCut 3 model, offline (or wl-xeval, to this
@@ -46,7 +46,7 @@ One JSON object holding exactly these fields:
 | `heatmap_width` | integer | The network's heatmap, in cells, as the ONNX file gives it. |
 | `heatmap_height` | integer | The same, height. |
 | `bodyparts` | names | The network's heatmap channels, in order: DeepLabCut's `bodyparts`. Each 1 to 16 bytes, no two the same. |
-| `slots` | list of 4 | Slot k at index k: `{"role": ..., "keypoints": [...]}`, the camera role (as in the rig file) and the keypoints sent for that camera, in the order they are sent, each one of `bodyparts`, at most 48. Roles differ. Together they must make a table the signals message accepts (`docs/contracts/signals-message.md`). |
+| `slots` | list of 5 | Slot k at index k: `{"role": ..., "keypoints": [...]}`, the camera role (as in the rig file) and the keypoints sent for that camera, in the order they are sent, each one of `bodyparts`, at most 36. Roles differ. Together they must make a table the signals message accepts (`docs/contracts/signals-message.md`). |
 
 `apply_sigmoid`, `clip_scores`, `heatmap_width` and `heatmap_height` are not in the plan's list of fields. They are
 here because DeepLabCut's predictor takes the first two from each model's own configuration (read below), and the
@@ -54,9 +54,9 @@ peak's place cannot be found without the last two.
 
 ## The network (`model.onnx`)
 
-- **One input, `image`:** float32, (4, `channels`, `input_height`, `input_width`), the four frames of one set as one
-  batch, slot k at index k. The batch may be left open (-1) in the file; it is run at 4.
-- **Two outputs, named `heatmap` and `locref`:** float32, (4, K, `heatmap_height`, `heatmap_width`) and (4, 2K, ...),
+- **One input, `image`:** float32, (5, `channels`, `input_height`, `input_width`), the five frames of one set as one
+  batch, slot k at index k. The batch may be left open (-1) in the file; it is run at 5.
+- **Two outputs, named `heatmap` and `locref`:** float32, (5, K, `heatmap_height`, `heatmap_width`) and (5, 2K, ...),
   K = the number of `bodyparts`. These are the bodypart head's two maps before the predictor: no sigmoid in the graph.
   In `locref`, channel 2j is bodypart j's x offset and 2j+1 its y offset (DeepLabCut reshapes 2K to (K, 2),
   `single_predictor.py` line 80).
@@ -72,7 +72,7 @@ Call 11).
 - **What it holds for:** its key, `model_version` (`"<name>@<version>"`), `gpu` (the GPU's name and compute capability),
   `tensorrt` (the library loaded, major.minor.patch.build), `driver` (the NVIDIA driver's, by NVML), `cuda` (the CUDA
   runtime's), `precision`, `input_width`, `input_height` (always `model.json`'s: the input comes from there only,
-  preflight F14) and `batch` (4).
+  preflight F14) and `batch` (5).
 - **Its file:** `engines/<name>.plan`, where `<name>` is the model, precision, input and batch to read, then the CRC-32
   of the whole key (`file_name`), so an engine made under any other key has another name and is never found. Only
   letters, digits and `@._-`.
@@ -173,14 +173,14 @@ judge against them; `tests/test_pose.py` checks every file numpy makes is the co
   96 x 64, a stride of 8 and 13 x 9 heatmaps. Its names are fixtures, not the lab's keypoints.
 - `model_fp16.onnx`: the same network in float16, input and outputs float32, for the FP16 engine's test
   (`tests/cpp/pose_trt_test.cpp`, label `gpu`).
-- `inputs.bin`: four 8-bit frames of 192 x 120, slot k at index k, row after row.
-- `preprocessed_192x120.bin`: the judge's input for them, float32 (4, 3, 64, 96), little-endian. This is what PyTorch
+- `inputs.bin`: five 8-bit frames of 192 x 120, slot k at index k, row after row.
+- `preprocessed_192x120.bin`: the judge's input for them, float32 (5, 3, 64, 96), little-endian. This is what PyTorch
   ran.
 - `preprocessed_96x64.bin`: frame 0's top-left 96 x 64, not resized.
 - `preprocessed_48x32.bin`: frame 0's top-left 48 x 32, doubled, where the edges clamp.
 - `preprocessed_1920x1200.bin`: the frame of 1920 x 1200 whose pixel (x, y) is `(7x + 13y + (xy mod 61)) mod 256`, which
   both languages make.
-- `heatmaps.bin` and `locrefs.bin`: PyTorch's own outputs, float32 (4, 8, 9, 13) and (4, 16, 9, 13).
+- `heatmaps.bin` and `locrefs.bin`: PyTorch's own outputs, float32 (5, 8, 9, 13) and (5, 16, 9, 13).
 - `keypoints.json`: the judge's keypoints from those outputs, for frames of 192 x 120.
 - `truth.bin`: a truth file of three sets (`docs/contracts/truth.md`).
 

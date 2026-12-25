@@ -45,8 +45,9 @@ KEEP_MS = 1000.0
 
 OFF, ON, NOT_MEASURED = 0, 1, 2
 #: A slot's status to the reason a signal reading it is not measured: no frame and lost are the camera (1), a wrong
-#: lamp is the lamp (2), no model the model (3).
-_STATUS_WHY = {0: 0, 1: 1, 2: 1, 3: 2, 4: 3}
+#: lamp is the lamp (2), no model the model (3), blocked is blocked (10). Not due (5) is the camera (1) too: it has no
+#: picture of this set.
+_STATUS_WHY = {0: 0, 1: 1, 2: 1, 3: 2, 4: 3, 5: 1, 6: 10}
 _POSITIONS = ("inside", "apart", "moving")  # the kinds that read a keypoint's place, and so its likelihood's floor
 
 
@@ -437,15 +438,14 @@ class Signals:
             return False, 5
         if len(keypoints) != self.set.keypoints:
             return False, 3
-        whys = [_STATUS_WHY.get(int(status[rule.slot]), 1)]
+        why = _STATUS_WHY.get(int(status[rule.slot]), 1)
         read = list(rule.keypoints) + (list(rule.reference) if rule.kind in ("apart", "moving") else [])
-        if rule.kind in _POSITIONS:
+        if rule.kind in _POSITIONS and not why:  # a camera not measured gives no keypoint: the reason is the camera's
             for k in read:
                 x, y, likelihood = (float(v) for v in keypoints[k])
                 if not (math.isfinite(x) and math.isfinite(y) and math.isfinite(likelihood)) or likelihood < rule.floor:
-                    whys.append(7)
+                    why = 7
                     break
-        why = min((w for w in whys if w), default=0)
         if rule.kind == "moving":
             return self._moving(r, set_, keypoints, why)
         if why:

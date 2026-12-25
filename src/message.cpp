@@ -102,7 +102,8 @@ bool table_ok(const Table& t) {
     for (std::size_t q = 0; q < p; ++q)
       if (t.pairs[q].name == pair.name) return false;
   }
-  return names_ok(t.signals, kMaxSignals) && names_ok(t.sound, kMaxSound);
+  return names_ok(t.signals, kMaxSignals) && names_ok(t.sound, kMaxSound) &&
+         text_ok(t.head.shape, kMaxModelBytes, true) && text_ok(t.head.calibration, kMaxNameBytes, true);
 }
 
 std::uint32_t id_of(std::string_view json) noexcept {
@@ -113,28 +114,64 @@ std::uint32_t id_of(std::string_view json) noexcept {
 // ---- Records, on their bytes -------------------------------------------------------------------------------------
 
 constexpr std::size_t kSet = 0, kMidRig = 8, kRigError = 16, kLabError = 20, kMidLab = 24, kSkipped = 32,
-                      kFlags = 34, kPresent = 35, kStatus = 36;
+                      kFlags = 34, kPresent = 35, kStatus = 36, kHead = 44, kHeadFloats = 52;
+
+constexpr bool is(std::uint8_t value, Status status) noexcept { return value == static_cast<std::uint8_t>(status); }
+
+constexpr bool why_ok(std::uint8_t why) noexcept {
+  return why <= static_cast<std::uint8_t>(Why::likelihood) || why == static_cast<std::uint8_t>(Why::blocked) ||
+         why == static_cast<std::uint8_t>(Why::too_rough);
+}
+
+bool head_ok(const Layout& layout, const std::byte* r, const std::array<std::uint8_t, kSlots>& status) noexcept {
+  const auto state = get<std::uint8_t>(r + kHead), why = get<std::uint8_t>(r + kHead + 1),
+             flags = get<std::uint8_t>(r + kHead + 2), cameras = get<std::uint8_t>(r + kHead + 3),
+             used = get<std::uint8_t>(r + kHead + 4), left_out = get<std::uint8_t>(r + kHead + 5);
+  if ((flags & ~kHeadProvisional) != 0) return false;
+  if (state == 0) {
+    if (why != 0 || cameras == 0 || used == 0 || (cameras >> kSlots) != 0 || !layout.head()) return false;
+    for (std::size_t k = 0; k < kSlots; ++k)
+      if (((cameras >> k) & 1) && !is(status[k], Status::measured)) return false;
+    for (std::size_t i = 0; i < 12; ++i) {
+      const float v = get_float(r + kHeadFloats + 4 * i);
+      const bool error = i / 3 % 2 == 1;  // mm, mm_error, deg, deg_error: three each
+      if (!std::isfinite(v) || (error && !(v > 0))) return false;
+    }
+    return true;
+  }
+  if (state != static_cast<std::uint8_t>(State::not_measured) || why == 0 || !why_ok(why)) return false;
+  if (!layout.head() && why != static_cast<std::uint8_t>(Why::not_calibrated) &&
+      why != static_cast<std::uint8_t>(Why::not_set))
+    return false;
+  if (cameras != 0 || used != 0 || left_out != 0) return false;
+  for (std::size_t i = 0; i < 12; ++i)
+    if (!std::isnan(get_float(r + kHeadFloats + 4 * i))) return false;
+  return true;
+}
 
 bool record_ok(const Layout& layout, const std::byte* r) noexcept {
   const auto flags = get<std::uint8_t>(r + kFlags);
   const auto present = get<std::uint8_t>(r + kPresent);
-  if ((flags & ~(kArrivalTime | kSoundByArrival)) != 0 || (present & ~0x0F) != 0) return false;
+  if ((flags & ~(kArrivalTime | kSoundByArrival)) != 0 || (present >> kSlots) != 0) return false;
   std::array<std::uint8_t, kSlots> status{};
   for (std::size_t k = 0; k < kSlots; ++k) {
     status[k] = get<std::uint8_t>(r + kStatus + k);
     const bool frame = (present >> k) & 1;
-    if (status[k] > static_cast<std::uint8_t>(Status::no_model)) return false;
-    if (status[k] == static_cast<std::uint8_t>(Status::measured) && !frame) return false;
-    if ((status[k] == static_cast<std::uint8_t>(Status::no_frame) ||
-         status[k] == static_cast<std::uint8_t>(Status::camera_lost)) && frame)
+    if (status[k] > static_cast<std::uint8_t>(Status::blocked)) return false;
+    if (is(status[k], Status::measured) && !frame) return false;
+    if ((is(status[k], Status::no_frame) || is(status[k], Status::camera_lost) || is(status[k], Status::not_due) ||
+         is(status[k], Status::blocked)) && frame)
       return false;
   }
+  for (std::size_t i = kStatus + kSlots; i < kHead; ++i)
+    if (get<std::uint8_t>(r + i) != 0) return false;
+  if (get<std::uint16_t>(r + kHead + 6) != 0 || !head_ok(layout, r, status)) return false;
   if (get<std::int64_t>(r + kMidLab) == 0 && get<std::uint32_t>(r + kLabError) != kUnknownError) return false;
   const std::byte* p = r + kRecordFixedBytes;
   for (std::size_t k = 0; k < kSlots; ++k) {
     for (std::size_t j = 0; j < layout.keypoints(k); ++j, p += 12) {
       const float x = get_float(p), y = get_float(p + 4), likelihood = get_float(p + 8);
-      if (status[k] != static_cast<std::uint8_t>(Status::measured)) {
+      if (!is(status[k], Status::measured)) {
         if (!(std::isnan(x) && std::isnan(y) && likelihood == 0.0f)) return false;
       } else if (!(std::isfinite(x) && std::isfinite(y) && likelihood >= 0.0f && likelihood <= 1.0f)) {
         return false;
@@ -151,8 +188,7 @@ bool record_ok(const Layout& layout, const std::byte* r) noexcept {
   }
   for (std::size_t i = 0; i < layout.signals(); ++i, p += 4) {
     const auto state = get<std::uint8_t>(p), why = get<std::uint8_t>(p + 1);
-    if (state > static_cast<std::uint8_t>(State::not_measured) || why > static_cast<std::uint8_t>(Why::likelihood))
-      return false;
+    if (state > static_cast<std::uint8_t>(State::not_measured) || !why_ok(why)) return false;
     if ((state == static_cast<std::uint8_t>(State::not_measured)) != (why != 0)) return false;
   }
   for (std::size_t i = 0; i < layout.sound(); ++i, p += 4)
@@ -178,6 +214,14 @@ void write_record(const Layout& layout, const RecordView& v, std::byte* r) noexc
   put(r + kFlags, v.flags);
   put(r + kPresent, v.present);
   for (std::size_t k = 0; k < kSlots; ++k) put(r + kStatus + k, v.status[k]);
+  for (std::size_t i = kStatus + kSlots; i < kHead; ++i) put(r + i, std::uint8_t{0});
+  const Head& h = v.head;
+  put(r + kHead, h.state), put(r + kHead + 1, h.why), put(r + kHead + 2, h.flags), put(r + kHead + 3, h.cameras);
+  put(r + kHead + 4, h.used), put(r + kHead + 5, h.left_out), put(r + kHead + 6, std::uint16_t{0});
+  for (std::size_t i = 0; i < 3; ++i) {
+    put_float(r + kHeadFloats + 4 * i, h.mm[i]), put_float(r + kHeadFloats + 12 + 4 * i, h.mm_error[i]);
+    put_float(r + kHeadFloats + 24 + 4 * i, h.deg[i]), put_float(r + kHeadFloats + 36 + 4 * i, h.deg_error[i]);
+  }
   std::byte* p = r + kRecordFixedBytes;
   for (std::size_t k = 0; k < kSlots; ++k)
     for (const Keypoint& kp : v.keypoints[k]) {
@@ -209,6 +253,14 @@ void read_record(const Layout& layout, const std::byte* r, RecordView& v) noexce
   v.flags = get<std::uint8_t>(r + kFlags);
   v.present = get<std::uint8_t>(r + kPresent);
   for (std::size_t k = 0; k < kSlots; ++k) v.status[k] = get<std::uint8_t>(r + kStatus + k);
+  Head& h = v.head;
+  h.state = get<std::uint8_t>(r + kHead), h.why = get<std::uint8_t>(r + kHead + 1);
+  h.flags = get<std::uint8_t>(r + kHead + 2), h.cameras = get<std::uint8_t>(r + kHead + 3);
+  h.used = get<std::uint8_t>(r + kHead + 4), h.left_out = get<std::uint8_t>(r + kHead + 5);
+  for (std::size_t i = 0; i < 3; ++i) {
+    h.mm[i] = get_float(r + kHeadFloats + 4 * i), h.mm_error[i] = get_float(r + kHeadFloats + 12 + 4 * i);
+    h.deg[i] = get_float(r + kHeadFloats + 24 + 4 * i), h.deg_error[i] = get_float(r + kHeadFloats + 36 + 4 * i);
+  }
   const std::byte* p = r + kRecordFixedBytes;
   for (std::size_t k = 0; k < kSlots; ++k)
     for (Keypoint& kp : v.keypoints[k]) {
@@ -296,6 +348,11 @@ std::optional<Table> table_from(const Json& j) {
   if (!signals || !sound) return std::nullopt;
   t.signals = std::move(*signals);
   t.sound = std::move(*sound);
+  const auto head = j.find("head");
+  if (head == j.end() || !head->is_object()) return std::nullopt;
+  auto shape = text(*head, "shape"), calibration = text(*head, "calibration");
+  if (!shape || !calibration) return std::nullopt;
+  t.head = {std::move(*shape), std::move(*calibration)};
   return t;
 }
 
@@ -327,6 +384,9 @@ std::string table_json(const Table& table) {
   document["pairs"] = std::move(pairs);
   document["signals"] = table.signals;
   document["sound"] = table.sound;
+  document["head"] = Json::object();
+  document["head"]["shape"] = table.head.shape;
+  document["head"]["calibration"] = table.head.calibration;
   std::string text = document.dump(-1, ' ', true);  // no whitespace; everything outside ASCII escaped
   if (text.size() > kMaxTableBytes) return {};
   return text;
@@ -351,6 +411,7 @@ Layout::Layout(const Table& table) : table_id_(message::table_id(table)) {
   }
   signals_ = table.signals.size();
   sound_ = table.sound.size();
+  head_ = !table.head.shape.empty() && !table.head.calibration.empty();
   record_bytes_ += 4 * signals_ + 4 * sound_;
 }
 

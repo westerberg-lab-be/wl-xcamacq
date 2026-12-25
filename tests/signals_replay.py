@@ -45,7 +45,7 @@ class Inputs:
     sets: np.ndarray
     start_ns: np.ndarray
     end_ns: np.ndarray
-    status: np.ndarray  # (n, 4) uint8
+    status: np.ndarray  # (n, slots) uint8
     keypoints: np.ndarray  # (n, K, 3) float32
     features: np.ndarray  # (n, F) float32
 
@@ -101,10 +101,10 @@ def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=N
     keypoints[:, :, 1] = run.y + rng.normal(0, noise_px, (n, k))
     keypoints[:, :, 2] = np.where(run.visible, LIKELY, UNLIKELY)
     if status is None:
-        status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(4)], axis=1)
+        status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(message.SLOTS)], axis=1)
     status = np.asarray(status, np.uint8)
     offsets = np.cumsum([0] + [len(names) for names in run.names])
-    for s in range(4):
+    for s in range(message.SLOTS):
         cut = slice(offsets[s], offsets[s + 1])
         keypoints[status[:, s] != 0, cut] = (math.nan, math.nan, 0.0)
     if features is None:
@@ -114,7 +114,7 @@ def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=N
 
 
 def _set_dtype(keypoints: int, features: int) -> np.dtype:
-    return np.dtype([("set", "<u8"), ("start", "<i8"), ("end", "<i8"), ("status", "u1", (4,)),
+    return np.dtype([("set", "<u8"), ("start", "<i8"), ("end", "<i8"), ("status", "u1", (message.SLOTS,)),
                      ("keypoints", "<f4", (keypoints, 3)), ("features", "<f4", (features,))])
 
 

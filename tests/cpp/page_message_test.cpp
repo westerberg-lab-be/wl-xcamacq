@@ -42,6 +42,7 @@ PageTable example_table() {
   t.cameras[1] = {"face_r", {"eye_l", "mouth_top"}, {0.9, 0.123456789}};
   t.cameras[2] = {"body_l", {"hand_l"}, {std::nullopt}};
   t.cameras[3] = {"body_r", {}, {}};
+  t.cameras[4] = {"face_f", {}, {}};
   return t;
 }
 
@@ -54,6 +55,7 @@ PageTable escapes_table() {
   t.cameras[1] = {"côté", {"手"}, {0.5}};
   t.cameras[2] = {"body_l", {}, {}};
   t.cameras[3] = {"body_r", {}, {}};
+  t.cameras[4] = {"face_f", {}, {}};
   return t;
 }
 
@@ -62,8 +64,8 @@ PageTable table_numbers() {
   t.run = kRun;
   for (int i = 0; i < 64; ++i)
     t.signals.push_back({"signal_" + std::string(i < 10 ? "0" : "") + std::to_string(i), LineKind::none});
-  const char* roles[] = {"face_l", "face_r", "body_l", "body_r"};
-  for (std::size_t k = 0; k < 4; ++k) t.cameras[k].role = roles[k];
+  const char* roles[] = {"face_l", "face_r", "body_l", "body_r", "face_f"};
+  for (std::size_t k = 0; k < t.cameras.size(); ++k) t.cameras[k].role = roles[k];
   return t;
 }
 

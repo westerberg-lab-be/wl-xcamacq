@@ -23,3 +23,9 @@ slot = 3
 role = "body_right"
 file = "body.toml"
 serial = ""
+
+[[camera]]
+slot = 4
+role = "face_front"
+file = "face.toml"
+serial = ""

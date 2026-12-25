@@ -120,7 +120,7 @@ def test_the_pose_record_says_what_ran(tmp_path):
         assert len(record[which]["load"]) == 3 and f"- {which.capitalize()}: {record[which]['at']}, load" in text
     [row] = record["rows"]
     assert (row["model"], row["backbone"], row["input"], row["precision"], row["sets"], row["batch"]) == (
-        "fixture@1", "fixture", [96, 64], "fp32", 200, 4)
+        "fixture@1", "fixture", [96, 64], "fp32", 200, 5)
     assert record["frame"] == [1920, 1200]
     times = [row[k] for k in ("median_ms", "p99_ms", "p999_ms", "max_ms")]
     assert all(t > 0 for t in times) and times == sorted(times)

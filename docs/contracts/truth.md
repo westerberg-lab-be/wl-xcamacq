@@ -31,10 +31,10 @@ known truth. Owned by the plan's Task 4 (preflight F9).
 
 **The header** is one JSON object: `{"first_trigger": <u64>, "sets": <u64>, "slots": [{"role": ..., "keypoints":
 [...]}, ...]}`.
-- `slots` lists four entries, slot k at index k: the camera role and that camera's keypoint names, in the order the
+- `slots` lists five entries, slot k at index k: the camera role and that camera's keypoint names, in the order the
   signals table sends them (table order).
 - Roles differ.
-- Names: 1 to 16 bytes, no two alike in a slot, at most 48 a slot.
+- Names: 1 to 16 bytes, no two alike in a slot, at most 36 a slot.
 
 **A keypoint** is 12 bytes:
 

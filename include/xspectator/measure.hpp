@@ -23,7 +23,7 @@ using RawOutputs = std::function<std::pair<std::span<const float>, std::span<con
 /// (tools/make_fixture_net.py's big_frame), so a timing runs on the same pixels everywhere.
 std::vector<std::uint8_t> formula_frame(Scale size);
 
-/// Times taken by `run`, in ms, over `sets` sets after `warmup` untimed ones, four frames of `frame` each.
+/// Times taken by `run`, in ms, over `sets` sets after `warmup` untimed ones, a set's frames of `frame` each.
 struct Timing {
   std::vector<double> ms;  // one per timed set, in order
   std::size_t failed = 0;  // sets whose `run` said false

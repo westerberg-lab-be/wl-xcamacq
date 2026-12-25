@@ -57,7 +57,7 @@ def test_the_manifest_names_this_package():
 def test_the_file_list_is_not_empty():
     """The checks below pass on an empty list, so this one may not."""
     assert ROOT / "wl.yaml" in _files()
-    assert ROOT / "tests" / "golden" / "message-v1" / "largest.bin" in _files()
+    assert ROOT / "tests" / "golden" / "message-v2" / "largest.bin" in _files()
 
 
 def test_no_file_holds_a_home_path_or_an_address():

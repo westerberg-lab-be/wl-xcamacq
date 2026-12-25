@@ -108,7 +108,7 @@ def _messages(run, inputs, signal_set, table, judge, lab, said=None) -> list[byt
             else (message.SignalState(0, 0, 0),) * len(signal_set.rules)
         slots = tuple(inputs.keypoints[i, a:b] for a, b in zip(cuts, cuts[1:]))
         mid = int(inputs.start_ns[i] + (inputs.end_ns[i] - inputs.start_ns[i]) // 2)
-        record = message.Record(int(number), mid, 0, int(lab[i]), 0, 0, 0, 15, tuple(inputs.status[i]), slots, (),
+        record = message.Record(int(number), mid, 0, int(lab[i]), 0, 0, 0, 0b11111, tuple(inputs.status[i]), slots, (),
                                 signals, tuple(inputs.features[i]))
         step = steps.add(record, lines.step(inputs.keypoints[i], inputs.status[i], inputs.features[i]))
         if step is not None:

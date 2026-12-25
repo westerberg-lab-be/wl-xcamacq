@@ -66,6 +66,8 @@ both again (below).
   found on the GPU (XA-005).
 - **Done on `head-tracking-1`: the head tracking plan's Task 1.** The signals message is version 2: five cameras (slot 4 the
   front face camera), "not due" and "blocked", and the head's place and angles, not measured until the fit is built.
+- **Done on `head-tracking-4`: its Task 4.** One calibration file puts all cameras in one frame (`docs/contracts/calibration.md`,
+  `wl_xspectator/calibration.py`, `include/xspectator/calibration.hpp`); `PairPoints` gives the pairs' 3D points from it.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
 
 **To build and test** (a development Mac has no NVIDIA GPU; the GPU option stays OFF):
@@ -80,8 +82,8 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 ## What is next
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
-- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Task 1 is
-  built; Tasks 2 to 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
+- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
+  and 4 are built; the others up to 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

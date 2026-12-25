@@ -103,7 +103,7 @@ struct Keypoint {
 };
 
 struct Point {
-  float x, y, z;  // mm; all NaN where not calibrated
+  float x, y, z;  // mm; all NaN where not calibrated or not seen by both cameras
 };
 
 inline constexpr std::array<float, 3> kNoNumbers{std::numeric_limits<float>::quiet_NaN(),

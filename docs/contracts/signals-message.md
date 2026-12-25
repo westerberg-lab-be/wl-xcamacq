@@ -79,8 +79,9 @@ needs to write nothing; it refuses a table whose bytes are not in this form, so 
 - **Five cameras**, slot k at index k. `role` names the camera (`face_l`, ...). `model` is `"<name>@<version>"` from
   the model's folder (`model.json`), or `""` with no model loaded, and then no keypoints. At most **36 keypoints** a
   camera, in the order the model gives them.
-- **At most 2 pairs**, each of two different slots, with at most **48 points**. Until a pair is calibrated its points
-  are NaN in every record.
+- **At most 2 pairs**, each of two different slots, with at most **48 points**. With no calibration its points
+  are NaN in every record. With one, each point is a keypoint of both cameras, and its place comes from the calibration
+  that the table's head names (`calibration.md`).
 - **At most 64 signals** and **32 sound features**.
 - **The head:** `shape` is `"<name>@<version>"` of the animal's head shape, `calibration` the id of the cameras'
   calibration that it is worked out with, each `""` when there is none. **With either `""`, the head is not measured in
@@ -139,7 +140,8 @@ Then:
 - **per camera,** K × (x, y, likelihood) as 3 × f32: full-sensor pixels of that camera, x right, y down, a pixel's
   center at an integer; likelihood 0 to 1. **A slot whose status is not 0 has NaN, NaN, 0** for every keypoint. A
   moved camera only warns (the design's §7), so it has no status of its own.
-- **per pair,** P × (x, y, z) as 3 × f32, mm; all three NaN where not calibrated.
+- **per pair,** P × (x, y, z) as 3 × f32, mm, in the head's frame (above); all three NaN where not calibrated, or not seen well
+  enough by both cameras (`calibration.md`).
 - **per signal,** u8 `state` (0 off, 1 on, 2 not measured), u8 `why` (0 none, 1 camera, 2 lamp, 3 model, 4 sound
   input, 5 not calibrated, 6 not set, 7 likelihood, 10 blocked, 11 too rough), u16 `changes` (onsets plus ends this run, running over at 65536).
   **State 2 if and only if why is not 0:** "not measured" always says why, and on or off never carries a reason.

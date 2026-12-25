@@ -16,8 +16,10 @@ with its reason, once a set (the design's §3.4 and §4.4). The states go out in
 
 ## The signal file
 
-A TOML file with two tables and nothing else:
+A TOML file with these tables and nothing else:
 - `[sound]`: the sound's settings (below).
+- `[pairs]`, optional, with one key, `floor`: the likelihood, 0 to 1, from which a keypoint gives a pair's 3D point
+  (`calibration.md`). With a calibration and a pair that has points, a file without it is refused by name, `pairs.floor`.
 - `[signal.<name>]`, one per named signal. Every signal of the message's table has one and the file has no other; the
   states go out in the table's order. A name is 1 to 16 bytes, as every name in the table.
 
@@ -76,7 +78,7 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 | 2 lamp | its camera's slot has status 3 (lamp wrong) |
 | 3 model | its camera's slot has status 4 (no model) |
 | 4 sound input | its sound feature is NaN |
-| 5 not calibrated | it reads a pair's 3D points: there is no stereo yet (the plan's Call 15) |
+| 5 not calibrated | it reads a pair's 3D points: no rule reads them yet, even with a calibration (the plan's Call 15) |
 | 6 not set | its sound feature is NaN because the feature's band has no edges set |
 | 7 likelihood | a keypoint whose place it reads has a likelihood below `floor`, or a place or likelihood not finite |
 | 10 blocked | its camera's slot has status 6 (blocked) |

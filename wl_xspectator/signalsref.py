@@ -98,6 +98,7 @@ class SignalSet:
     sound: SoundSettings
     keypoints: int  # the table's, all cameras'
     features: int  # the table's sound features
+    pairs_floor: float | None = None  # `[pairs] floor`: the likelihood from which a keypoint gives a pair's 3D point
 
 
 def feature_band(name: str) -> int:
@@ -168,6 +169,20 @@ class _Reader:
             high = self.number(values, "sound", high_key, above=low)
             bands.append((low, high))
         return SoundSettings(window, high_pass, tolerance, hold, bands[0], bands[1])
+
+    def pairs_floor(self, document: dict) -> float | None:
+        """`[pairs] floor`, or None with no `[pairs]`: `calibration.PairPoints` refuses that when it needs it."""
+        if "pairs" not in document:
+            return None
+        values = document["pairs"]
+        if not isinstance(values, dict):
+            self.fail("pairs", "is not a table")
+        if "floor" not in values:
+            self.fail("pairs.floor", "is missing")
+        unknown = sorted(set(values) - {"floor"})
+        if unknown:
+            self.fail(f"pairs.{unknown[0]}", "is unknown")
+        return self.number(values, "pairs", "floor", low=0, high=1)
 
     def names_of(self, where: str, camera: str) -> tuple[tuple[str, ...], int]:
         """The keypoint names `camera` offers and where its keypoints begin among all of them (-1 for a pair)."""
@@ -263,10 +278,11 @@ def load(path: str | Path, table: Table) -> SignalSet:
         raise SignalsError(f"{path}: cannot be read", "") from None
     except tomllib.TOMLDecodeError as e:
         raise SignalsError(f"{path}: is not TOML: {e}", "") from None
-    unknown = sorted(set(document) - {"sound", "signal"})
+    unknown = sorted(set(document) - {"sound", "signal", "pairs"})
     if unknown:
-        reader.fail(unknown[0], "is unknown: a signal file holds [sound] and [signal.<name>]")
+        reader.fail(unknown[0], "is unknown: a signal file holds [sound], [pairs] and [signal.<name>]")
     sound = reader.sound(document)
+    pairs_floor = reader.pairs_floor(document)
     defined = document.get("signal", {})
     if not isinstance(defined, dict):
         reader.fail("signal", "is not a table of signals")
@@ -280,7 +296,7 @@ def load(path: str | Path, table: Table) -> SignalSet:
     rules = [reader.rule(name, defined[name], names) for name in names]
     order = _order(reader, rules)
     keypoints = sum(len(c.keypoints) for c in table.cameras)
-    return SignalSet(rules, order, sound, keypoints, len(table.sound))
+    return SignalSet(rules, order, sound, keypoints, len(table.sound), pairs_floor)
 
 
 def _order(reader: _Reader, rules: list[Rule]) -> list[int]:

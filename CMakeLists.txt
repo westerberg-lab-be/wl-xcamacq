@@ -121,7 +121,8 @@ set(XSPECTATOR_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
 add_library(xspectator src/message.cpp src/model_file.cpp src/postprocess.cpp src/pose_cpu.cpp src/pose_truth.cpp
   src/pose_make.cpp src/engine_record.cpp src/signals.cpp src/signals_file.cpp src/sound.cpp src/daq_sim.cpp
-  src/daq_file.cpp src/page_message.cpp src/lines.cpp src/states.cpp src/states_file.cpp)
+  src/daq_file.cpp src/page_message.cpp src/lines.cpp src/states.cpp src/states_file.cpp
+  src/calibration.cpp src/calibration_file.cpp)
 target_include_directories(xspectator PUBLIC include)
 # nlohmann/json is public: an engine's record (include/xspectator/engine.hpp) is one.
 target_include_directories(xspectator SYSTEM PUBLIC ${nlohmann_json_SOURCE_DIR}/include)
@@ -176,7 +177,7 @@ if(BUILD_TESTING)
   # tests/cpp/allocations.cpp is the counting `operator new`, linked into every test program.
   add_executable(xspectator_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
     tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp tests/cpp/engine_record_test.cpp tests/cpp/page_message_test.cpp
-    tests/cpp/lines_test.cpp tests/cpp/states_test.cpp
+    tests/cpp/lines_test.cpp tests/cpp/states_test.cpp tests/cpp/calibration_test.cpp
     src/measure.cpp)
   target_compile_definitions(xspectator_tests PRIVATE XSPECTATOR_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xspectator_tests PRIVATE tests/cpp)
@@ -200,4 +201,8 @@ if(BUILD_TESTING)
   add_executable(xspectator_replay tests/cpp/replay.cpp)
   target_link_libraries(xspectator_replay PRIVATE xspectator)
   target_compile_options(xspectator_replay PRIVATE ${XSPECTATOR_WARNINGS})
+  # The C++ half of tests/test_calibration.py: asks a calibration what the test asks Python's.
+  add_executable(xspectator_calibration_replay tests/cpp/calibration_replay.cpp)
+  target_link_libraries(xspectator_calibration_replay PRIVATE xspectator)
+  target_compile_options(xspectator_calibration_replay PRIVATE ${XSPECTATOR_WARNINGS})
 endif()

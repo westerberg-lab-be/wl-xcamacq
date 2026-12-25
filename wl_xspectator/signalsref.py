@@ -179,14 +179,27 @@ def no_face_due(faces, status) -> bool:
 
 
 def covers_screen(area, calibration: Calibration) -> bool:
-    """Whether the screen's four corners lie in the area, each taken `SCREEN_OFF_MM` toward the middle: a calibration knows
-    them no better."""
+    """Whether the whole screen lies in the area, each of its corners taken `SCREEN_OFF_MM` toward the middle: a calibration
+    knows them no better. So the four are inside, and no edge of the area runs through what is between them."""
     from wl_xspectator.calibration import SCREEN_OFF_MM  # it reads a signal file's settings itself
 
     a, b, c, d = (np.array(corner, float) for corner in calibration.screen)
     x = float(np.linalg.norm(b - a + c - d)) / 4 - SCREEN_OFF_MM
     y = float(np.linalg.norm(a - d + b - c)) / 4 - SCREEN_OFF_MM
-    return all(_inside(i * x, j * y, area) for i in (-1, 1) for j in (-1, 1))
+    return (all(_inside(i * x, j * y, area) for i in (-1, 1) for j in (-1, 1))
+            and not any(_crosses(p, q, x, y) for p, q in zip(area, (*area[1:], area[0]))))
+
+
+def _crosses(p, q, x: float, y: float) -> bool:
+    """Whether the line from `p` to `q` has a part strictly inside |x|, |y|: the shares of it between each pair of sides overlap."""
+    parts = [(0.0, 1.0)]
+    for a, b, most in ((p[0], q[0], x), (p[1], q[1], y)):
+        if a == b:
+            if abs(a) >= most:
+                return False
+        else:
+            parts.append(tuple(sorted(((-most - a) / (b - a), (most - a) / (b - a)))))
+    return max(low for low, _ in parts) < min(high for _, high in parts)
 
 
 def feature_band(name: str) -> int:

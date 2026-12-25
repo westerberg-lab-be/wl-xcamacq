@@ -223,6 +223,28 @@ def test_a_setting_missing_or_wrong_is_refused_by_name(tmp_path, change, key):
     assert cpp.value.key == python.value.key == key
 
 
+@pytest.mark.parametrize("middle, covers", [
+    ([], True), ([[0.0, 160.0]], False), ([[0.0, -100.0]], False),  # a wedge from above, to near the top edge and beyond the middle
+    ([[0.0, 170.0]], True), ([[0.0, 164.0]], True),
+    ([[5.0, 189.0], [5.0, -170.0], [-5.0, -170.0], [-5.0, 189.0]], False),  # a slit right across: no corner of it on the screen
+])
+def test_an_area_that_misses_the_middle_does_not_cover_the_screen(tmp_path, middle, covers):
+    """The screen's four corners lie in each of these areas."""
+    whole = "[[-320.0, -190.0], [320.0, -190.0], [320.0, 190.0], [-320.0, 190.0]]"
+    path = tmp_path / "signals.toml"
+    path.write_text(SIGNALS.read_text().replace(whole, repr([[-320.0, -190.0], [320.0, -190.0], [320.0, 190.0], *middle,
+                                                             [-320.0, 190.0]])))
+    s = script([AHEAD])
+    state_set = statesref.load_states(STATES, the_table(), signalsref.load(path, the_table()))
+    if covers:
+        both(tmp_path, s, signal_file=path)
+        return
+    with pytest.raises(statesref.StatesError, match="does not cover the whole screen"):
+        statesref.States(state_set, statesref.Usual(), RATE, RIG)
+    with pytest.raises(rp.Refused):
+        rp.cpp(tmp_path, path, the_table(), RATE, inputs_of(s), heads=s.heads, states_file=STATES, more=hr.head_files(tmp_path))
+
+
 def test_an_area_may_miss_the_screens_edge_by_what_the_calibration_allows(tmp_path):
     """The screen is 597.6 x 336.2 mm. Each edge of the area alone too near to the middle is enough to refuse it."""
     whole = "[[-320.0, -190.0], [320.0, -190.0], [320.0, 190.0], [-320.0, 190.0]]"

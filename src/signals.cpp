@@ -117,7 +117,23 @@ bool no_face_due(std::span<const std::size_t> faces, std::span<const std::uint8_
 bool covers_screen(const std::vector<std::array<double, 2>>& area, const Calibration& calibration) {
   const auto& [a, b, c, d] = calibration.data().screen;
   const double x = side_mm(a, b, c, d) / 4 - kScreenOffMm, y = side_mm(d, a, b, c) / 4 - kScreenOffMm;
-  return inside(-x, -y, area) && inside(-x, y, area) && inside(x, -y, area) && inside(x, y, area);
+  if (!(inside(-x, -y, area) && inside(-x, y, area) && inside(x, -y, area) && inside(x, y, area))) return false;
+  for (std::size_t i = 0, j = area.size() - 1; i < area.size(); j = i++) {  // and no edge of it runs through the screen
+    double from = 0, to = 1;  // the part of the edge that is inside, as shares of it
+    const std::array<double, 2> most{x, y};
+    for (std::size_t k = 0; k < 2; ++k) {
+      const double at = area[j][k], along = area[i][k] - at;
+      if (along == 0) {
+        if (std::abs(at) >= most[k]) to = -1;
+        continue;
+      }
+      const double in = (-most[k] - at) / along, out = (most[k] - at) / along;
+      from = std::max(from, std::min(in, out));
+      to = std::min(to, std::max(in, out));
+    }
+    if (from < to) return false;
+  }
+  return true;
 }
 
 Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig)

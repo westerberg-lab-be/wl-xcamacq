@@ -103,7 +103,7 @@ std::vector<std::size_t> face_slots(const message::Table& table);
 /// Whether no face camera was due in this set. One that the stereoscope blocks is never due.
 bool no_face_due(std::span<const std::size_t> faces, std::span<const std::uint8_t, message::kSlots> status) noexcept;
 
-/// Whether the screen's four corners lie in the area, each taken `kScreenOffMm` toward the middle: a calibration
+/// Whether the whole screen lies in the area, each of its corners taken `kScreenOffMm` toward the middle: a calibration
 /// knows them no better.
 bool covers_screen(const std::vector<std::array<double, 2>>& area, const Calibration& calibration);
 

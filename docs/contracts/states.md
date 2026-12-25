@@ -43,7 +43,7 @@ without the head: that state is then not measured, not set (6).
 | | `keypoints` | one or more different keypoints of it |
 | | `window_ms` | above 0, at most 60000. One that does not reach the camera's picture before gives no value (why 8) |
 | `[looking_away]` | `hold_s` | above 0, at most 3600 |
-| | `facing` | a `facing` signal of the signal file whose `area` holds the whole screen: its four corners, each up to 5 mm further in, which is how well a calibration knows them |
+| | `facing` | a `facing` signal of the signal file whose `area` holds the whole screen: its four corners, each up to 5 mm further in, which is how well a calibration knows them, and everything between them |
 | | `turned` | two `turned` signals of the signal file, one a side |
 
 ## Drowsy

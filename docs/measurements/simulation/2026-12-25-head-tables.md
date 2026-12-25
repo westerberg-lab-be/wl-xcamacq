@@ -1,12 +1,12 @@
 # Simulation: the head's errors against the truth, the tables (2026-12-25)
 
-**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit ed35167fe321. What it means is in the record beside it. No time was measured.
+**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 124d9f31d341. What it means is in the record beside it. No time was measured.
 
 40 rigs, 1000 heads each, turned up to 120 degrees, nodded up to 40, tilted up to 30, up to 60 mm from the usual place along each axis. Points placed with 2 px of noise, x and y each, as the setting says.
 
-## 1. The chance error against the claimed one
+## 1. The chance error against the stated noise
 
-Of 100 heads, how many have a chance error within twice the claimed one. The rule: 90 to 99.
+Of 100 heads, how many have a chance error within twice the noise the message states (`mm_noise`, `deg_noise`). The rule: 90 to 99.
 
 | Cameras | x | y | z | turn | nod | tilt |
 |---|---:|---:|---:|---:|---:|---:|
@@ -26,38 +26,57 @@ Root mean square over all heads, mm and degrees.
 
 | Cameras | Measured, of 100 | | x | y | z | turn | nod | tilt |
 |---|---:|---|---:|---:|---:|---:|---:|---:|
-| left | 59.2 | claimed | 1.44 | 0.18 | 0.84 | 0.54 | 0.44 | 0.41 |
+| left | 59.2 | **noise, stated** | 1.44 | 0.18 | 0.84 | 0.54 | 0.44 | 0.41 |
 | |  | chance | 1.40 | 0.17 | 0.82 | 0.53 | 0.44 | 0.38 |
 | |  | fixed | 0.60 | 0.58 | 0.54 | 0.30 | 0.26 | 0.28 |
 | |  | total | 1.52 | 0.60 | 0.99 | 0.61 | 0.51 | 0.47 |
-| right | 58.3 | claimed | 1.43 | 0.18 | 0.85 | 0.54 | 0.44 | 0.41 |
+| |  | **total error, stated** | 1.54 | 0.59 | 1.01 | 0.63 | 0.52 | 0.51 |
+| right | 58.3 | **noise, stated** | 1.43 | 0.18 | 0.85 | 0.54 | 0.44 | 0.41 |
 | |  | chance | 1.41 | 0.17 | 0.83 | 0.53 | 0.44 | 0.39 |
 | |  | fixed | 0.61 | 0.57 | 0.54 | 0.30 | 0.28 | 0.29 |
 | |  | total | 1.54 | 0.60 | 0.99 | 0.61 | 0.52 | 0.49 |
-| front | 74.5 | claimed | 0.23 | 1.32 | 2.87 | 0.70 | 0.60 | 0.62 |
+| |  | **total error, stated** | 1.54 | 0.59 | 1.02 | 0.63 | 0.52 | 0.51 |
+| front | 74.5 | **noise, stated** | 0.23 | 1.32 | 2.87 | 0.70 | 0.60 | 0.62 |
 | |  | chance | 0.23 | 1.28 | 2.78 | 0.68 | 0.58 | 0.59 |
 | |  | fixed | 0.60 | 0.58 | 0.56 | 0.30 | 0.27 | 0.28 |
 | |  | total | 0.64 | 1.40 | 2.84 | 0.74 | 0.64 | 0.65 |
-| left, right | 89.1 | claimed | 0.60 | 0.10 | 0.31 | 0.38 | 0.28 | 0.28 |
+| |  | **total error, stated** | 0.61 | 1.44 | 2.93 | 0.77 | 0.66 | 0.69 |
+| left, right | 89.1 | **noise, stated** | 0.60 | 0.10 | 0.31 | 0.38 | 0.28 | 0.28 |
 | |  | chance | 0.59 | 0.10 | 0.31 | 0.37 | 0.27 | 0.27 |
 | |  | fixed | 0.60 | 0.57 | 0.54 | 0.30 | 0.28 | 0.28 |
 | |  | total | 0.85 | 0.58 | 0.62 | 0.47 | 0.39 | 0.39 |
-| left, front | 82.6 | claimed | 0.15 | 0.15 | 0.29 | 0.36 | 0.29 | 0.34 |
+| |  | **total error, stated** | 0.82 | 0.57 | 0.64 | 0.50 | 0.39 | 0.42 |
+| left, front | 82.6 | **noise, stated** | 0.15 | 0.15 | 0.29 | 0.36 | 0.29 | 0.34 |
 | |  | chance | 0.14 | 0.15 | 0.28 | 0.35 | 0.28 | 0.33 |
 | |  | fixed | 0.60 | 0.57 | 0.54 | 0.30 | 0.27 | 0.28 |
 | |  | total | 0.62 | 0.59 | 0.61 | 0.46 | 0.39 | 0.43 |
-| right, front | 82.3 | claimed | 0.15 | 0.15 | 0.29 | 0.36 | 0.28 | 0.34 |
+| |  | **total error, stated** | 0.58 | 0.58 | 0.63 | 0.49 | 0.40 | 0.46 |
+| right, front | 82.3 | **noise, stated** | 0.15 | 0.15 | 0.29 | 0.36 | 0.28 | 0.34 |
 | |  | chance | 0.14 | 0.15 | 0.28 | 0.35 | 0.28 | 0.33 |
 | |  | fixed | 0.60 | 0.58 | 0.54 | 0.30 | 0.28 | 0.28 |
 | |  | total | 0.62 | 0.60 | 0.61 | 0.46 | 0.39 | 0.44 |
-| all three | 99.0 | claimed | 0.16 | 0.07 | 0.11 | 0.25 | 0.21 | 0.23 |
+| |  | **total error, stated** | 0.58 | 0.58 | 0.63 | 0.49 | 0.40 | 0.46 |
+| all three | 99.0 | **noise, stated** | 0.16 | 0.07 | 0.11 | 0.25 | 0.21 | 0.23 |
 | |  | chance | 0.15 | 0.07 | 0.11 | 0.24 | 0.20 | 0.22 |
 | |  | fixed | 0.60 | 0.57 | 0.54 | 0.30 | 0.28 | 0.28 |
 | |  | total | 0.62 | 0.58 | 0.55 | 0.39 | 0.34 | 0.36 |
+| |  | **total error, stated** | 0.58 | 0.57 | 0.57 | 0.42 | 0.35 | 0.39 |
 
-## 3. The total against what is claimed
+## 3. The total error against the stated one
 
-Of 100 heads, how many have a **total** error within twice the claimed one.
+Of 100 heads, how many lie within twice the total error the message states (`mm_error`, `deg_error`) of the true one. The rule, for the place and for the angles, each over its three numbers: 90 to 99. The offset is one a rig, so with three cameras these are nearly the shares of 40 rigs: chance alone moves each number by about 3 and a mean of three by about 2.
+
+| Cameras | x | y | z | turn | nod | tilt | **place** | **angles** |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| left | 95.8 | 94.7 | 96.2 | 96.7 | 96.2 | 96.8 | 95.6 | 96.6 |
+| right | 95.6 | 95.0 | 96.1 | 96.4 | 95.7 | 96.4 | 95.6 | 96.2 |
+| front | 95.0 | 95.9 | 96.0 | 96.5 | 96.0 | 96.4 | 95.6 | 96.3 |
+| left, right | 95.0 | 94.8 | 95.9 | 96.9 | 95.8 | 96.5 | 95.2 | 96.4 |
+| left, front | 94.8 | 94.8 | 96.0 | 96.8 | 96.1 | 96.7 | 95.2 | 96.5 |
+| right, front | 94.7 | 94.9 | 95.9 | 96.6 | 95.5 | 96.5 | 95.2 | 96.2 |
+| all three | 94.9 | 94.8 | 95.9 | 97.1 | 95.7 | 96.5 | 95.2 | 96.4 |
+
+The same against twice the stated noise alone, which is not made for it:
 
 | Cameras | x | y | z | turn | nod | tilt |
 |---|---:|---:|---:|---:|---:|---:|
@@ -69,18 +88,6 @@ Of 100 heads, how many have a **total** error within twice the claimed one.
 | right, front | 32.4 | 26.7 | 41.7 | 85.5 | 82.4 | 84.1 |
 | all three | 31.4 | 18.2 | 28.5 | 77.2 | 73.4 | 76.7 |
 
-The same when the stated errors of the zero (`zero_error_deg`) and of the calibration's directions are added to the claimed angles' errors, in quadrature. The place has no such stated error.
-
-| Cameras | turn | nod | tilt |
-|---|---:|---:|---:|
-| left | 96.1 | 96.1 | 96.0 |
-| right | 95.9 | 95.6 | 95.6 |
-| front | 96.1 | 95.9 | 96.0 |
-| left, right | 96.1 | 95.6 | 95.3 |
-| left, front | 96.1 | 95.9 | 95.6 |
-| right, front | 95.8 | 95.4 | 95.5 |
-| all three | 96.2 | 95.4 | 95.2 |
-
 ## 4. The fixed offset, one a rig
 
 The head at the usual place, straight, without noise, all cameras.
@@ -90,47 +97,48 @@ The head at the usual place, straight, without noise, all cameras.
 | root mean square over the rigs | 0.57 | 0.54 | 0.51 | 0.27 | 0.26 | 0.27 |
 | mean | 0.00 | -0.14 | -0.04 | 0.02 | -0.04 | 0.05 |
 | largest | 1.36 | 1.16 | 1.05 | 0.68 | 0.61 | 0.58 |
-| stated: the zero | none | none | none | 0.18 | 0.12 | 0.13 |
-| stated: the calibration's directions | none | none | none | 0.25 | 0.25 | 0.25 |
-| rigs within 1 stated error, both together | | | | 30 | 29 | 30 |
-| rigs within 2 | | | | 39 | 39 | 38 |
+| stated: the calibration's file | 0.52 | 0.52 | 0.52 | 0.24 | 0.25 | 0.25 |
+| stated: the shape's file, its zero | 0.01 | 0.01 | 0.01 | 0.18 | 0.12 | 0.13 |
+| stated: both, in the total error | 0.52 | 0.52 | 0.52 | 0.30 | 0.27 | 0.28 |
+| rigs within 1 stated error | 22 | 26 | 26 | 30 | 29 | 30 |
+| rigs within 2 stated errors | 38 | 39 | 39 | 39 | 39 | 38 |
 
 Sessions of board pictures that the tool refused, and that were taken again: 4.
 
-## 5. Heads sent as measured, more than 4 claimed errors off
+## 5. Heads sent as measured, more than 4 stated errors off
 
-In any of the six numbers. By chance: what noise and wrong points do. In total: with the fixed offset.
+In any of the six numbers. By chance: the chance error against the stated noise. In total: the total one against the total error.
 
 | Case | Cameras | Sent | By chance | In total |
 |---|---|---:|---:|---:|
-| noise alone | left | 23678 | 7 | 8119 |
-| noise alone | right | 23309 | 7 | 8043 |
-| noise alone | front | 29816 | 9 | 7034 |
-| noise alone | left, right | 35658 | 9 | 26442 |
-| noise alone | left, front | 33024 | 11 | 26192 |
-| noise alone | right, front | 32921 | 10 | 26210 |
-| noise alone | all three | 39610 | 4 | 35025 |
-| points missing | left | 11580 | 4 | 3474 |
-| points missing | right | 11421 | 3 | 3432 |
-| points missing | front | 15185 | 2 | 2995 |
-| points missing | left, right | 22413 | 9 | 15309 |
-| points missing | left, front | 23988 | 6 | 16906 |
-| points missing | right, front | 23764 | 7 | 16834 |
-| points missing | all three | 32774 | 4 | 26548 |
-| one hidden point in ten guessed | left | 22687 | 51 | 7871 |
-| one hidden point in ten guessed | right | 22387 | 49 | 7797 |
-| one hidden point in ten guessed | front | 28762 | 43 | 6879 |
-| one hidden point in ten guessed | left, right | 30304 | 176 | 23833 |
-| one hidden point in ten guessed | left, front | 31414 | 93 | 25350 |
-| one hidden point in ten guessed | right, front | 31359 | 92 | 25351 |
-| one hidden point in ten guessed | all three | 34177 | 74 | 30806 |
-| every hidden point guessed | left | 14945 | 526 | 5951 |
-| every hidden point guessed | right | 14881 | 476 | 5878 |
-| every hidden point guessed | front | 18746 | 391 | 5148 |
-| every hidden point guessed | left, right | 8720 | 214 | 8003 |
-| every hidden point guessed | left, front | 18635 | 347 | 16554 |
-| every hidden point guessed | right, front | 18417 | 303 | 16327 |
-| every hidden point guessed | all three | 9582 | 104 | 9186 |
+| noise alone | left | 23678 | 7 | 4 |
+| noise alone | right | 23309 | 7 | 7 |
+| noise alone | front | 29816 | 9 | 7 |
+| noise alone | left, right | 35658 | 9 | 3 |
+| noise alone | left, front | 33024 | 11 | 4 |
+| noise alone | right, front | 32921 | 10 | 2 |
+| noise alone | all three | 39610 | 4 | 2 |
+| points missing | left | 11580 | 4 | 3 |
+| points missing | right | 11421 | 3 | 4 |
+| points missing | front | 15185 | 2 | 1 |
+| points missing | left, right | 22413 | 9 | 2 |
+| points missing | left, front | 23988 | 6 | 1 |
+| points missing | right, front | 23764 | 7 | 0 |
+| points missing | all three | 32774 | 4 | 0 |
+| one hidden point in ten guessed | left | 22687 | 51 | 19 |
+| one hidden point in ten guessed | right | 22387 | 49 | 18 |
+| one hidden point in ten guessed | front | 28762 | 43 | 20 |
+| one hidden point in ten guessed | left, right | 30304 | 176 | 28 |
+| one hidden point in ten guessed | left, front | 31414 | 93 | 17 |
+| one hidden point in ten guessed | right, front | 31359 | 92 | 19 |
+| one hidden point in ten guessed | all three | 34177 | 74 | 6 |
+| every hidden point guessed | left | 14945 | 526 | 257 |
+| every hidden point guessed | right | 14881 | 476 | 213 |
+| every hidden point guessed | front | 18746 | 391 | 192 |
+| every hidden point guessed | left, right | 8720 | 214 | 43 |
+| every hidden point guessed | left, front | 18635 | 347 | 63 |
+| every hidden point guessed | right, front | 18417 | 303 | 66 |
+| every hidden point guessed | all three | 9582 | 104 | 9 |
 
 ## 6. Beside the design's table, points placed to 2 px
 
@@ -172,18 +180,18 @@ Held still at 3 poses a rig, 5 s each. The points' errors, always 2 px, are new 
 
 | Errors | Front camera | still, 10 mm and 10 deg over 0.2 s | still, 2 mm and 2 deg over 0.5 s | turning, 50 deg/s over 0.2 s | turning, 5 deg/s over 0.5 s |
 |---|---|---:|---:|---:|---:|
-| new in each set | every set | 99.8 / 0.0 / 0.2 | 99.8 / 0.0 / 0.2 | 0.0 / 99.8 / 0.2 | 0.0 / 99.8 / 0.2 |
-| new in each set | every second set | 99.2 / 0.0 / 0.8 | 99.0 / 0.0 / 1.0 | 0.0 / 99.2 / 0.8 | 0.0 / 99.2 / 0.8 |
-| forgotten in 0.1 s | every set | 99.8 / 0.0 / 0.2 | 99.8 / 0.0 / 0.2 | 0.0 / 99.8 / 0.2 | 0.0 / 99.8 / 0.2 |
-| forgotten in 0.1 s | every second set | 99.2 / 0.0 / 0.8 | 99.1 / 0.0 / 0.9 | 0.0 / 99.2 / 0.8 | 0.0 / 99.2 / 0.8 |
-| forgotten in 1 s | every set | 99.5 / 0.0 / 0.5 | 99.6 / 0.0 / 0.4 | 0.0 / 99.6 / 0.4 | 0.0 / 99.6 / 0.4 |
-| forgotten in 1 s | every second set | 99.0 / 0.0 / 1.0 | 99.1 / 0.0 / 0.9 | 0.0 / 99.1 / 0.9 | 0.0 / 99.1 / 0.9 |
-| forgotten in 10 s | every set | 100.0 / 0.0 / 0.0 | 100.0 / 0.0 / 0.0 | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 |
-| forgotten in 10 s | every second set | 99.7 / 0.0 / 0.3 | 99.7 / 0.0 / 0.3 | 0.0 / 99.7 / 0.3 | 0.0 / 99.7 / 0.3 |
+| new in each set | every set | 95.4 / 0.0 / 4.6 | 89.9 / 0.0 / 10.1 | 0.0 / 99.8 / 0.2 | 0.0 / 99.8 / 0.2 |
+| new in each set | every second set | 85.9 / 0.0 / 14.1 | 72.4 / 0.0 / 27.6 | 0.0 / 99.2 / 0.8 | 0.0 / 99.2 / 0.8 |
+| forgotten in 0.1 s | every set | 97.6 / 0.0 / 2.4 | 94.6 / 0.0 / 5.4 | 0.0 / 99.8 / 0.2 | 0.0 / 99.8 / 0.2 |
+| forgotten in 0.1 s | every second set | 90.9 / 0.0 / 9.1 | 81.4 / 0.0 / 18.6 | 0.0 / 99.2 / 0.8 | 0.0 / 99.2 / 0.8 |
+| forgotten in 1 s | every set | 98.7 / 0.0 / 1.3 | 97.9 / 0.0 / 2.1 | 0.0 / 99.6 / 0.4 | 0.0 / 99.6 / 0.4 |
+| forgotten in 1 s | every second set | 96.2 / 0.0 / 3.8 | 93.7 / 0.0 / 6.3 | 0.0 / 99.1 / 0.9 | 0.0 / 99.1 / 0.9 |
+| forgotten in 10 s | every set | 100.0 / 0.0 / 0.0 | 99.9 / 0.0 / 0.1 | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 |
+| forgotten in 10 s | every second set | 98.9 / 0.0 / 1.1 | 98.5 / 0.0 / 1.5 | 0.0 / 99.7 / 0.3 | 0.0 / 99.7 / 0.3 |
 
-Their chance errors: of 100 heads, how many are within twice the claimed error; and the turn's chance error, degrees, that is left in a mean over 1 s (100 sets), beside the claimed error of one set.
+Their chance errors: of 100 heads, how many are within twice the stated noise; and the turn's chance error, degrees, that is left in a mean over 1 s (100 sets), beside the stated noise of one set.
 
-| Errors | Front camera | x | y | z | turn | nod | tilt | turn: mean over 1 s | turn: claimed |
+| Errors | Front camera | x | y | z | turn | nod | tilt | turn: mean over 1 s | turn: stated noise |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
 | new in each set | every set | 96.2 | 96.2 | 96.2 | 96.1 | 96.0 | 96.2 | 0.02 | 0.20 |
 | new in each set | every second set | 96.1 | 96.3 | 96.2 | 96.2 | 96.1 | 96.1 | 0.02 | 0.24 |

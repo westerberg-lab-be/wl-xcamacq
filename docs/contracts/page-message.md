@@ -106,9 +106,10 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
   - `deg_error` is their error, one standard deviation, each above 0. **An error that rounds to 0 is written `0.0001`:**
     never `0.0`, which would say "exact".
   - `provisional` is true when the head shape is.
-  - `side` is `"left"`, `"right"` (the animal's own) or `null`, for a head turned away. It is always `null` until the
-    head's signals are built (the head tracking plan's Task 7).
-  - **Not measured, `deg`, `deg_error` and `side` are `null`** and `why` says the reason: never the last value, and never a
+  - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
+    either state: a face is often lost by the turn, and then the side is told and no angle. It is always `null` until
+    the head's signals are built (the head tracking plan's Task 7).
+  - **Not measured, `deg` and `deg_error` are `null`** and `why` says the reason: never the last value, and never a
     zero that reads as one.
   - The head's place in mm is not sent here; the signals message has it.
 - **How the states are judged,** and which set's state a step carries: `states.md`.
@@ -128,7 +129,10 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 | `sound` | the feature | `above` | `level` |
 | `any`, `all` | of the member chosen, below | that member's | `level` if every member's is, else `confidence` |
 
-- A camera whose slot's status is not 0, a pair (not calibrated), inputs of the wrong size, or a value that is not
+- **A camera that is not due** (status 5) keeps the line of the last set it was due in, marked as kept (`kept`), and gives
+  its threshold and no value before the first. An `any` or `all` chooses among its members' lines, the kept ones too, and
+  is kept when the one chosen is.
+- A camera whose slot's status is any other but 0, a pair (not calibrated), inputs of the wrong size, or a value that is not
   finite give no value; the threshold stays. In `present`, a likelihood that is NaN counts as the lowest.
 - A floor's threshold is the least f32 at or above it, so an f32 likelihood is under it exactly when it is under the
   floor. Rounding to four decimals for the message comes after, and can hide a difference under 0.0001.
@@ -150,6 +154,9 @@ the last step before the sets stop is not given. Its caller fills `run`, `table_
 - **A signal's state** is on if any of its sets was on; else not measured, with the lowest `why`, if any was; else off.
 - **`value`** is the step's lowest confidence or highest level, among the sets that have one, with that set's
   `threshold` (the first such set on a tie). With none, `value` is `null` and `threshold` the first set's that has one.
+- **A set a signal's camera was not due in is no information:** a state or a line kept from an earlier set counts for
+  nothing in a step that has a set of its own for it. A step with none, as at a rate under 20 a second, carries on with what is
+  kept, so a camera not due makes neither a gap nor a flicker.
 - **`lab_us`** is from the step's first set that knows lab time: `mid_lab_ns` less that set's time into the step, in
   whole µs rounded down; 0 where no set knows it.
 - **`head`** is the last measured head of the step's sets: of those measured, the one of the highest set number, whenever it
@@ -172,4 +179,5 @@ the last step before the sets stop is not given. Its caller fills `run`, `table_
 | `step_out_and_usual.json` | states judged with some sources out, one against today alone |
 | `step_head.json` | a head measured |
 | `step_head_left.json` | a provisional shape, a head turned to its left, an error that would round to 0 |
+| `step_head_turned.json` | a head not measured, turned to its right: no angle, but its side |
 | `step_numbers.json` | numbers of many sizes and the cases of rounding, under `table_numbers.json` |

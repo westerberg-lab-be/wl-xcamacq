@@ -75,7 +75,7 @@ struct PageState {
 };
 
 /// The head of a step, not measured as made here. Measured (state 0): both arrays, the errors above 0. Not measured
-/// (state 2): a why, and neither array nor a side.
+/// (state 2): a why, and neither array. Either may have a side.
 struct PageHead {
   std::uint8_t state = 2, why = 5;                 // message::State, never on; message::Why, kWhyNoData
   std::optional<std::array<double, 3>> deg{};        // turn, nod, tilt

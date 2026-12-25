@@ -24,6 +24,14 @@ REPLAY = BUILD / "xspectator_replay"
 FIXTURES = ROOT / "tests" / "fixtures"
 SIGNALS = FIXTURES / "signals" / "example.toml"
 SMALL_RIG = rig.load_rig(FIXTURES / "rig" / "small.toml")
+
+
+def rig_with(every: dict[int, int] | None = None, stereoscope: bool = False) -> rig.Rig:
+    """The small rig with these slots on each `every`-th set, and the stereoscope in or out."""
+    slots = tuple(replace(s, every=(every or {}).get(s.slot, 1)) for s in SMALL_RIG.slots)
+    return replace(SMALL_RIG, slots=slots, stereoscope=stereoscope)
+
+
 SMALL_DAQ = simsound.load_daq(FIXTURES / "daq" / "small.toml")
 ANIMAL = "animal 1"  # whose usual the replay asks for
 LIKELY, UNLIKELY = 1.0, 0.05  # TruthPose's likelihoods, visible and hidden: a simulation's numbers
@@ -93,7 +101,7 @@ def exposures(run: simrig.SimRun) -> tuple[np.ndarray, np.ndarray]:
 
 def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=None, features=None) -> Inputs:
     """The run's truth as pose would give it (TruthPose's rule: noise on x and y, likelihood 1 seen and 0.05 hidden),
-    each slot's status (1 where it took no frame, unless given), and its keypoints NaN, NaN, 0 where not measured."""
+    each slot's status (the run's, unless given), and its keypoints NaN, NaN, 0 where not measured."""
     rng = np.random.default_rng([seed, 11])
     n, k = run.x.shape
     keypoints = np.empty((n, k, 3), np.float32)
@@ -101,7 +109,7 @@ def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=N
     keypoints[:, :, 1] = run.y + rng.normal(0, noise_px, (n, k))
     keypoints[:, :, 2] = np.where(run.visible, LIKELY, UNLIKELY)
     if status is None:
-        status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(message.SLOTS)], axis=1)
+        status = run.status
     status = np.asarray(status, np.uint8)
     offsets = np.cumsum([0] + [len(names) for names in run.names])
     for s in range(message.SLOTS):

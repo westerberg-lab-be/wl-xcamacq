@@ -70,12 +70,16 @@ Lines::Lines(const SignalSet& signals)
   for (const Rule& rule : rules_)
     if (rule.kind == RuleKind::present) most = std::max(most, rule.keypoints.size());
   scratch_.assign(most, 0.0f);
+  for (const Rule& rule : rules_) last_.push_back({kNaN, at_or_above(rule.floor)});
 }
 
 void Lines::step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
                  std::span<const float> features, std::span<Line> out) noexcept {
   if (out.size() != rules_.size()) return;
-  for (std::size_t r : order_) out[r] = line(r, keypoints, status, features, out);
+  for (std::size_t r : order_) {
+    out[r] = line(r, keypoints, status, features, out);
+    if (!out[r].kept) last_[r] = out[r];
+  }
 }
 
 Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
@@ -84,24 +88,35 @@ Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
   const Rule& rule = rules_[r];
   if (rule.kind == RuleKind::any || rule.kind == RuleKind::all) {
     // Of the members with a confidence, the one least above its floor; the first in `of` on a tie.
+    const bool not_due = std::all_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return out[i].not_due; });
+    bool kept = true;
     const std::size_t none = rules_.size();
     std::size_t first = none, least = none;
     for (std::size_t i : rule.of) {
       if (level_[i]) continue;
       if (first == none) first = i;
+      kept = kept && out[i].kept;
       if (!std::isnan(out[i].value) && (least == none || margin(out[i]) < margin(out[least]))) least = i;
     }
     if (first == none) return out[rule.of.front()];  // all sounds: the first one's level
-    if (least == none) return {kNaN, out[first].threshold, false};
-    return out[least];
+    if (least == none) return {kNaN, out[first].threshold, false, kept, not_due};
+    Line chosen = out[least];
+    chosen.not_due = not_due;
+    return chosen;
   }
   if (rule.kind == RuleKind::sound) {
     const float value = features.size() == features_ ? finite(features[rule.feature]) : kNaN;
     return {value, static_cast<float>(rule.above), true};
   }
   const float threshold = at_or_above(rule.floor);
-  if (rule.pair || keypoints.size() != keypoints_ || status[static_cast<std::size_t>(rule.slot)] != 0)
-    return {kNaN, threshold, false};
+  if (rule.pair || keypoints.size() != keypoints_) return {kNaN, threshold, false};
+  const auto now = static_cast<message::Status>(status[static_cast<std::size_t>(rule.slot)]);
+  if (now == message::Status::not_due) {
+    Line line = last_[r];
+    line.kept = line.not_due = true;
+    return line;
+  }
+  if (now != message::Status::measured) return {kNaN, threshold, false};
   if (rule.kind == RuleKind::present) {
     const std::size_t n = rule.keypoints.size();
     for (std::size_t i = 0; i < n; ++i) {
@@ -139,7 +154,7 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
     if (number_) done = step();
     number_ = number;
     lab_us_ = 0;
-    std::fill(rows_.begin(), rows_.end(), Row{false, 0, {kNaN, kNaN, false}});
+    std::fill(rows_.begin(), rows_.end(), Row{false, 0, {kNaN, kNaN, false}, false, false});
     head_.reset();
     head_why_ = 0;
   } else if (number < *number_) {
@@ -153,10 +168,21 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
   for (std::size_t r = 0; r < rows_.size(); ++r) {
     Row& row = rows_[r];
     const message::SignalState& now = record.signals[r];
+    const Line& line = lines[r];
+    // What an earlier set said stands only until a set of this step says it anew.
+    if (!line.not_due && !row.judged) {
+      row.on = false;
+      row.why = 0;
+      row.judged = true;
+    }
     if (now.state == static_cast<std::uint8_t>(message::State::on)) row.on = true;
     if (now.state == static_cast<std::uint8_t>(message::State::not_measured))
       row.why = row.why == 0 ? now.why : std::min(row.why, now.why);
-    const Line& line = lines[r];
+    if (!line.kept && !row.drawn) {
+      row.line = {kNaN, kNaN, false};
+      row.drawn = true;
+    }
+    if (line.kept && row.drawn) continue;
     const bool better = std::isnan(row.line.value) ||
                         (line.level ? line.value > row.line.value : line.value < row.line.value);
     if (!std::isnan(line.value) && better)

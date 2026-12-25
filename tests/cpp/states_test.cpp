@@ -157,7 +157,7 @@ TEST(States, SaveNeverReplacesABrokenUsual) {
 
 TEST(States, SayABlockedCameraAsItself) {
   const StateSet set = fixture_set();
-  for (const auto& [status, why] : {std::pair<std::uint8_t, std::uint8_t>{6, 10}, {5, 1}}) {
+  for (const auto& [status, why] : {std::pair<std::uint8_t, std::uint8_t>{6, 10}, {1, 1}}) {
     States states(set, {}, 10);
     Animal animal(set);
     animal.view.status = {status, status, status, 0, 0};
@@ -171,6 +171,21 @@ TEST(States, SayABlockedCameraAsItself) {
     EXPECT_EQ(now[1].out[0].source, set.movement[0].name);
     EXPECT_EQ(now[1].out[0].why, why);
   }
+}
+
+TEST(States, ACameraNeverDueIsNoData) {  // and no median is taken of nothing
+  const StateSet set = fixture_set();
+  States states(set, {}, 10);
+  Animal animal(set);
+  animal.view.status = {5, 5, 5, 0, 0};
+  CountAllocations counted;
+  for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
+  EXPECT_EQ(counted.count(), 0U);
+  const auto now = states.now();
+  EXPECT_EQ(now[0].state, 2);
+  EXPECT_EQ(now[0].why, page::kWhyNoData);
+  ASSERT_EQ(now[1].out.size(), 1U);
+  EXPECT_EQ(now[1].out[0].why, page::kWhyNoData);
 }
 
 TEST(Sha256, IsTheStandards) {  // FIPS 180-4's examples; tests/test_states.py holds it to hashlib as well

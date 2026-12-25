@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from wl_xspectator import rig
+from wl_xspectator.message import Status
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE_CAMERA = ROOT / "cameras" / "example.toml"
@@ -29,16 +30,24 @@ def test_the_example_files_read_as_written():
     assert [(s.slot, s.role, s.serial) for s in loaded.slots] == [
         (0, "face_left", ""), (1, "face_right", ""), (2, "body_left", ""), (3, "body_right", ""),
         (4, "face_front", "")]
-    assert all(s.camera == camera for s in loaded.slots)
+    assert {s.role: (s.camera.name, s.camera.width_px, s.camera.height_px) for s in loaded.slots} == {
+        "face_left": ("example_square", 1520, 1520), "face_right": ("example_square", 1520, 1520),
+        "body_left": ("example", 1920, 1200), "body_right": ("example", 1920, 1200),
+        "face_front": ("example_front", 1224, 1024)}
+    assert [(s.every, s.blocked_by_stereoscope) for s in loaded.slots] == [
+        (1, True), (1, True), (1, False), (1, False), (1, True)] and loaded.stereoscope is False
     assert [(p.name, p.slots) for p in loaded.pairs] == [("face", (0, 1)), ("body", (2, 3))]
 
 
-def test_the_small_camera_differs_from_the_example_only_in_size():
+def test_the_other_example_cameras_differ_from_the_example_only_in_size():
     small, example = rig.load_camera(SMALL_CAMERA), rig.load_camera(EXAMPLE_CAMERA)
     assert (small.width_px, small.height_px) == (192, 120)
     sizeless = {"name", "width_px", "height_px"}
-    assert {k: v for k, v in vars(small).items() if k not in sizeless} == {
-        k: v for k, v in vars(example).items() if k not in sizeless}
+    for camera in (small, *(rig.load_camera(EXAMPLE_CAMERA.with_name(f"example_{n}.toml")) for n in ("square", "front"))):
+        assert {k: v for k, v in vars(camera).items() if k not in sizeless} == {
+            k: v for k, v in vars(example).items() if k not in sizeless}, camera.name
+    for file in EXAMPLE_CAMERA.parent.glob("*.toml"):
+        assert file.read_text().startswith("# AN EXAMPLE, NOT A CHOICE"), file
     assert {s.camera for s in rig.load_rig(SMALL_RIG).slots} == {small}
 
 
@@ -97,13 +106,15 @@ def _rig_file(tmp_path: Path, text: str) -> Path:
 def _cameras(override: dict | None = None) -> str:
     rows = []
     for slot, role in enumerate(("face_left", "face_right", "body_left", "body_right", "face_front")):
-        fields = {"slot": str(slot), "role": f'"{role}"', "file": '"../cameras/c.toml"', "serial": '""'}
+        fields = {"slot": str(slot), "role": f'"{role}"', "file": '"../cameras/c.toml"', "serial": '""',
+                  "every": "1", "blocked_by_stereoscope": "true" if role.startswith("face") else "false"}
         fields.update((override or {}).get(slot, {}))
         rows.append("[[camera]]\n" + "".join(f"{k} = {v}\n" for k, v in fields.items() if v is not None))
     return "\n".join(rows)
 
 
-PAIRS = '[[pair]]\nname = "face"\nslots = [0, 1]\n\n[[pair]]\nname = "body"\nslots = [2, 3]\n'
+SESSION = '[session]\nstereoscope = false\n\n'
+PAIRS = SESSION + '[[pair]]\nname = "face"\nslots = [0, 1]\n\n[[pair]]\nname = "body"\nslots = [2, 3]\n'
 
 
 def test_a_rig_file_names_its_cameras_relative_to_itself(tmp_path):
@@ -120,9 +131,20 @@ def test_a_rig_file_names_its_cameras_relative_to_itself(tmp_path):
     (_cameras({2: {"slot": "5"}}) + PAIRS, "camera[2]: slot is not 0 to 4"),
     (_cameras({2: {"file": '"../cameras/none.toml"'}}) + PAIRS, "none.toml: cannot be read"),
     (_cameras({2: {"lens": '"x"'}}) + PAIRS, "camera[2]: unknown: lens"),
+    (_cameras({2: {"every": None}}) + PAIRS, "camera[2]: missing: every"),
+    (_cameras({2: {"every": "0"}}) + PAIRS, "camera[2]: every is not above 0"),
+    (_cameras({2: {"every": "1.5"}}) + PAIRS, "camera[2]: every is not a whole number"),
+    (_cameras({2: {"every": "true"}}) + PAIRS, "camera[2]: every is not a whole number"),
+    (_cameras({2: {"blocked_by_stereoscope": None}}) + PAIRS, "camera[2]: missing: blocked_by_stereoscope"),
+    (_cameras({2: {"blocked_by_stereoscope": "1"}}) + PAIRS, "camera[2]: blocked_by_stereoscope is not true or false"),
+    (_cameras(), "missing: session"),
+    ("session = 1\n" + _cameras(), "session is not a table"),
+    (_cameras() + PAIRS.replace("stereoscope = false", ""), "session: missing: stereoscope"),
+    (_cameras() + PAIRS.replace("false", '"out"'), "session: stereoscope is not true or false"),
+    (_cameras() + PAIRS.replace("false", "false\nlamp = true"), "session: unknown: lamp"),
     (_cameras().split("\n[[camera]]", 1)[0] + PAIRS, "5 [[camera]], not 1"),
-    (_cameras() + '[[pair]]\nname = "face"\nslots = [0, 0]\n', "pair[0]: slots are not two different slots"),
-    (_cameras() + '[[pair]]\nname = "face"\nslots = [0, 7]\n', "pair[0]: slots are not two different slots"),
+    (_cameras() + SESSION + '[[pair]]\nname = "face"\nslots = [0, 0]\n', "pair[0]: slots are not two different slots"),
+    (_cameras() + SESSION + '[[pair]]\nname = "face"\nslots = [0, 7]\n', "pair[0]: slots are not two different slots"),
     (_cameras() + PAIRS + '[[pair]]\nname = "more"\nslots = [0, 2]\n', "at most 2 [[pair]], not 3"),
     (_cameras() + PAIRS.replace('"body"', '"face"'), "pair[1]: name face is another pair's too"),
     (_cameras() + PAIRS.replace("slots = [2, 3]", ""), "pair[1]: missing: slots"),
@@ -134,6 +156,19 @@ def test_a_wrong_rig_file_is_named(tmp_path, text, says):
     with pytest.raises(rig.RigError, match=re.escape(says)) as error:
         rig.load_rig(path)
     assert str(error.value).startswith(str(path)) or "none.toml" in says
+
+
+def test_what_the_rig_says_of_a_slot_in_a_set(tmp_path):
+    """Due on each `every`-th set, set 0 included; blocked, whatever is due, while the stereoscope is in."""
+    text = _cameras({1: {"every": "3"}, 2: {"every": "2"}}) + PAIRS
+    loaded = rig.load_rig(_rig_file(tmp_path, text))
+    say = {0: Status.MEASURED, 5: Status.NOT_DUE}
+    assert [loaded.status_due(2, s) for s in range(5)] == [say[k] for k in (0, 5, 0, 5, 0)]
+    assert [loaded.status_due(1, s) for s in range(7)] == [say[k] for k in (0, 5, 5, 0, 5, 5, 0)]
+    assert {loaded.status_due(k, s) for k in (0, 3, 4) for s in range(7)} == {Status.MEASURED}
+    loaded = rig.load_rig(_rig_file(tmp_path, text.replace("stereoscope = false\n\n[[pair", "stereoscope = true\n\n[[pair")))
+    assert {loaded.status_due(k, s) for k in (0, 1, 4) for s in range(7)} == {Status.BLOCKED}
+    assert [loaded.status_due(2, s) for s in range(5)] == [say[k] for k in (0, 5, 0, 5, 0)]
 
 
 def test_no_value_is_left_unread():

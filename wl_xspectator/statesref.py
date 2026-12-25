@@ -22,7 +22,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from wl_xspectator.message import MAX_NAME_BYTES, Record, Table
+from wl_xspectator.message import MAX_NAME_BYTES, Record, Status, Table
 from wl_xspectator.pagemsg import PageOut, PageSource, PageState
 from wl_xspectator.signalsref import _STATUS_WHY, SoundSettings, _distance, _median, _number, holds
 
@@ -335,13 +335,13 @@ def save_usual(path: str | Path, usual: Usual, animal: str) -> None:
 
 
 class _Source:
-    """One source's values, set by set: `window[set]` is (value or None, why)."""
+    """One source's values, set by set: `window[set]` is (value or None, why), or None where its camera was not due."""
 
     def __init__(self, name: str, settings: str, movement: Movement | None):
         self.name = name
         self.settings = settings
         self.movement = movement
-        self.window: dict[int, tuple[float | None, int]] = {}
+        self.window: dict[int, tuple[float | None, int] | None] = {}
         self.places: dict[int, tuple] = {}  # a movement's keypoints, at each measured set
         self.minutes: list[float] = []
         self.start = 0, 0  # its first kept minute's number and lab time (us, 0 unknown)
@@ -349,8 +349,9 @@ class _Source:
         self.usuals: dict[str, tuple[float, float]] = {}  # "sessions", "today" -> (median, limit)
 
     def over(self, first: int, last: int) -> tuple[list[float], list[int]]:
-        """The values and the whys of the sets `first` to `last`; one that never came is why 8."""
-        seen = [self.window.get(s, (None, 8)) for s in range(first, last + 1)]
+        """The values and the whys of the sets `first` to `last`; one that never came is why 8, and one its camera was
+        not due in is neither."""
+        seen = [one for s in range(first, last + 1) if (one := self.window.get(s, (None, 8))) is not None]
         return [v for v, _ in seen if v is not None], [why for v, why in seen if v is None]
 
 
@@ -380,8 +381,10 @@ class States:
         self.last = 0
         self.closed_minutes = 0
         self.minute, self.minute_lab_us = -1, 0  # the last set's minute, and when it began (0 unknown)
-        # Drowsy: the held state, the set its run began and how many of its kind it has, the last set with an eye.
+        # Drowsy: the held state; its run's first set, sets of its kind and sets not due; the last set with an eye.
         self.drowsy, self.run, self.last_eye, self.drowsy_since = False, None, None, 0
+        # Each eye as the last set its camera was due in had it: why it was not measured (0: it was), and closed.
+        self.eyes = [(8, False)] * len(state_set.lids)
         self.restless, self.restless_since = False, 0
         no_data = PageState(NOT_MEASURED, 8, 0, ())
         self.states = (no_data, no_data, PageState(NOT_MEASURED, 5, 0, ()))
@@ -433,8 +436,8 @@ class States:
         """Keeps every minute value whose last set is before `s`."""
         while (end := self.first + (self.closed_minutes + 1) * self.hold - 1) < s:
             for source in self.sources:
-                values, _ = source.over(end - self.hold + 1, end)
-                if len(values) * 2 >= self.hold and len(source.minutes) < self.most_minutes:
+                values, missing = source.over(end - self.hold + 1, end)
+                if values and len(values) >= len(missing) and len(source.minutes) < self.most_minutes:
                     if not source.minutes:
                         # A kept minute has sets, so it is the last set's.
                         source.start = self.closed_minutes, self.minute_lab_us
@@ -447,6 +450,10 @@ class States:
             mad = _median([abs(m - median) for m in minutes])
             source.usuals[which] = median, median + self.set.k * max(mad, self.set.spread_least * median)
 
+    def _not_due(self, record: Record, slot: int) -> bool:
+        return (len(record.keypoints) > slot and len(record.keypoints[slot]) == self.set.keypoints[slot]
+                and int(record.status[slot]) == Status.NOT_DUE)
+
     # A camera's keypoints, or the lowest why they are not measured.
     def _read(self, record: Record, slot: int, indices, floor: float) -> tuple[list, int]:
         if len(record.keypoints) <= slot or len(record.keypoints[slot]) != self.set.keypoints[slot]:
@@ -457,8 +464,10 @@ class States:
             why = 7
         return points, why
 
-    def _movement(self, source: _Source, record: Record) -> tuple[float | None, int]:
+    def _movement(self, source: _Source, record: Record) -> tuple[float | None, int] | None:
         m = source.movement
+        if self._not_due(record, m.slot):
+            return None
         points, why = self._read(record, m.slot, (*m.keypoints, *m.reference), m.floor)
         if why:
             return None, why
@@ -488,16 +497,28 @@ class States:
         return (value, 0) if math.isfinite(level) else (None, 4)
 
     def _judge_drowsy(self, record: Record, lab_us: int) -> PageState:
-        s, below = record.set, []
+        s, below, due = record.set, [], False
         cameras: list[str] = []
         unseen: dict[str, int] = {}  # a camera with an eye not measured: its lowest why
-        for eye in self.set.lids:
+        for i, eye in enumerate(self.set.lids):
+            if self._not_due(record, eye.slot):
+                continue
+            due = True
             points, why = self._read(record, eye.slot, (eye.upper, eye.lower, *eye.reference), eye.floor)
             reference = 0.0 if why else _distance(*points[2][:2], *points[3][:2])
             if why or not reference > 0:
-                unseen[eye.camera] = min(unseen.get(eye.camera, why or 7), why or 7)
+                self.eyes[i] = why or 7, False
+            else:
+                self.eyes[i] = 0, _distance(*points[0][:2], *points[1][:2]) / reference < self.set.ratio
+        if not due:  # nothing is judged; a run's share is of the sets that were due
+            if self.run:
+                self.run = *self.run[:2], self.run[2] + 1
+            return self.states[0]
+        for eye, (why, closed) in zip(self.set.lids, self.eyes):
+            if why:
+                unseen[eye.camera] = min(unseen.get(eye.camera, why), why)
                 continue
-            below.append(_distance(*points[0][:2], *points[1][:2]) / reference < self.set.ratio)
+            below.append(closed)
             if eye.camera not in cameras:
                 cameras.append(eye.camera)
         out = tuple(PageOut(camera, why) for camera, why in unseen.items() if camera not in cameras)
@@ -511,10 +532,10 @@ class States:
         if not turning and not self.drowsy:
             self.run = None  # an open eye: the closed ones start over
         if turning:
-            since, count = self.run or (s, 0)
-            self.run = since, count + 1
-        if self.run and self.run[1] * 2 < s - self.run[0] + 1:
-            self.run = (s, 1) if turning else None
+            since, count, idle = self.run or (s, 0, 0)
+            self.run = since, count + 1, idle
+        if self.run and self.run[1] * 2 < s - self.run[0] + 1 - self.run[2]:
+            self.run = (s, 1, 0) if turning else None
         if turning and s - self.run[0] >= self.drowsy_hold:
             self.drowsy, self.run = closed, None
             self.drowsy_since = lab_us if closed else 0
@@ -529,8 +550,8 @@ class States:
         for source in self.sources:
             first = max(self.first, self.last - self.hold + 1)
             values, missing = source.over(first, self.last)
-            if len(values) * 2 < self.last - first + 1:
-                whys.append(min(missing))
+            if not values or len(values) < len(missing):
+                whys.append(min(missing, default=8))
                 out.append(PageOut(source.name, whys[-1]))
                 continue
             known.append(bool(source.usuals))

@@ -24,6 +24,8 @@ struct Line {
   float value;         ///< the confidence or the level; NaN for none
   float threshold;     ///< what it is held against; NaN for none
   bool level = false;  ///< a sound's level, so a step keeps its highest; else a confidence, and it keeps its lowest
+  bool kept = false;     ///< of an earlier set: its camera was not due in this one
+  bool not_due = false;  ///< nothing the signal reads was due, so its state is an earlier set's too
 };
 
 class Lines {
@@ -31,7 +33,8 @@ class Lines {
   explicit Lines(const SignalSet& signals);
 
   /// One set's lines, in table order. The inputs are `Signals::step`'s; spans of the wrong size give no value, and an
-  /// `out` of the wrong size is left as it was.
+  /// `out` of the wrong size is left as it was. A camera not due keeps the lines of the last set it was due in, so a new
+  /// run needs a new `Lines`.
   void step(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
             std::span<const float> features, std::span<Line> out) noexcept;
 
@@ -45,6 +48,7 @@ class Lines {
   std::size_t keypoints_ = 0;
   std::size_t features_ = 0;
   std::vector<float> scratch_;  // the likelihoods `present` sorts
+  std::vector<Line> last_;      // of the last set each signal's camera was due in
 };
 
 class Steps {
@@ -63,6 +67,7 @@ class Steps {
     bool on = false;
     std::uint8_t why = 0;
     Line line{};
+    bool judged = false, drawn = false;  // a set of this step gave the state, the line; else an earlier one did
   };
   page::PageStep step() const;
   void add_head(const message::RecordView& record) noexcept;

@@ -108,7 +108,7 @@ void head_of(Writer& w, const PageHead& h) {
   const bool measured = h.state == kOff;
   w.state_and_why(h.state, h.why);
   w.require(h.state != kOn && h.deg.has_value() == measured && h.deg_error.has_value() == measured);
-  w.require(!h.side || (measured && *h.side <= Side::right));
+  w.require(!h.side || *h.side <= Side::right);
   if (!w.ok) return;
   w.raw("{\"state\":");
   w.integer(h.state);

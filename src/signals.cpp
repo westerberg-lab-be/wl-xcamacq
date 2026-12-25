@@ -30,7 +30,7 @@ std::uint8_t why_of_status(std::uint8_t status) noexcept {
     case 3: return 2;  // the lamp
     case 4: return 3;  // the model
     case 6: return 10;  // blocked
-    default: return 1;  // not due (5) too: the camera has no picture of this set
+    default: return 1;
   }
 }
 
@@ -67,6 +67,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz)
       features_(signals.features) {
   if (!(std::isfinite(rate_hz) && rate_hz > 0)) throw std::invalid_argument("Signals: rate_hz is not above 0");
   held_.resize(rules_.size());
+  kept_.assign(rules_.size(), 0);
   history_.resize(rules_.size());
   std::size_t most = 0;
   for (std::size_t r = 0; r < rules_.size(); ++r) {
@@ -85,7 +86,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz)
 }
 
 void Signals::reset() noexcept {
-  for (Held& h : held_) h.on = h.pending = false, h.since = 0, h.changes = 0;
+  for (Held& h : held_) h.on = h.pending = false, h.since = 0, h.changes = 0, h.why = 1;
   for (History& hist : history_) {
     std::fill(hist.set.begin(), hist.set.end(), kNone);
     std::fill(hist.good.begin(), hist.good.end(), 0);
@@ -96,12 +97,22 @@ void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::
                    std::span<const float> features, std::span<SignalState> out) noexcept {
   if (out.size() != rules_.size()) return;
   for (std::size_t r : order_) {
-    const Raw now = raw(r, set, keypoints, status, features, out);
     Held& h = held_[r];
+    const auto say = [&] {
+      const State state = h.why ? State::not_measured : h.on ? State::on : State::off;
+      out[r] = {static_cast<std::uint8_t>(state), h.why, h.changes};
+    };
+    kept_[r] = kept(r, keypoints, status) ? 1 : 0;
+    if (kept_[r]) {
+      say();
+      continue;
+    }
+    const Raw now = raw(r, set, keypoints, status, features, out);
+    h.why = now.why;
     if (now.why != 0) {
       if (h.on) ++h.changes;  // an end: the "on" stopped being known
       h.on = h.pending = false;
-      out[r] = {static_cast<std::uint8_t>(State::not_measured), now.why, h.changes};
+      say();
       continue;
     }
     if (now.on == h.on) {
@@ -117,8 +128,18 @@ void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::
         ++h.changes;
       }
     }
-    out[r] = {static_cast<std::uint8_t>(h.on ? State::on : State::off), 0, h.changes};
+    say();
   }
+}
+
+/// Whether nothing the signal reads was due in this set.
+bool Signals::kept(std::size_t r, std::span<const Keypoint> keypoints,
+                   std::span<const std::uint8_t, message::kSlots> status) const noexcept {
+  const Rule& rule = rules_[r];
+  if (rule.kind == RuleKind::any || rule.kind == RuleKind::all)
+    return std::all_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return kept_[i] != 0; });
+  return rule.kind != RuleKind::sound && !rule.pair && keypoints.size() == keypoints_ &&
+         status[static_cast<std::size_t>(rule.slot)] == static_cast<std::uint8_t>(message::Status::not_due);
 }
 
 Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,

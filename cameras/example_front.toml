@@ -1,0 +1,17 @@
+# AN EXAMPLE, NOT A CHOICE: the smaller picture of the front face camera (the head tracking design's §2: the sensor's
+# pixels joined two by two; whether the camera can is UNVERIFIED), for simulation and tests. Only the size differs from
+# cameras/example.toml, where each key is explained: `pixel_um` is that file's too, not a joined pixel's.
+name = "example_front"
+width_px = 1224           # the head tracking design's §2
+height_px = 1024
+rate_hz = 100.0           # one trigger line, from the eye box (§3.3)
+exposure_ms = 2.0         # ASSUMED (the design's §4.2)
+bits = 8
+pixel_format = "mono8"    # mono8, mono10p, mono12p or mono16 (docs/contracts/frame-record.md)
+pixel_um = 9.0            # wl-xeyes' example camera's, not this camera's
+read_noise_e = 4.7        # electrons; wl-xeyes' example camera's
+well_e = 19557.0          # electrons; wl-xeyes' example camera's
+dn_per_e = 0.1            # image steps per electron; wl-xeyes' example camera's
+qe_940 = 0.13             # the part of the light at 940 nm that is caught: the middle of the design's §3.2, 11-15 %
+barcode_line = 2          # the camera's input line that reads the barcode, 0 to 15
+# image_delay_ms = [0.5, 1.5]  # from the end of the exposure to the image's arrival, at least and at most; optional

@@ -23,7 +23,8 @@ TABLE = golden.example_table()
 STEP = golden.example_step()
 
 NAMES = ("table_example", "table_escapes", "table_numbers", "step_example", "step_every_why", "step_two_states",
-         "step_lab_unknown", "step_nulls", "step_numbers", "step_out_and_usual", "step_head", "step_head_left")
+         "step_lab_unknown", "step_nulls", "step_numbers", "step_out_and_usual", "step_head", "step_head_left",
+         "step_head_turned")
 
 
 def _bytes(name: str) -> bytes:
@@ -70,6 +71,8 @@ def test_the_golden_files_hold_what_their_names_say():
     head, left = (p.unpack(_bytes(n)).head for n in ("step_head", "step_head_left"))
     assert head == p.PageHead(0, 0, (12.3457, -4.0, 0.0), (0.8, 1.25, 2.0), False, None)
     assert left == p.PageHead(0, 0, (71.5, 3.25, -8.75), (0.0001, 3.5, 4.0625), True, "left")
+    turned = p.unpack(_bytes("step_head_turned")).head
+    assert turned == p.PageHead(2, 7, None, None, False, "right"), "a face lost after a turn says the side, no angle"
     assert p.unpack(_bytes("step_example")).head is None
     two = p.unpack(_bytes("step_two_states"))
     assert [s.state for s in two.states].count(p.State.ON) == 2
@@ -218,7 +221,7 @@ LOST = p.PageHead(2, 5, None, None, False, None)
     (HEAD, dict(deg_error=(1.0, 0.0, 2.0)), "above 0"), (HEAD, dict(deg_error=(1.0, 1.0, -2.0)), "above 0"),
     (HEAD, dict(side="up"), "side"), (HEAD, dict(side=True), "side"), (HEAD, dict(provisional=1), "provisional"),
     (LOST, dict(deg=(0.0, 0.0, 0.0)), "deg"), (LOST, dict(deg_error=(1.0, 1.0, 1.0)), "deg_error"),
-    (LOST, dict(side="left"), "side"),
+    (LOST, dict(side="up"), "side"),
 ])
 def test_a_head_that_breaks_a_rule_is_refused(head, change, match):
     p.pack_step(dataclasses.replace(STEP, head=head))

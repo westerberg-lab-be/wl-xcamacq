@@ -134,6 +134,11 @@ PageStep head_left() {
                  PageHead{kOff, kNone, {{71.5, 3.25, -8.75}}, {{0.00001, 3.5, 4.0625}}, true, Side::left});
 }
 
+PageStep head_turned() {
+  return step_of(example_table(), rows(), {off(), off(), looking_away()}, kLabUs,
+                 PageHead{kNot, 7, std::nullopt, std::nullopt, false, Side::right});
+}
+
 PageStep nulls() {
   const std::vector<PageSignal> r(12, PageSignal{kOff, kNone, std::nullopt, std::nullopt});
   const PageState drowsy{kOn, kNone, 0, {{"the \"left\" é", std::nullopt, std::nullopt}}};
@@ -182,7 +187,8 @@ TEST(PageMessage, WritesTheGoldenFiles) {
       {"step_every_why", pack(every_why())},     {"step_two_states", pack(two_states())},
       {"step_lab_unknown", pack(lab_unknown())}, {"step_nulls", pack(nulls())},
       {"step_numbers", pack(numbers_step())},    {"step_out_and_usual", pack(out_and_usual())},
-      {"step_head", pack(head())},               {"step_head_left", pack(head_left())}};
+      {"step_head", pack(head())},               {"step_head_left", pack(head_left())},
+      {"step_head_turned", pack(head_turned())}};
   std::size_t files = 0;
   for (const auto& entry : fs::directory_iterator(fs::path(XSPECTATOR_TESTS) / "golden" / "page-v2")) {
     ASSERT_TRUE(made.contains(entry.path().stem().string())) << entry.path();
@@ -285,7 +291,8 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.why = 12; }));
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.deg = {{0.0, 0.0, 0.0}}; }));
   EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.deg_error = {{1.0, 1.0, 1.0}}; }));
-  EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.side = Side::right; }));
+  EXPECT_FALSE(refused_head(lost, [](PageHead& h) { h.side = Side::right; }));  // a face lost after a turn
+  EXPECT_TRUE(refused_head(lost, [](PageHead& h) { h.side = static_cast<Side>(2); }));
 
   const auto refused_table = [](auto&& change) {
     PageTable t = example_table();

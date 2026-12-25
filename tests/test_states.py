@@ -31,8 +31,8 @@ FEATURE = signalsref.FEATURES.index("shaking")
 LIMBS = ("hand_l", "hand_r", "elbow_l", "elbow_r", "hip_l", "hip_r")
 
 
-def _run(*events, seconds=5.0) -> simrig.SimRun:
-    return simrig.draw(simrig.Script(events), rp.SMALL_RIG, seconds, 7)
+def _run(*events, seconds=5.0, rig=rp.SMALL_RIG) -> simrig.SimRun:
+    return simrig.draw(simrig.Script(events), rig, seconds, 7)
 
 
 def _states_file(tmp_path: Path, changes: dict | None = None) -> Path:
@@ -300,6 +300,70 @@ def test_two_glimpses_of_a_shut_eye_are_not_drowsy(tmp_path):
     assert _of(states, 0) == {(OFF, 0), (NM, 1)}
 
 
+# ---- A camera that is not due ---------------------------------------------------------------------------------------
+
+
+def _shut_lids(run, inputs, start: int, end: int) -> None:
+    shut = np.zeros(run.sets, bool)
+    shut[start:end] = True
+    due = inputs.status[:, :2] == 0
+    _lids(run, inputs, shut)
+    for slot in FACES:
+        first = _column(run, slot, run.names[slot][0])
+        inputs.keypoints[~due[:, slot], first : first + len(run.names[slot])] = (math.nan, math.nan, 0.0)
+
+
+@pytest.mark.parametrize("every", [{0: 2, 1: 2}, {1: 2}, {0: 3, 1: 2}])
+def test_drowsy_is_the_same_with_face_cameras_not_due(tmp_path, every):
+    """Lids shut from set 204 to 402: it holds hold_s after that, not twice as long, and no set between names a camera out
+    or an eye open."""
+    run = _run(seconds=8.0, rig=rp.rig_with(every))
+    inputs = _inputs(run)
+    _shut_lids(run, inputs, 204, 402)
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path))
+    on = [i for i, s in enumerate(states) if s[0].state == ON]
+    assert on == list(range(on[0], on[-1] + 1)) and 304 <= on[0] <= 304 + 6 and 501 <= on[-1] <= 501 + 6
+    assert _of(states, 0) == {(ON, 0), (OFF, 0)} and _out(states, 0) == {frozenset()}
+
+
+def test_one_open_eye_of_a_camera_at_half_rate_is_not_drowsy(tmp_path):
+    """In a set only the left camera is due in, the right eye is as it was last seen: open."""
+    run = _run(rig=rp.rig_with({1: 2}))
+    inputs = _inputs(run)
+    _shut_lids(run, inputs, 0, run.sets)
+    inputs.keypoints[:, _column(run, 1, "lid_l"), 1] -= 8.0
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path))
+    assert _of(states, 0) == {(OFF, 0)}
+
+
+def test_half_the_sets_means_half_of_those_due(tmp_path):
+    """Cameras at half rate that lose a third of their frames have a third of all sets measured, but two thirds of those
+    due: the lids and the movement are judged as at full rate. With two thirds lost they are not."""
+    calm = dict(shaking=(1.0,), movement=(0.2,))  # above what the noise alone moves
+    for lost, judged in ((1, True), (2, False)):
+        run = _run(seconds=6.0, rig=rp.rig_with(dict.fromkeys((0, 1, 2, 3), 2)))
+        inputs = _inputs(run, math.nan)  # the shaking is out: movement alone judges
+        _shut_lids(run, inputs, 0, run.sets)
+        for slot in range(4):
+            _hide(inputs, slot, (inputs.sets % 2 == 0) & (inputs.sets // 2 % 3 < lost), 1)
+        states = _judged(tmp_path, run, inputs, **calm)
+        assert _of(states, 0, slice(HOLD + 10, None)) == ({(ON, 0), (NM, 1)} if judged else {(OFF, 0), (NM, 1)})
+        assert _of(states, 1, slice(HOLD + 10, None)) == ({(OFF, 0)} if judged else {(NM, 1)})
+
+
+def test_the_usual_is_kept_at_half_rate(tmp_path):
+    """Each minute has half its sets due and all of those measured: it is kept, as large as at full rate."""
+    kept = {}
+    for name, rig in (("full", rp.SMALL_RIG), ("half", rp.rig_with({2: 2, 3: 2}))):
+        run = _run(simrig.Event("move", 0.0, 8.0), seconds=8.0, rig=rig)
+        path = _states_file(tmp_path)
+        usual = tmp_path / f"{name}.json"
+        _both(tmp_path, run, _inputs(run), path, usual, DAY)
+        kept[name] = json.loads(usual.read_text())["sessions"][-1]["sources"]["body_left"]["minutes"]
+    assert len(kept["half"]) == len(kept["full"]) == 8
+    assert np.allclose(kept["half"], kept["full"], rtol=0.1)
+
+
 # ---- Restless -------------------------------------------------------------------------------------------------------
 
 
@@ -539,6 +603,10 @@ def test_random_outages_are_judged_alike(tmp_path, seed):
 
     for slot in (BODY_L, BODY_R):
         _hide(inputs, slot, stretches(0.4), int(rng.integers(1, 5)))
+    if seed % 2:  # cameras not due among it: the body's at half rate, one face camera's at a third
+        inputs.status[inputs.sets % 2 > 0, BODY_L : BODY_R + 1] = 5
+        inputs.status[inputs.sets % 3 > 0, 1] = 5
+        _hide(inputs, 0, stretches(0.4), 5)
     inputs.features[stretches(0.4), FEATURE] = math.nan
     lab[stretches(0.4)] = 0
     keep = ~stretches(0.1)

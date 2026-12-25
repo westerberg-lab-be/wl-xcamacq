@@ -72,7 +72,7 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 
 | Why | When |
 |---|---|
-| 1 camera | its camera's slot has status 1 (no frame), 2 (camera lost) or 5 (not due) |
+| 1 camera | its camera's slot has status 1 (no frame) or 2 (camera lost); or it has not been due since the run began |
 | 2 lamp | its camera's slot has status 3 (lamp wrong) |
 | 3 model | its camera's slot has status 4 (no model) |
 | 4 sound input | its sound feature is NaN |
@@ -83,11 +83,17 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 
 - **The lowest reason wins** when several hold at once. A camera that was not measured gives no keypoint, so the reason is
   then the camera's own and never "likelihood".
+- **Not due is not a reason.** In a set in which its camera is not due (status 5), nothing of a signal is judged: it keeps
+  its state, its reason, its pending hold and its `changes`, whatever the keypoints hold. A due frame that is missing is
+  status 1, and ends the signal as always.
+- **Blocked** (status 6) is what the rig's setup says, whatever the picture shows: the stereoscope is in
+  (`[session] stereoscope` of the rig file) and the camera is one it stands before (`blocked_by_stereoscope`).
 - `seen` and `present` read likelihoods, not places: a keypoint below the floor makes them off, not "not measured".
   They are not measured only for their camera's status.
 - `any` is on when one of its signals is on, whatever the others are; otherwise not measured when one is, with the
   lowest of their reasons; otherwise off. `all` is off when one is off; otherwise not measured when one is; otherwise
-  on. Both read the states their signals give this set, after those signals' own holds.
+  on. Both read the states their signals give this set, after those signals' own holds: one whose camera is not due gives
+  the state it keeps. Only when nothing that any of its signals reads was due does an `any` or `all` keep its own.
 - Inputs of the wrong length: the keypoints' make their signals not measured for the model (3), the features' for
   the sound input (4). An `out` of the wrong length is left as it was.
 
@@ -104,7 +110,13 @@ and `k_off = ceil(off_after_ms * rate_hz / 1000)`.
   (preflight's reading of the plan). A run starts the same way.
 - **`changes`** counts each onset (to on) and each end (from on, to off or to not measured), running over at 65536.
   It is odd exactly when the signal is on. The record in which it moved is the set of that change.
-- Sets are counted by their numbers, so a set pose skipped still counts as time.
+- Sets are counted by their numbers, so a set pose skipped still counts as time, and so does one the camera was not due
+  in: a hold is as long in ms at every rate. It is met in a set that is judged, so at half rate up to two sets later than
+  at full rate: one until the camera sees the change, one until it is due again.
+- **`moving` at a lower rate:** a set not due has no place, and a speed is always over the time between the two places it
+  is of. `window_ms` must reach the camera's picture before: at every second set of 100 a second, 20 ms or more. With less there
+  is never an earlier place, and the signal is never on. Nothing checks this yet; the program that reads the rig file and
+  the signal file together must.
 
 ## Sound features
 

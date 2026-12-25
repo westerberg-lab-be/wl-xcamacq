@@ -25,7 +25,7 @@ Little-endian, no padding.
 | 4 | u16 | `version` | 1 |
 | 6 | u8 | `slot` | the camera's slot in the rig file, 0 to 4 |
 | 7 | u8 | `barcode` | the barcode line as the camera read it on this image: 0 low, 1 high, 2 unknown |
-| 8 | u64 | `frame` | the camera's frame number |
+| 8 | u64 | `frame` | the camera's frame number, counted over the triggers it is given |
 | 16 | u64 | `pulse` | the trigger's number as the source counted it (a simulation's or footage's own count; a camera's is its frame number) |
 | 24 | i64 | `camera_ns` | the camera's time at the start of the exposure, ns, on its own clock |
 | 32 | u32 | `exposure_ns` | exposure, ns |
@@ -41,12 +41,16 @@ Little-endian, no padding.
 | 64 | i32 | `gain_mdb` | the gain as the camera applied it to this image, in thousandths of a dB; −2^31 not known |
 | 68 | u32 | `reserved_68` | 0 when written, not looked at when read |
 
-**Refused,** when written and when read: another magic or version; a `slot` above 3; a `barcode` above 2; a width or
+**Refused,** when written and when read: another magic or version; a `slot` above 4; a `barcode` above 2; a width or
 height of 0; a `pixel_format` above 3, or `bits` it does not hold (`mono8` 8, `mono10p` 10, `mono12p` 12, `mono16` 10,
 12 or 16); and pixels that are not as many bytes as the format says. Every other number is taken as it is.
 
-**The camera's clock is not the PC's.** Only differences between two `camera_ns` of one camera mean anything. A frame
-number left out is an image that was lost. How `triggers` places a frame in its set is the gathering's (the plan's
+**A camera with `every` above 1** (the rig file) is triggered on each `every`-th set only, set 0 included, and numbers
+its frames and its `triggers` by its own triggers. So a frame number left out is an image that was lost at every rate: a
+set the camera was **not due** in leaves none out, and has no record. In a simulation `pulse` still counts the rig's
+triggers. **A blocked camera's** images are recorded as any other's; the record does not say "blocked".
+
+**The camera's clock is not the PC's.** Only differences between two `camera_ns` of one camera mean anything. How `triggers` places a frame in its set is the gathering's (the plan's
 Task 3b, `Gather`; preflight F19), not this record's.
 
 ## A file

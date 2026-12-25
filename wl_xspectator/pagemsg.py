@@ -281,7 +281,7 @@ def _head_document(head: PageHead) -> dict:
     if not isinstance(head.provisional, bool):
         raise PageFormatError(f"the head: provisional is {head.provisional!r}; true or false")
     if state == State.NOT_MEASURED:
-        for key in ("deg", "deg_error", "side"):
+        for key in ("deg", "deg_error"):
             if getattr(head, key) is not None:
                 raise PageFormatError(f"the head: {key} is {getattr(head, key)!r}; none when not measured")
         deg = error = None
@@ -290,8 +290,8 @@ def _head_document(head: PageHead) -> dict:
         if not all(e > 0 for e in head.deg_error):
             raise PageFormatError(f"the head: deg_error is {head.deg_error!r}; each above 0")
         error = [max(e, LEAST_ERROR) for e in error]
-        if head.side is not None and head.side not in SIDES:
-            raise PageFormatError(f"the head: side {head.side!r}; {', '.join(SIDES)} or none")
+    if head.side is not None and head.side not in SIDES:
+        raise PageFormatError(f"the head: side {head.side!r}; {', '.join(SIDES)} or none")
     return {"state": state, "why": why, "deg": deg, "deg_error": error, "provisional": head.provisional,
             "side": head.side}
 

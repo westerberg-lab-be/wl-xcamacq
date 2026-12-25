@@ -5,6 +5,7 @@ reference (`wl_xspectator.linesref`), which must write the same bytes."""
 from __future__ import annotations
 
 import math
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,6 +14,9 @@ import pytest
 
 import signals_replay as rp
 from wl_xspectator import linesref, message, pagemsg, signalsref, simrig, simsound
+
+sys.path.insert(0, str(rp.ROOT / "tools"))
+import make_page_session  # noqa: E402
 
 RATE = 100.0
 ON, OFF, NM = 1, 0, 2
@@ -26,8 +30,8 @@ HEARD = {"kind": "sound", "feature": "loudness", "above": -30.0, **UNHELD}
 LIMBS = ["hand_l", "hand_r", "wrist_l", "wrist_r", "elbow_l", "elbow_r", "shoulder_l", "shoulder_r", "hip_l", "hip_r"]
 
 
-def _run(*events, seconds=3.0, seed=7) -> simrig.SimRun:
-    return simrig.draw(simrig.Script(events), rp.SMALL_RIG, seconds, seed)
+def _run(*events, seconds=3.0, seed=7, rig=rp.SMALL_RIG) -> simrig.SimRun:
+    return simrig.draw(simrig.Script(events), rig, seconds, seed)
 
 
 def _file(tmp_path: Path, signals: dict) -> Path:
@@ -124,6 +128,9 @@ off_after_ms = 0.0
     status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(message.SLOTS)], axis=1).astype(np.uint8)
     status[3000:3100, 0] = 3
     status[3200:3300, 3] = 4
+    at = np.arange(run.sets)
+    status[(at >= 600) & (at < 2600) & (at % 2 > 0), 2:4] = 5  # the body at half rate, a lost stretch among it
+    status[(at >= 400) & (at < 1500) & (at % 12 > 0), 0] = 5  # a face camera with steps it is not due in at all
     inputs = rp.inputs_of(run, 0.5, status=status)
     n, k = inputs.keypoints.shape[:2]
     some = rng.random((n, k)) < 0.05
@@ -145,6 +152,93 @@ off_after_ms = 0.0
     assert {1, 2, 3, 4, 5, 6, 7} <= {row.why for row in rows}
     assert any(row.value is None for row in rows) and any(row.value is not None for row in rows)
     assert any(step.lab_us == 0 for step in steps) and any(step.lab_us > 0 for step in steps)
+
+
+# A camera that is not due ----------------------------------------------------------------------------------------------
+
+HAND = {"kind": "inside", "keypoint": "hand_l", "polygon": [[0.0, 0.0], [96.0, 0.0], [96.0, 30.0], [0.0, 30.0]], **BODY}
+NOSE = {"kind": "seen", "keypoint": "nose", **dict(FACE, floor=0.2)}
+
+
+def _wavering(tmp_path, rig, folder: str, spread: bool = False, change=None) -> tuple:
+    """A hand whose likelihood takes a new value every ten sets, and a nose less likely but farther above its floor."""
+    run = _run(simrig.Event("raise_hand", 1.0, 2.0, side="left"), rig=rig)
+    signals = {"hand": HAND, "nose": NOSE, "either": {"kind": "any", "of": ["hand", "nose"], **UNHELD}}
+    inputs = rp.inputs_of(run)
+    seen = np.isfinite(inputs.keypoints[:, _offset(run, "body_left", "hand_l"), 0])
+    inputs.keypoints[seen, _offset(run, "body_left", "hand_l"), 2] = (0.6 + 0.001 * (np.arange(run.sets) // 10))[seen]
+    inputs.keypoints[:, _offset(run, "face_left", "nose"), 2] = 0.5
+    if spread:
+        _spread(inputs)
+    if change is not None:
+        change(inputs)
+    (tmp_path / folder).mkdir()
+    return _both(tmp_path / folder, _file(tmp_path, signals), run, inputs)
+
+
+def test_a_camera_not_due_changes_no_step(tmp_path):
+    """At half rate the page's steps are those of full rate, the value and threshold an `any` chooses too."""
+    _, full, _ = _wavering(tmp_path, rp.SMALL_RIG, "full")
+    _, half, _ = _wavering(tmp_path, rp.rig_with({2: 2}), "half")
+    assert half == full
+    assert {s.signals[2].threshold for s in half} == {0.5}, "the hand is the less sure of the two in every step"
+
+
+@pytest.mark.parametrize("every", [2, 3])
+def test_a_step_its_camera_is_not_due_in_carries_on(tmp_path, every):
+    """One set a step: a step with no set the camera was due in shows its last state and line, no gap and no flicker."""
+    _, steps, _ = _wavering(tmp_path, rp.rig_with({2: every}), "half", spread=True)
+    assert all(row.value is not None and row.state != NM for step in steps for row in step.signals)
+    for i, step in enumerate(steps):
+        assert step.signals[0] == steps[i - i % every].signals[0] and step.signals[2] == steps[i - i % every].signals[2]
+    assert {step.signals[0].state for step in steps} == {ON, OFF}
+
+
+def test_what_an_earlier_set_said_does_not_count_in_a_step_judged_anew(tmp_path):
+    """The hand's camera has no frame in set 104, the last its step is due in. Set 105, in the next step, still says "not
+    measured", but that step's own sets measured it."""
+    def lose(inputs):
+        inputs.status[104, 2] = 1
+
+    _, steps, judged = _wavering(tmp_path, rp.rig_with({2: 2}), "half", change=lose)
+    assert judged.why[103:107, 0].tolist() == [0, 1, 1, 0]
+    rows = {step.step: step.signals[0] for step in steps}
+    assert (rows[20].state, rows[21].state, rows[21].why) == (ON, ON, 0)
+    _, steps, judged = _wavering(tmp_path, rp.rig_with({2: 2}), "low", change=lambda inputs: (
+        inputs.status.__setitem__((54, 2), 1), inputs.keypoints.__setitem__((slice(50, 54), slice(None), 2), 0.55)))
+    row = {step.step: step.signals[0] for step in steps}[11]
+    assert (row.state, row.why, row.value) == (OFF, 0, 0.605)
+
+
+def test_a_kept_line_does_not_count_beside_one_of_the_steps_own(tmp_path):
+    """The hand's camera is due on every tenth set, so its line in step 21 is of set 100. The nose's own line in that step
+    is the one an `any` of both shows, though the hand's is chosen in some of its sets."""
+    run = _run(rig=rp.rig_with({2: 10}))
+    signals = {"hand": HAND, "nose": dict(NOSE, floor=0.8), "either": {"kind": "any", "of": ["hand", "nose"], **UNHELD}}
+    inputs = rp.inputs_of(run)
+    inputs.keypoints[inputs.status[:, 2] == 0, _offset(run, "body_left", "hand_l"), 2] = 0.6
+    inputs.keypoints[105, _offset(run, "face_left", "nose"), 2] = 0.82  # else 1.0: farther above its floor than the hand
+    _, steps, _ = _both(tmp_path, _file(tmp_path, signals), run, inputs)
+    rows = {step.step: step.signals[2] for step in steps}
+    assert [(rows[n].value, rows[n].threshold) for n in (20, 21, 23)] == [(0.6, 0.5), (0.82, 0.8), (0.6, 0.5)]
+
+
+def test_the_mock_up_page_shows_body_cameras_at_half_rate_without_a_flicker(monkeypatch):
+    """The mock-up's session has one set a step, so at half rate every second step has no body picture at all: no signal
+    and no state is unknown for it, and no line has a hole, that is whole at full rate."""
+    full = make_page_session.make()
+    load = simrig.load_rig
+    monkeypatch.setattr(simrig, "load_rig", lambda path: replace(load(path), slots=tuple(
+        replace(s, every=2) if s.role.startswith("body") else s for s in load(path).slots)))
+    half = make_page_session.make()
+    assert len(half.steps) == len(full.steps) > 3000 and not half.present[1] & 0b01100
+    for at, (a, b) in enumerate(zip(full.steps, half.steps)):
+        near = full.steps[max(at - 25, 0):at + 25]  # a stretch out may end a set later
+        for i, (x, y) in enumerate(zip(a.signals, b.signals)):
+            assert y.state != NM or any(s.signals[i].state == NM for s in near), (a.step, i)
+            assert y.value is not None or any(s.signals[i].value is None for s in near), (a.step, i)
+        for x, y in zip(a.states, b.states):
+            assert (y.state == NM) == (x.state == NM), a.step
 
 
 @pytest.mark.parametrize("share, k", [(0.1, 1), (0.5, 5), (0.55, 6), (1.0, 10)])

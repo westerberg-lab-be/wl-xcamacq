@@ -136,6 +136,12 @@ def _head_left() -> p.PageStep:
     return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
 
 
+def _head_turned() -> p.PageStep:
+    """A head whose face was lost after it turned to its right: no angle, but the side."""
+    head = p.PageHead(p.State.NOT_MEASURED, p.Why.LIKELIHOOD, None, None, False, "right")
+    return _step(example_table(), _rows(), (_off(), _off(), _looking_away()), head=head)
+
+
 def _nulls() -> p.PageStep:
     rows = [p.PageSignal(p.State.OFF, p.Why.NONE, None, None) for _ in SIGNALS]
     drowsy = p.PageState(p.State.ON, p.Why.NONE, 0, (p.PageSource('the "left" é', None, None),))
@@ -175,6 +181,7 @@ def goldens() -> dict[str, bytes]:
         "step_example": example_step(), "step_every_why": _every_why(), "step_two_states": _two_states(),
         "step_lab_unknown": _lab_unknown(), "step_nulls": _nulls(), "step_numbers": _numbers_step(),
         "step_out_and_usual": _out_and_usual(), "step_head": _head(), "step_head_left": _head_left(),
+        "step_head_turned": _head_turned(),
     }
     return {**{k: p.pack_table(v) for k, v in tables.items()}, **{k: p.pack_step(v) for k, v in steps.items()}}
 

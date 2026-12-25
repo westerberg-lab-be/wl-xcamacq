@@ -2,8 +2,8 @@
 that calibration, and `HeadFit` in C++ on heads all over the space. No step is given the truth; the tests are. One rig, a few seconds
 a test: the sweep over many rigs, and what its numbers mean, is `tools/measure_head.py`'s (docs/measurements/simulation/).
 
-The limits come from the design and the plan, set before any result was seen. The one thing they do not hold for is the total
-error, and `test_the_claimed_error_is_not_the_total_error` says so.
+The rule for the claimed errors, 90 to 99 of 100, is the plan's, from before any result. The other limits were chosen after trial
+runs of the sweep. The rule does not hold for the total error, and `test_the_claimed_error_is_not_the_total_error` says so.
 
 Without OpenCV these are skipped, and with `WLXS_REQUIRE_OPENCV=1` (CI) that fails.
 """

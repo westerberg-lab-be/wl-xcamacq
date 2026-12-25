@@ -28,6 +28,7 @@ concurrency:
 
 env:
   WLXS_REQUIRE_BROWSER: "1"  # the behavior page's tests fail, and are not skipped, where no browser starts
+  WLXS_REQUIRE_OPENCV: "1"  # and so do the calibration tool's, where OpenCV is not installed
 
 jobs:
   test:
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,calibrate]"
       - run: python -m playwright install --with-deps chromium  # where the runner has no Chrome
       - run: cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF
       - run: cmake --build build
@@ -65,7 +66,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,calibrate]"
       - run: python -m playwright install --with-deps chromium  # where the runner has no Chrome
       - run: >-
           cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
@@ -84,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,calibrate]"
       - run: python -m playwright install --with-deps chromium  # where the runner has no Chrome
       - run: cmake -S . -B build -G Ninja -DXSPECTATOR_GPU=OFF
       - run: cmake --build build
@@ -111,7 +112,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,calibrate]"
       - name: NVIDIA's package repository
         run: |
           wget -q https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb

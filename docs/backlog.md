@@ -20,9 +20,10 @@ Closing one removes its line in the commit that does the work.
 - **XA-017** Read the licenses still marked UNVERIFIED for the page: Pillow's Linux wheel, and Chromium as Playwright downloads it. — 2026-12-24, [dependencies.md](dependencies.md) — waits on: nothing
 - **XA-018** Look at the first CI run of the browser tests (`tests/test_mockups.py`): they have run on a Mac only. — 2026-12-24, [ci.yml](../.github/workflows/ci.yml) — waits on: the first push of `build-1`
 
-**Next free ID: XA-019.**
+**Next free ID: XA-020.**
 
 ## Waiting on the PI
+- **XA-019** OpenCV's wheels, approved for the calibration tool, bundle FFmpeg (LGPL-2.1, copyleft) and, on Linux, Intel's IPP ICV (closed): the PI's yes to those. — 2026-12-24, [dependencies.md](dependencies.md) — waits on: the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 

@@ -1,0 +1,60 @@
+# AN EXAMPLE, NOT A CHOICE: the printed board, and what `tools/calibrate.py` asks of its pictures. No board is printed yet.
+# Every number is ASSUMED. How to print, hold and measure it: docs/calibrating.md. Every key is required, and a key not
+# listed here is refused by name. Lengths are in mm, angles in degrees, distances in a picture in px.
+
+# A ChArUco board: a chessboard with a marker in each white square. `square_mm` is what one square measures ON THE PRINT.
+[board]
+squares_x = 9
+squares_y = 7
+square_mm = 20.0
+marker_mm = 15.0
+dictionary = "DICT_4X4_50"      # OpenCV's name of the set of markers
+
+# What the pictures must hold; with less, the camera is refused by name.
+[pictures]
+least_corners = 8               # corners found, for a picture to count
+least_pictures = 8              # pictures that count, for each camera
+least_shared = 3                # of those, seen by another camera too
+least_tilt_deg = 20.0           # the largest angle between two of the board's tilts, as each camera sees them
+least_cover = 0.6               # how much of a picture's width, and of its height, the corners span together
+
+[solve]
+usual_k = 1.0                   # one standard deviation, around 0, of a lens's k1, k2 and k3 before any picture
+robust_at = 2.5                 # a corner this many standard deviations off counts less from there on
+most_left_px = 1.0              # a picture is refused when half of its corners are left farther off than this
+
+# How well a person can hold the board at a mark: one standard deviation. And how far off is refused as a mistake.
+[marks]
+held_mm = 1.0
+held_deg = 0.5
+most_off_mm = 5.0
+most_off_deg = 5.0
+
+# The pictures in which the board's middle was at a place measured on the rig, the board upright, its print facing the
+# screen. x to the animal's left, y up, z from the animal to the screen. At least three, not in one line, and one at
+# [0, 0, 0], the usual place between the eyes.
+[[mark]]
+picture = "mark_middle"
+at_mm = [0.0, 0.0, 0.0]
+
+[[mark]]
+picture = "mark_left"
+at_mm = [60.0, 0.0, 0.0]
+
+[[mark]]
+picture = "mark_up"
+at_mm = [0.0, 40.0, 0.0]
+
+[[mark]]
+picture = "mark_ahead"
+at_mm = [0.0, 0.0, 60.0]
+
+# The corners of the screen's picture, measured from the same middle: top left, top right, bottom right, bottom left, as
+# the animal sees them. `from_middle_mm`: the straight distance from the middle to each, by tape, to check them.
+[screen]
+corners_mm = [[298.8, 168.1, 570.0], [-298.8, 168.1, 570.0], [-298.8, -168.1, 570.0], [298.8, -168.1, 570.0]]
+from_middle_mm = [665.1, 665.1, 665.1, 665.1]
+most_off_mm = 5.0
+
+[check]
+most_off_px = 1.5               # `--check`: a camera farther off than this no longer fits its calibration

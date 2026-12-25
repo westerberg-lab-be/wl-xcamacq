@@ -76,8 +76,21 @@ CI's `gpu-build` job pins: the newest there on 2026-12-19, by the repository's p
   is chosen: SuperAnimal-Quadruped's model card gives "Modified MIT" for academic, non-commercial use only (read
   2026-12-19); the macaque model's card gives no license (UNVERIFIED).
 - **OpenCV** (`opencv-python-headless`, installed with DeepLabCut as its dependency) — `tools/export_onnx.py` reads
-  each frame with it to refuse a frame that is not gray. License: Apache 2.0 by the `License` field of the 5.1.0.95
-  wheel's `METADATA`, and MIT for the packaging by its `LICENSE.txt`, read 2026-12-19.
+  each frame with it to refuse a frame that is not gray. License: below.
+
+## The calibration tool (`tools/calibrate.py`; its own extra, `calibrate`; offline, its tests in CI)
+
+- **OpenCV** (`opencv-python-headless==5.1.0.95`) — `wl_xspectator/calibrate.py` finds the printed board's corners with it,
+  reads the pictures and gets its starting values. Pinned: its board functions changed between versions, by its own
+  documentation. License: Apache 2.0 by the `License` field of the wheel's `METADATA` and its `LICENSE-3RD-PARTY.txt`, and MIT for
+  the packaging by its `LICENSE.txt`. Read 2026-12-24 from the macOS arm64 and the Linux x86_64 wheels.
+  **Its wheels bundle a copyleft library, FFmpeg, under LGPL-2.1**: `LICENSE-3RD-PARTY.txt` holds the text, and the libraries
+  themselves say "LGPL version 2.1 or later"; they are not built with FFmpeg's GPL parts (their configuration has no
+  `--enable-gpl`). They are separate shared libraries, loaded with OpenCV; we use none of its video functions. The Linux wheel
+  also carries `libquadmath` and `libgfortran`, GCC's, which `LICENSE-3RD-PARTY.txt` does not name (their licenses: UNVERIFIED), and,
+  linked in, **Intel's IPP ICV, closed**, under the Intel Simplified Software License in that file. The PI's yes to OpenCV for this
+  tool: 2026-12-24 (`docs/decisions.md`). **The PI has not been told of these bundled libraries (XA-019).** We give no
+  copy of the wheel away.
 
 ## The page program (`python -m wl_xspectator.page`; its own extra, `page`)
 

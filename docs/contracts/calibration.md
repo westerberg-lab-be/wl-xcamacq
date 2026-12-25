@@ -6,7 +6,9 @@ calibration by pairs. It is made at setup, checked each session, and made again 
 
 - **Its readings:** Python `wl_xspectator/calibration.py`, the reference, and C++ `include/xspectator/calibration.hpp`.
   `tests/test_calibration.py` runs both over the same files and points and requires the same answers.
-- **The tool that makes one from pictures of a board is not built yet** (the head tracking plan's Task 8).
+- **Made by `tools/calibrate.py`** from pictures of a printed board: `../calibrating.md`, which also says how a person puts the
+  frame in the rig, and what is refused so that it is never mirrored or turned. Beside the file it writes `<file>.made.json`: the errors
+  of each camera's numbers, and the board's file. No reader of the calibration needs that record; the tool's `--check` does.
 - **`tests/fixtures/calibration/example.json` is a fixture, not a rig,** written by `tools/make_calibration_fixture.py`: five
   simulated cameras. **Every number in it is ASSUMED**, and the tool says where each comes from.
 

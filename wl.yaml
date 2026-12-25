@@ -89,10 +89,12 @@ third_party:
       Offline timing tool only: an untrained ResNet to time pose on when
       DeepLabCut is not installed.
   - name: opencv-python-headless
-    constraint: "*"
+    constraint: "==5.1.0.95"
     why: >-
-      Offline export tool only, installed with DeepLabCut: reads each frame
-      to refuse one that is not gray.
+      Offline tools only. The calibration tool finds the printed board's
+      corners with it, pinned because its board functions changed between
+      versions. The export tool, where DeepLabCut installs it, reads each
+      frame to refuse one that is not gray. Never in the camera program.
   - name: python
     constraint: ">=3.11"
     why: >-

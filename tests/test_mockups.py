@@ -177,8 +177,8 @@ class Stage:
 
         `states(t)` gives a step's three states; `signals(t)` {name: (state, why, value)}; `missing(t)` leaves a step out;
         `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at;
-        `usual` is what restless is judged against while it is; `out(t)` is what drowsy and restless are judged
-        without; `today_from` when its today began, the session's start if not given;
+        `usual` is what restless is judged against while it is; `out(t)` is what drowsy and restless, and looking away
+        when it says a third, are judged without; `today_from` when its today began, the session's start if not given;
         `head(t)` is the step's head. The rest is wl-xcon's answer."""
         self.end()
         # Not on the second, and a step's number says nothing about lab time.
@@ -200,7 +200,7 @@ class Stage:
                 state, why, value = said.get(entry.name, (0, 0, -60.0 if level else 0.9))
                 rows.append(m.PageSignal(state, why, value, -40.0 if level else 0.5))
             at = self.zero + k * 50_000 if lab else 0
-            judged = [replace(s, out=o) for s, o in zip(states(t) if states else calm, (*out(t), ()))]
+            judged = [replace(s, out=o) for s, o in zip(states(t) if states else calm, (*out(t), ())[:3])]
             if judged[1].state != 2:
                 since = self.zero - 90 * 60 * 10**6 if today_from is None else self.at(today_from)
                 judged[1] = replace(judged[1], usual=usual, today_from_us=since if lab and "today" in usual else None)
@@ -893,6 +893,16 @@ def test_it_says_what_a_state_is_judged_without(stage, show):
     for _ in range(10):
         page.wait_for_timeout(60)
         assert "judged without" not in text(page, "#words")
+
+
+def test_a_head_turned_away_says_that_facing_is_not_known(stage, show):
+    turned = m.PageState(1, 0, 0, (m.PageSource("turned_left", None, None),))
+    stage.begin(states=lambda t: (off(), off(), replace(turned, since_lab_us=stage.at(-30)) if t > -30 else off()),
+                out=lambda t: ((), (), (m.PageOut("facing_screen", 7),) if t > -30 else ()))
+    page = show()
+    wait_chips(page, "Looking away")
+    assert re.search(r"Looking away head turned from the screen.*, judged without facing screen \(points unsure\)",
+                     text(page, "#words"))
 
 
 @pytest.mark.parametrize("usual, why, words", [

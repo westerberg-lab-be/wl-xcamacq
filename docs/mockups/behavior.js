@@ -573,7 +573,7 @@ function sayStates(piece, pieces, now) {
     parts.push(["Restless", `${state ? restlessWords(state.from) : "until a moment ago"}${since(state && state.since_lab_us || startOf("restless"))}${without(1)}`]);
   }
   if (held.includes("not_drinking")) parts.push(["Not drinking", `no licks after its rewards${since(startOf("not_drinking"))}`]);
-  if (held.includes("looking_away")) parts.push(["Looking away", `head turned from the screen${since((said(2) || {}).since_lab_us || startOf("looking_away"))}`]);
+  if (held.includes("looking_away")) parts.push(["Looking away", `head turned from the screen${since((said(2) || {}).since_lab_us || startOf("looking_away"))}${without(2)}`]);
   if (key === "calm") parts.push(["", "No state holds"]);
   if (!silent) {
     const eyesJudge = within(eyesOf(now).judging, now), from = told && told.not_drinking && told.not_drinking.judged_from_us;

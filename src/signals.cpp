@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 #include "xspectator/signals.hpp"
@@ -54,11 +55,66 @@ bool measured(const Keypoint& k, double floor) noexcept {
   return std::isfinite(k.x) && std::isfinite(k.y) && std::isfinite(k.likelihood) && k.likelihood >= floor;
 }
 
+/// The key of the time a kind looks back over; null for one that does not.
+const char* looks_back(RuleKind kind) noexcept {
+  switch (kind) {
+    case RuleKind::moving:
+    case RuleKind::head_turning: return "window_ms";
+    case RuleKind::head_still: return "for_ms";
+    case RuleKind::turned: return "last_ms";
+    default: return nullptr;
+  }
+}
+double time_back(const Rule& rule) noexcept {
+  return rule.kind == RuleKind::head_still ? rule.for_ms : rule.kind == RuleKind::turned ? rule.last_ms : rule.window_ms;
+}
+
+double radians(double degrees) noexcept { return degrees * (std::numbers::pi / 180); }
+double degrees(double radians) noexcept { return radians * (180 / std::numbers::pi); }
+double short_way(double degrees) noexcept { return std::remainder(degrees, 360.0); }
+
+double side_mm(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) noexcept {  // |b - a + c - d|
+  double sum = 0;
+  for (std::size_t i = 0; i < 3; ++i) sum += (b[i] - a[i] + c[i] - d[i]) * (b[i] - a[i] + c[i] - d[i]);
+  return std::sqrt(sum);
+}
+
 std::uint8_t lower(std::uint8_t a, std::uint8_t b) noexcept { return a == 0 ? b : b == 0 ? a : std::min(a, b); }
 
 }  // namespace
 
-Signals::Signals(const SignalSet& signals, double rate_hz)
+void check_every(const std::array<std::uint32_t, message::kSlots>& every) {
+  if (std::find(every.begin(), every.end(), 0U) != every.end())
+    throw std::invalid_argument("every is not " + std::to_string(message::kSlots) + " whole numbers from 1");
+}
+
+std::vector<std::size_t> face_slots(const message::Table& table) {
+  std::vector<std::size_t> faces;
+  for (std::size_t slot = 0; slot < table.cameras.size(); ++slot) {
+    const std::string& role = table.cameras[slot].role;
+    if (role == "face_left" || role == "face_right" || role == "face_front") faces.push_back(slot);
+  }
+  return faces;
+}
+
+bool no_face_due(std::span<const std::size_t> faces, std::span<const std::uint8_t, message::kSlots> status) noexcept {
+  bool idle = false;
+  for (std::size_t slot : faces) {
+    if (status[slot] == static_cast<std::uint8_t>(message::Status::not_due))
+      idle = true;
+    else if (status[slot] != static_cast<std::uint8_t>(message::Status::blocked))
+      return false;
+  }
+  return idle;
+}
+
+bool covers_screen(const std::vector<std::array<double, 2>>& area, const Calibration& calibration) {
+  const auto& [a, b, c, d] = calibration.data().screen;
+  const double x = side_mm(a, b, c, d) / 4 - kScreenOffMm, y = side_mm(d, a, b, c) / 4 - kScreenOffMm;
+  return inside(-x, -y, area) && inside(-x, y, area) && inside(x, -y, area) && inside(x, y, area);
+}
+
+Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig)
     : rules_(signals.rules),
       order_(signals.order),
       sound_(signals.sound),
@@ -66,6 +122,54 @@ Signals::Signals(const SignalSet& signals, double rate_hz)
       keypoints_(signals.keypoints),
       features_(signals.features) {
   if (!(std::isfinite(rate_hz) && rate_hz > 0)) throw std::invalid_argument("Signals: rate_hz is not above 0");
+  check_every(rig.every);
+  faces_ = face_slots(signals.table);
+  if (rig.calibration) {
+    calibration_ = *rig.calibration;
+    for (const Vec3& corner : calibration_->data().screen)
+      for (std::size_t i = 0; i < 3; ++i) screen_[i] += corner[i] / 4;
+  }
+  if (rig.shape) shape_ = *rig.shape;
+  if (signals.head) floor_ = signals.head->likelihood_floor;
+  if (std::any_of(rules_.begin(), rules_.end(), [](const Rule& r) { return reads_head(r.kind); })) {
+    const auto same = [](const char* key, const std::string& named, const std::string& here) {
+      if (named != here)
+        throw SignalsError(std::string(key) + ": in the message's table is '" + named + "', not '" + here + "'", key);
+    };
+    same("head.calibration", signals.table.head.calibration, calibration_ ? calibration_->id() : "");
+    same("head.shape", signals.table.head.shape, shape_ ? shape_->label() : "");
+  }
+  std::uint32_t face_every = 0;  // between two sets that a face camera is due in lie at most this many
+  for (std::size_t slot : faces_) face_every = face_every ? std::min(face_every, rig.every[slot]) : rig.every[slot];
+  for (const Rule& rule : rules_) {
+    const char* key = looks_back(rule.kind);
+    if (!key || rule.pair) continue;
+    const std::uint32_t every = rule.kind == RuleKind::moving ? rig.every[static_cast<std::size_t>(rule.slot)] : face_every;
+    if (sets_of(time_back(rule), rate_hz_) >= every) continue;
+    const std::string name = "signal." + rule.name + "." + key;
+    throw SignalsError(name + ": does not reach the camera's picture before, " + std::to_string(every) + " sets back", name);
+  }
+  std::size_t from = 0;
+  for (std::size_t slot = 0; slot < signals.table.cameras.size(); ++slot) {
+    const message::CameraEntry& camera = signals.table.cameras[slot];
+    if (camera.role == "face_left" || camera.role == "face_right") {
+      SideCamera& side = sides_[camera.role == "face_left" ? 0 : 1];
+      side.slot = slot;
+      for (std::size_t k = 0; shape_ && k < camera.keypoints.size(); ++k)
+        if (std::any_of(shape_->points().begin(), shape_->points().end(),
+                        [&](const HeadPoint& p) { return p.name == camera.keypoints[k]; }))
+          side.points.push_back(from + k);
+    }
+    from += camera.keypoints.size();
+  }
+  heads_.resize(rules_.size());
+  for (std::size_t r = 0; r < rules_.size(); ++r) {
+    if (!reads_head(rules_[r].kind) || !looks_back(rules_[r].kind)) continue;
+    heads_[r].back = sets_of(time_back(rules_[r]), rate_hz_);
+    // A head at rest is told from one at or before `for_ms` ago, which may lie one more gap back.
+    if (rules_[r].kind == RuleKind::head_still) heads_[r].ring.resize(static_cast<std::size_t>(2 * heads_[r].back + 1));
+    if (rules_[r].kind == RuleKind::head_turning) heads_[r].ring.resize(static_cast<std::size_t>(heads_[r].back + 1));
+  }
   held_.resize(rules_.size());
   kept_.assign(rules_.size(), 0);
   history_.resize(rules_.size());
@@ -91,10 +195,14 @@ void Signals::reset() noexcept {
     std::fill(hist.set.begin(), hist.set.end(), kNone);
     std::fill(hist.good.begin(), hist.good.end(), 0);
   }
+  for (Heads& heads : heads_) {
+    for (Seen& seen : heads.ring) seen.used = false;
+    heads.last.reset();
+  }
 }
 
 void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
-                   std::span<const float> features, std::span<SignalState> out) noexcept {
+                   const message::Head& head, std::span<const float> features, std::span<SignalState> out) noexcept {
   if (out.size() != rules_.size()) return;
   for (std::size_t r : order_) {
     Held& h = held_[r];
@@ -107,7 +215,7 @@ void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::
       say();
       continue;
     }
-    const Raw now = raw(r, set, keypoints, status, features, out);
+    const Raw now = raw(r, set, keypoints, status, head, features, out);
     h.why = now.why;
     if (now.why != 0) {
       if (h.on) ++h.changes;  // an end: the "on" stopped being known
@@ -138,13 +246,14 @@ bool Signals::kept(std::size_t r, std::span<const Keypoint> keypoints,
   const Rule& rule = rules_[r];
   if (rule.kind == RuleKind::any || rule.kind == RuleKind::all)
     return std::all_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return kept_[i] != 0; });
+  if (reads_head(rule.kind)) return keypoints.size() == keypoints_ && no_face_due(faces_, status);
   return rule.kind != RuleKind::sound && !rule.pair && keypoints.size() == keypoints_ &&
          status[static_cast<std::size_t>(rule.slot)] == static_cast<std::uint8_t>(message::Status::not_due);
 }
 
 Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
-                          std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
-                          std::span<const SignalState> out) noexcept {
+                          std::span<const std::uint8_t, message::kSlots> status, const message::Head& head,
+                          std::span<const float> features, std::span<const SignalState> out) noexcept {
   const Rule& rule = rules_[r];
   const auto state = [&](std::size_t i) { return static_cast<State>(out[i].state); };
   if (rule.kind == RuleKind::any || rule.kind == RuleKind::all) {
@@ -168,6 +277,7 @@ Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keyp
     }
     return {static_cast<double>(value) > rule.above, 0};
   }
+  if (reads_head(rule.kind)) return of_head(r, set, keypoints, status, head);
   if (rule.pair) return {false, 5};
   if (keypoints.size() != keypoints_) return {false, 3};
   std::uint8_t why = why_of_status(status[static_cast<std::size_t>(rule.slot)]);
@@ -236,6 +346,171 @@ Signals::Raw Signals::moving(std::size_t r, std::uint64_t set, std::span<const K
     now[2 * i + 1] = keypoints[rule.keypoints[i]].y;
   }
   return result;
+}
+
+// ---- The head ----
+
+Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
+                              std::span<const std::uint8_t, message::kSlots> status, const message::Head& head) noexcept {
+  const Rule& rule = rules_[r];
+  Seen now;
+  now.set = set;
+  now.used = true;
+  bool measured = head.state == static_cast<std::uint8_t>(State::off);
+  for (std::size_t i = 0; i < 3; ++i) {
+    now.at[i] = head.mm[i];
+    now.at[i + 3] = head.deg[i];
+    now.error[i] = head.mm_error[i];
+    now.error[i + 3] = head.deg_error[i];
+  }
+  for (std::size_t i = 0; i < 6; ++i) measured = measured && std::isfinite(now.at[i]) && std::isfinite(now.error[i]);
+  bool lost = false;  // no head was found, with the pictures there
+  if (keypoints.size() != keypoints_) {
+    now.why = 3;
+  } else if (std::all_of(faces_.begin(), faces_.end(), [&](std::size_t slot) {
+               return status[slot] == static_cast<std::uint8_t>(message::Status::blocked);
+             })) {
+    now.why = 10;
+  } else if (!calibration_) {
+    now.why = 5;
+  } else if (!shape_ || !floor_) {
+    now.why = 6;
+  } else if (!measured) {
+    now.why = head.why ? head.why : std::uint8_t{7};
+    lost = true;
+  } else {
+    now.why = error_of(rule, now) <= rule.error_most ? 0 : 11;
+  }
+  if (rule.kind == RuleKind::head_still) return still(r, now);
+  if (rule.kind == RuleKind::head_turning) return turning(r, now);
+  if (rule.kind == RuleKind::turned && lost) return face_lost(r, set, keypoints, status, now.why);
+  if (now.why) return {false, now.why};
+  if (rule.kind == RuleKind::head_in) {
+    bool in = true;
+    for (std::size_t i = 0; i < 3; ++i) in = in && rule.box[0][i] <= now.at[i] && now.at[i] <= rule.box[1][i];
+    return {in, 0};
+  }
+  if (rule.kind == RuleKind::turned) {
+    heads_[r].last = set;
+    heads_[r].turn = now.at[3];
+    return {rule.side == page::Side::left ? now.at[3] >= rule.from_deg : now.at[3] <= -rule.from_deg, 0};
+  }
+  // The skull's z axis, R (0, 0, 1); a tilt does not move it.
+  const double turn = radians(now.at[3]), nod = radians(now.at[4]);
+  const Vec3 from{now.at[0], now.at[1], now.at[2]};
+  const Vec3 to{from[0] + std::sin(turn) * std::cos(nod), from[1] + std::sin(nod), from[2] + std::cos(turn) * std::cos(nod)};
+  Vec2 met{};
+  return {calibration_->meet_screen(from, to, met) && inside(met[0], met[1], rule.polygon), 0};
+}
+
+/// What is held against `error_most`: degrees or mm.
+double Signals::error_of(const Rule& rule, const Seen& now) const noexcept {
+  const auto& e = now.error;
+  const double place = std::max({e[0], e[1], e[2]});
+  if (rule.kind == RuleKind::head_in) return place;
+  if (rule.kind == RuleKind::head_still) return *std::max_element(e.begin(), e.end());
+  if (rule.kind != RuleKind::facing) return e[3];
+  double far = 0;
+  for (std::size_t i = 0; i < 3; ++i) far += (screen_[i] - now.at[i]) * (screen_[i] - now.at[i]);
+  const double by_place = degrees(std::atan2(place, std::sqrt(far)));
+  const Vec3& zero = shape_->zero_error_deg();
+  const double angle = std::max(e[3], e[4]), known = std::max(zero[0], zero[1]);
+  return std::sqrt(angle * angle + by_place * by_place + known * known);
+}
+
+namespace {
+
+/// Puts `now` in the ring and forgets every set after it: one that jumped back begins again.
+void keep(auto& ring, const auto& now) noexcept {
+  for (auto& seen : ring) seen.used = seen.used && seen.set < now.set;
+  ring[static_cast<std::size_t>(now.set % ring.size())] = now;
+}
+
+/// Why the time looked back over is not known: the lowest reason in it, or the camera's, with no picture yet.
+std::uint8_t gap_why(const auto& ring, std::uint64_t set, std::uint64_t back) noexcept {
+  std::uint8_t why = 0;
+  for (const auto& seen : ring)
+    if (seen.used && seen.set < set && set - seen.set <= back) why = lower(why, seen.why);
+  return why ? why : std::uint8_t{1};
+}
+
+}  // namespace
+
+Signals::Raw Signals::still(std::size_t r, const Seen& now) noexcept {
+  const Rule& rule = rules_[r];
+  auto& ring = heads_[r].ring;
+  const std::uint64_t back = heads_[r].back;
+  keep(ring, now);
+  if (now.why) return {false, now.why};
+  const Seen* start = nullptr;  // the last head at or before `for_ms` ago
+  std::uint64_t oldest = now.set;
+  for (const Seen& seen : ring) {
+    if (!seen.used || seen.why || now.set - seen.set > 2 * back) continue;
+    if (now.set - seen.set < back)
+      oldest = std::min(oldest, seen.set);
+    else if (!start || seen.set > start->set)
+      start = &seen;
+  }
+  if (start && oldest - start->set > back) start = nullptr;
+  bool moved = false, unsure = false;
+  for (std::size_t i = 0; i < 6; ++i) {
+    double low = 0, high = 0, error = now.error[i];  // from now's
+    const auto take = [&](const Seen& seen) {
+      const double off = i < 3 ? seen.at[i] - now.at[i] : short_way(seen.at[i] - now.at[i]);
+      low = std::min(low, off);
+      high = std::max(high, off);
+      error = std::max(error, seen.error[i]);
+    };
+    for (const Seen& seen : ring)
+      if (seen.used && !seen.why && now.set - seen.set < back) take(seen);
+    if (start) take(*start);
+    const double within = i < 3 ? rule.within_mm : rule.within_deg, apart = high - low;
+    moved = moved || apart > within + kBeyondNoise * std::sqrt(2.0) * error;
+    unsure = unsure || apart > within;
+  }
+  if (moved) return {false, 0};
+  if (unsure) return {false, 11};
+  if (!start) return {false, gap_why(ring, now.set, back)};
+  return {true, 0};
+}
+
+Signals::Raw Signals::turning(std::size_t r, const Seen& now) noexcept {
+  const Rule& rule = rules_[r];
+  auto& ring = heads_[r].ring;
+  const std::uint64_t back = heads_[r].back;
+  keep(ring, now);
+  if (now.why) return {false, now.why};
+  const Seen* then = nullptr;  // the oldest head of the window
+  for (const Seen& seen : ring)
+    if (seen.used && !seen.why && seen.set < now.set && now.set - seen.set <= back && (!then || seen.set < then->set))
+      then = &seen;
+  if (!then) return {false, gap_why(ring, now.set, back)};
+  double turned = std::abs(short_way(now.at[3] - then->at[3]));
+  if (rule.way != Way::any) {  // by how much it is nearer the screen's center, seen from where the head is now
+    const double middle = degrees(std::atan2(screen_[0] - now.at[0], screen_[2] - now.at[2]));
+    turned = std::abs(short_way(then->at[3] - middle)) - std::abs(short_way(now.at[3] - middle));
+    if (rule.way == Way::away) turned = -turned;
+  }
+  const double least = rule.faster_deg_s * (static_cast<double>(now.set - then->set) / rate_hz_);
+  const double noise = std::sqrt(now.error[3] * now.error[3] + then->error[3] * then->error[3]);
+  if (turned > least + kBeyondNoise * noise) return {true, 0};
+  return {false, static_cast<std::uint8_t>(turned > least ? 11 : 0)};
+}
+
+/// By the last direction and by the side camera that sees more of the head; not measured where they do not agree.
+Signals::Raw Signals::face_lost(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
+                                std::span<const std::uint8_t, message::kSlots> status, std::uint8_t why) const noexcept {
+  const Rule& rule = rules_[r];
+  const Heads& heads = heads_[r];
+  std::array<std::size_t, 2> seen{};
+  for (std::size_t s = 0; s < sides_.size(); ++s)
+    if (status[sides_[s].slot] == static_cast<std::uint8_t>(message::Status::measured))
+      for (std::size_t k : sides_[s].points) seen[s] += measured(keypoints[k], *floor_) ? 1 : 0;
+  if (!heads.last || set < *heads.last || set - *heads.last > heads.back) return {false, why};
+  if (std::abs(heads.turn) < rule.from_deg || seen[0] == seen[1]) return {false, why};
+  const bool left = heads.turn > 0;
+  if (left != (seen[0] > seen[1])) return {false, why};
+  return {left == (rule.side == page::Side::left), 0};
 }
 
 }  // namespace xspectator

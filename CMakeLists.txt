@@ -178,7 +178,7 @@ if(BUILD_TESTING)
   add_executable(xspectator_tests tests/cpp/allocations.cpp tests/cpp/message_test.cpp tests/cpp/pose_test.cpp
     tests/cpp/signals_test.cpp tests/cpp/daq_test.cpp tests/cpp/engine_record_test.cpp tests/cpp/page_message_test.cpp
     tests/cpp/lines_test.cpp tests/cpp/states_test.cpp tests/cpp/calibration_test.cpp
-    tests/cpp/head_shape_test.cpp tests/cpp/head_fit_test.cpp
+    tests/cpp/head_shape_test.cpp tests/cpp/head_fit_test.cpp tests/cpp/head_signals_test.cpp
     src/measure.cpp)
   target_compile_definitions(xspectator_tests PRIVATE XSPECTATOR_TESTS="${PROJECT_SOURCE_DIR}/tests")
   target_include_directories(xspectator_tests PRIVATE tests/cpp)

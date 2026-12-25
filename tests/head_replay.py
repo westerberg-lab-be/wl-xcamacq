@@ -96,6 +96,11 @@ def keypoints(drawn: Drawn, likelihood=None) -> np.ndarray:
     return full[:, FACES].reshape(len(full), -1, 3)
 
 
+def rig_text() -> str:
+    return json.dumps([{"role": s.role, "serial": s.serial, "width_px": s.camera.width_px, "height_px": s.camera.height_px}
+                       for s in tc.RIG.slots])
+
+
 def cpp(folder: Path, points: np.ndarray, status: np.ndarray, settings=SETTINGS, the_table=None,
         calibration: Path | None = tc.EXAMPLE, shape: Path | None = FOLDER / "shape.json", text: str | None = None) -> np.ndarray:
     """Each set's head as C++ finds it, in `FOUND`'s fields. Raises `signals_replay.Refused` with the key at fault."""
@@ -106,10 +111,8 @@ def cpp(folder: Path, points: np.ndarray, status: np.ndarray, settings=SETTINGS,
     (folder / "sets.bin").write_bytes(records.tobytes())
     (folder / "table.bin").write_bytes(rp.table_message(the_table))
     (folder / "signals.toml").write_text(head_text(settings) if text is None else text)
-    (folder / "rig.json").write_text(json.dumps(
-        [{"role": s.role, "serial": s.serial, "width_px": s.camera.width_px, "height_px": s.camera.height_px}
-         for s in tc.RIG.slots]))
-    command = [str(rp.REPLAY), "--signals", str(folder / "signals.toml"), "--table", str(folder / "table.bin"), "--rate", "100",
+    (folder / "rig.json").write_text(rig_text())
+    command = [str(rp.REPLAY), "--signals", str(folder / "signals.toml"), "--table", str(folder / "table.bin"), "--rate", "100", "--every", "1,1,1,1,1",
                "--sets", str(folder / "sets.bin"), "--out", str(folder / "out.bin"), "--head", str(folder / "heads.bin")]
     if calibration is not None:
         command += ["--calibration", str(calibration), "--rig", str(folder / "rig.json")]
@@ -122,6 +125,12 @@ def cpp(folder: Path, points: np.ndarray, status: np.ndarray, settings=SETTINGS,
     found = np.frombuffer((folder / "heads.bin").read_bytes(), FOUND)
     assert len(found) == len(points)
     return found
+
+
+def head_files(folder: Path) -> list:
+    """`xspectator_replay`'s options for the fixtures' calibration, its rig and the head shape."""
+    (folder / "rig.json").write_text(rig_text())
+    return ["--calibration", tc.EXAMPLE, "--rig", folder / "rig.json", "--shape", FOLDER / "shape.json"]
 
 
 def off(found: np.ndarray, heads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

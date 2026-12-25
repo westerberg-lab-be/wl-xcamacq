@@ -1,0 +1,35 @@
+# A TEST FIXTURE: a states file with looking away (docs/contracts/states.md), for the signals of
+# tests/fixtures/signals/head.toml and the points of tests/fixtures/head/shape.json. EVERY NUMBER IS ASSUMED. The simulated
+# head has no lids and there is no body, so its brows and ears stand in for them.
+
+[drowsy]
+ratio = 0.01
+hold_s = 1.0
+
+[[drowsy.lids]]
+camera = "face_left"
+upper = "brow_l"
+lower = "eye_out_l"
+reference = ["eye_in_l", "eye_in_r"]
+floor = 0.5
+
+[restless]
+hold_s = 1.0
+k = 3.0
+spread_least = 0.05
+today_min = 10.0
+sessions = 5
+shaking = false
+
+[[restless.movement]]
+name = "face"
+camera = "face_left"
+keypoints = ["eye_out_l", "ear_l"]
+reference = ["eye_in_l", "nose"]
+window_ms = 100.0
+floor = 0.5
+
+[looking_away]
+hold_s = 1.0
+facing = "facing_screen"
+turned = ["turned_left", "turned_right"]

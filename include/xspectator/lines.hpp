@@ -44,7 +44,8 @@ class Lines {
 
   std::vector<Rule> rules_;
   std::vector<std::size_t> order_;
-  std::vector<std::uint8_t> level_;  // which signals draw a level
+  std::vector<page::LineKind> kinds_;
+  std::vector<std::size_t> faces_;
   std::size_t keypoints_ = 0;
   std::size_t features_ = 0;
   std::vector<float> scratch_;  // the likelihoods `present` sorts
@@ -55,7 +56,7 @@ class Steps {
  public:
   /// `head` is the signals message's table's: with neither a shape nor a calibration, no step says anything of a head.
   /// Throws std::invalid_argument if `step_ns` is not above 0.
-  Steps(std::size_t signals, std::int64_t step_ns, const message::HeadEntry& head);
+  Steps(const SignalSet& signals, std::int64_t step_ns, const message::HeadEntry& head);
 
   /// Takes a set's states (`record.signals`), its head and times, and its lines. Gives the step before it once a set
   /// of a later step arrives; its `run`, `table_id` and `states` are left for the caller to fill. Throws
@@ -73,12 +74,14 @@ class Steps {
   void add_head(const message::RecordView& record) noexcept;
 
   std::vector<Row> rows_;
+  std::vector<std::optional<page::Side>> turned_;  // by signal: the side a `turned` one tells of
   std::int64_t step_ns_;
   std::optional<std::int64_t> number_;
   std::int64_t lab_us_ = 0;
   bool heads_;                         // whether a step says anything of a head
   std::optional<message::Head> head_;  // of the step's last set measured, else of its last set
   std::uint64_t head_set_ = 0;         // that set
+  std::optional<page::Side> side_;     // in that set: the side it is turned away to
   std::uint8_t head_why_ = 0;          // the lowest why so far
 };
 

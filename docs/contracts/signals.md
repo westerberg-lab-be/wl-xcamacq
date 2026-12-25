@@ -1,16 +1,17 @@
 # Named signals and sound features (contract, version 1)
 
-How keypoints and the acquisition card's channels become named signals, each **on**, **off** or **not measured**
+How keypoints, the head and the acquisition card's channels become named signals, each **on**, **off** or **not measured**
 with its reason, once a set (the design's §3.4 and §4.4). The states go out in the signals message
 (`docs/contracts/signals-message.md`) and their onsets and ends are strobed as task events by wl-xcon
 (`docs/asks/wl-xtasks.md`).
 
 - **Its readings:** C++ `include/xspectator/signals.hpp`, `sound.hpp` and `daq.hpp`; Python `wl_xspectator/signalsref.py`,
-  the reference and the judge. `tests/test_signals.py` and `tests/test_sound.py` run every rule through both and
-  require the same states, reasons and counts.
+  the reference and the judge. `tests/test_signals.py`, `tests/test_head_signals.py` and `tests/test_sound.py` run every rule
+  through both and require the same states, reasons and counts.
 - **No list of signals ships** (the plan's Call 14; the PI settles the list with the first task that needs one).
   `tests/fixtures/signals/example.toml` holds the design's §4.4 examples as **a test fixture, not a list**: its names,
-  places and thresholds are test data.
+  places and thresholds are test data. `tests/fixtures/signals/head.toml` does the same for the head; every number in it is
+  ASSUMED.
 - **Every number is a console setting**, `signal.<name>.<key>` or `sound.<key>`, read from a signal file. **None has a
   default**: a key left out is refused by name. The tables below are read by `tests/test_signals.py`.
 
@@ -41,6 +42,11 @@ may be written as whole numbers or decimals; `true` and `false` are not numbers.
 | `sound` | the sound feature is above `above` | `feature`, `above`, `on_after_ms`, `off_after_ms` |
 | `any` | any of the signals in `of` is on | `of`, `on_after_ms`, `off_after_ms` |
 | `all` | every signal in `of` is on | `of`, `on_after_ms`, `off_after_ms` |
+| `facing` | the head line meets the screen inside `area` | `area`, `error_most`, `on_after_ms`, `off_after_ms` |
+| `head_still` | the head stayed within `within_mm` and `within_deg` for `for_ms` | `within_mm`, `within_deg`, `for_ms`, `error_most`, `on_after_ms`, `off_after_ms` |
+| `head_in` | the head's place is inside `box` | `box`, `error_most`, `on_after_ms`, `off_after_ms` |
+| `head_turning` | the head turned faster than `faster_deg_s` over `window_ms`, the way asked | `faster_deg_s`, `window_ms`, `way`, `error_most`, `on_after_ms`, `off_after_ms` |
+| `turned` | the head is turned away to `side`, also when the turn has hidden the face | `side`, `from_deg`, `last_ms`, `error_most`, `on_after_ms`, `off_after_ms` |
 
 What each key holds:
 
@@ -54,13 +60,22 @@ What each key holds:
 | `polygon` | three or more `[x, y]` corners, px |
 | `ratio` | 0 or more |
 | `share` | above 0 and at most 1 |
-| `window_ms` | above 0 |
+| `window_ms` | above 0; `head_turning`: at most 60000. It must reach the camera's picture before (below) |
 | `speed` | 0 or more, reference distances a second |
 | `feature` | a sound feature's name in the table |
 | `above` | the feature's unit (dB) |
 | `of` | names of other signals of the file; none names itself, and none goes round in a circle |
 | `floor` | the likelihood floor, 0 to 1 |
 | `on_after_ms`, `off_after_ms` | 0 or more |
+| `error_most` | above 0: with a larger error of the head the signal is not measured (11). Degrees; mm for `head_in`; for `head_still` both, each of the six numbers against it in its own unit |
+| `area` | three or more `[x, y]` corners on the screen, mm from its center as the animal sees it: x to its right, y up |
+| `within_mm`, `within_deg` | above 0 |
+| `for_ms`, `last_ms` | above 0, at most 60000 |
+| `box` | two opposite corners `[x, y, z]`, mm in the rig's frame (`calibration.md`: x to the animal's **left**), different in each of the three |
+| `faster_deg_s` | above 0, degrees a second |
+| `way` | `any`, `toward` or `away`: from the screen's center |
+| `side` | `left` or `right`, the animal's own |
+| `from_deg` | above 0, at most 180: from this turn on the head counts as turned away |
 
 `floor` is a key only of the kinds that read keypoints: the others have nothing it could apply to.
 
@@ -72,6 +87,52 @@ What each key holds:
   inputs were all measured; with none, the rule's condition is false. The median of the speeds (the mean of the two
   middle ones for an even count) is compared with `speed * d_ref`, the reference distance now.
 - `present` is on when the keypoints seen are at least `share * n`.
+
+## The head
+
+Five kinds read the head of the set (`head-fit.md`): where the skull points, **never where the eyes look**. They need a
+calibration, a head shape and `[head]`, a face camera in the table, and `turned` both side ones. The table must name the
+calibration and the shape they are given: else `Signals` refuses, as `head.calibration` or `head.shape`.
+
+**How the errors enter.** Each number of the head comes with one standard deviation. An error above `error_most` makes the
+signal not measured, too rough (11). Below it, the condition is judged by the numbers as they are, but noise never counts as a
+movement: a difference of two heads is one only from 5 of its own standard deviations beyond the setting (`kBeyondNoise`).
+
+- **`facing`.** The head line starts at the head's place and points to `(sin turn × cos nod, sin nod, cos turn × cos nod)`; a
+  tilt does not move it. It is on when the line meets the screen's plane inside `area` (even-odd rule), and off when it meets
+  it elsewhere, runs along the plane, or points away from it.
+  - **Its error** is that of the direction as seen on the screen, in degrees: the larger of the turn's and the nod's error, the
+    largest error of the place as an angle at the head's distance to the screen's center, and the larger of the shape's
+    `zero_error_deg` for turn and nod; the root of the sum of their squares. Only this kind adds the zero: the others compare
+    differences, a place or a coarse turn.
+  - **The error decides only whether it is measured.** A line that meets the area is on even when its error could put it
+    outside, and one just outside is off though it could be inside. A task that must be sure makes its area smaller.
+  - **A provisional shape** (from video) is allowed. Its zero was marked on skin, not bone, and `zero_error_deg` does not hold
+    what that adds (`head-shape.md`): `facing` may then be off by more than its error says, by the same amount in every set.
+- **`head_in`.** On inside the box, its faces included. Its error is the largest of the three of the place.
+- **`head_still`.** Over the last `for_ms`, each of x, y, z, turn, nod and tilt (the angles the short way round) stayed within
+  its `within`, from lowest to highest. **Off** as soon as one moved by more than that and by 5 errors of a difference more (`5
+  × √2 × ` its largest error in that time). In between it cannot be told: not measured (11). It is on only when heads are known
+  over the whole time; before that it is not measured, with the lowest reason of the time, or 1 when there is none.
+- **`head_turning`.** The turn now against the oldest head of the last `window_ms`: `any` takes how far apart they are, the
+  short way round; `toward` and `away` how much nearer to, or farther from, the direction of the screen's center the turn is,
+  both seen from where the head is now. **On** when that is more than `faster_deg_s` times the time between them and 5 errors
+  of the difference more; not measured (11) between the two; else off. So a short window needs a faster turn: at 0.8 degrees of
+  error, 200 ms adds 28 degrees a second. A nod is no turn. With no earlier head in the window it is not measured, with the
+  lowest reason of the window, or 1.
+- **Neither is judged over a gap** longer than its time: what is on the other side of one is not compared.
+- **`turned`.** While the head is measured, on when its turn is `from_deg` or more to `side`, and off otherwise. **When no head
+  is found,** it is told from what is left, and both of these must hold:
+  - the last head measured well enough was turned by `from_deg` or more, at most `last_ms` ago;
+  - the side camera of that side sees more steady points of the head than the other side's: points of the shape, at or above
+    the `[head]`'s `likelihood_floor`, in a camera that was measured. So at least one is seen: **an empty chair is never
+    "turned away".**
+
+  Then that side is on and the other off. When they disagree, or one is missing, both sides are not measured, with the head's
+  reason. From about 168 degrees on both side cameras see as much of the simulated head, and it is not measured.
+- **Reasons, in this order:** every face camera blocked (10); no calibration (5); no shape or no `[head]` (6); the head's own;
+  too rough (11).
+- **When no face camera is due** in a set, all five keep their state, as below. One that is blocked is never due.
 
 ## When a signal is not measured, and why
 
@@ -85,8 +146,11 @@ A signal is **not measured** (state 2) when any input it reads is, and then says
 | 4 sound input | its sound feature is NaN |
 | 5 not calibrated | it reads a pair's 3D points: no rule reads them yet, even with a calibration (the plan's Call 15) |
 | 6 not set | its sound feature is NaN because the feature's band has no edges set |
-| 7 likelihood | a keypoint whose place it reads has a likelihood below `floor`, or a place or likelihood not finite |
-| 10 blocked | its camera's slot has status 6 (blocked) |
+| 7 likelihood | no head could be told from the points (`head-fit.md`); or a keypoint whose place it reads has a likelihood below `floor`, or a place or likelihood not finite |
+| 10 blocked | its camera's slot has status 6 (blocked); for the head's kinds, every face camera's |
+| 11 too rough | the head's error is above `error_most`, or too large to tell a movement from noise |
+
+The head's kinds have 1, 2, 3, 5, 6 and 7 from the head itself (`head-fit.md`).
 
 - **The lowest reason wins** when several hold at once. A camera that was not measured gives no keypoint, so the reason is
   then the camera's own and never "likelihood".
@@ -121,9 +185,12 @@ and `k_off = ceil(off_after_ms * rate_hz / 1000)`.
   in: a hold is as long in ms at every rate. It is met in a set that is judged, so at half rate up to two sets later than
   at full rate: one until the camera sees the change, one until it is due again.
 - **`moving` at a lower rate:** a set not due has no place, and a speed is always over the time between the two places it
-  is of. `window_ms` must reach the camera's picture before: at every second set of 100 a second, 20 ms or more. With less there
-  is never an earlier place, and the signal is never on. Nothing checks this yet; the program that reads the rig file and
-  the signal file together must.
+  is of. With a window that does not reach the camera's picture before there is never an earlier place, and "off" would say
+  what is not known.
+- **So a time that does not reach the picture before is refused at open,** by name, as `signal.<name>.window_ms`. `Signals` is
+  given how often each slot is due (the rig file's `every`), and `ceil(ms * rate_hz / 1000)` sets must be at least that: for
+  `moving` its own camera's; for `for_ms`, `last_ms` and `head_turning`'s `window_ms` the smallest `every` of the face cameras,
+  for between two sets with one due lie at most that many.
 
 ## Sound features
 
@@ -229,8 +296,8 @@ Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0
-unknown), `--heads` its head (the 56 bytes of a pulse record from `head_state` on). With `--head` the head fit (`head-fit.md`) finds
-each set's head from its keypoints, by `--calibration` (and `--rig`, its rig's cameras) and `--shape`, and writes it to that file
-as the same 56 bytes. With
+unknown). `--every` is how often each slot is due, and `--heads` has each set's head (the 56 bytes of a pulse record from
+`head_state` on). With `--head` the head fit (`head-fit.md`) finds each set's head from its keypoints, by `--calibration` (and
+`--rig`, its rig's cameras) and `--shape`, and writes it to that file as the same 56 bytes; the signals read that head. With
 `--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with `--day` as well,
 that file is saved with the session added. The records are the same bytes with and without them.

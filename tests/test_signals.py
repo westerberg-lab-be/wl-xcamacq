@@ -85,7 +85,7 @@ LICK = simsound.Tone("MIC", 1.0, 2.0, 900.0, 0.1)
 SOUND_EARLY = 2  # sets: a set's window reaches 10 ms + its exposure past its trigger
 
 
-@pytest.mark.parametrize("kind", signalsref.KINDS)
+@pytest.mark.parametrize("kind", [k for k in signalsref.KINDS if k not in signalsref.HEAD_KINDS])
 def test_each_rule_on_a_script(tmp_path, kind):
     """Each kind on a scripted run at 100/s: on within on_after_ms + 1 set of its onset, off within off_after_ms + 1
     set of its end. The onset is set 100 (1.0 s) and the end set 200 (2.0 s)."""
@@ -481,7 +481,7 @@ def test_the_contract_lists_every_kind_and_key():
 def test_a_rate_that_is_not_above_zero_is_refused():
     table = message.unpack(rp.FIXTURES.joinpath("signals", "table.bin").read_bytes(), {}).table
     with pytest.raises(ValueError):
-        signalsref.Signals(signalsref.load(rp.SIGNALS, table), 0)
+        signalsref.Signals(signalsref.load(rp.SIGNALS, table), 0, rp.EACH_SET)
 
 
 # ---- Helpers --------------------------------------------------------------------------------------------------------

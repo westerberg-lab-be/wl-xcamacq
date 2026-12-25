@@ -1,24 +1,26 @@
 # States and the animal's usual (version 1)
 
-Whether the animal is drowsy or restless, judged beside the camera program's path from image to signal, from what that
-path has already made (the page's design, `docs/superpowers/specs/2026-12-24-behavior-page-design.md`, §2.1 and §3).
+Whether the animal is drowsy, restless or looking away, judged beside the camera program's path from image to signal, from what
+that path has already made (the page's design, `docs/superpowers/specs/2026-12-24-behavior-page-design.md`, §2.1 and §3).
 **It only informs a person: no state acts on anything,** and nothing here changes a signal. The states go out in the
 page message (`page-message.md`), whose reasons (`why`) are used here.
 
 - **Its readings:** Python `wl_xspectator/statesref.py` (the reference, and the judge) and C++
-  `include/xspectator/states.hpp` (what runs). `tests/test_states.py` requires the same states, reasons, factors and
-  usual from both, set by set.
-- **Every number comes from the states file.** `tests/fixtures/states/example.toml` is a fixture; its numbers are
-  assumed.
+  `include/xspectator/states.hpp` (what runs). `tests/test_states.py` and
+  `tests/test_looking_away.py` require the same states, reasons, factors and usual from both, set by set.
+- **Every number comes from the states file.** `tests/fixtures/states/example.toml` is a fixture, and so is
+  `head.toml` beside it, with looking away; their numbers are assumed.
 - **Time is counted in sets:** a time is `ceil(ms × rate / 1000)` sets, as in `signals.md`. A set whose number is not
-  above the last one's is left out. A set that never came counts as a set not measured, why 8.
+  above the last one's is left out. A set that never came counts as a set not measured, why 8, for each camera that was due in
+  it.
 - **A set a camera is not due in** (status 5) is no information about it: neither measured nor not. **Every share below is
-  of the sets that were due**; every time is still counted in all sets. A set that never came counts as due, for nothing
-  says that it was not.
+  of the sets that were due**; every time is still counted in all sets. In a set that never came, a camera was due if the rig
+  file's `every` for its slot divides the set's number: `States` is given it. The sound is due in every set.
 
 ## The states file
 
-TOML; every key is required, and one not listed is refused, by name.
+TOML; every key is required, and one not listed is refused, by name. Only the table `[looking_away]` may be left out, for a rig
+without the head: that state is then not measured, not set (6).
 
 | Table | Key | Meaning |
 |---|---|---|
@@ -39,7 +41,10 @@ TOML; every key is required, and one not listed is refused, by name.
 | each movement | `name` | the source's name: 1 to 16 bytes, no control character, no two alike, not `shaking` |
 | | `camera`, `reference`, `floor` | as above |
 | | `keypoints` | one or more different keypoints of it |
-| | `window_ms` | above 0, at most 60000 |
+| | `window_ms` | above 0, at most 60000. One that does not reach the camera's picture before gives no value (why 8) |
+| `[looking_away]` | `hold_s` | above 0, at most 3600 |
+| | `facing` | a `facing` signal of the signal file whose `area` holds the whole screen: its four corners, each up to 5 mm further in, which is how well a calibration knows them |
+| | `turned` | two `turned` signals of the signal file, one a side |
 
 ## Drowsy
 
@@ -101,7 +106,25 @@ usual.
 
 ## Looking away
 
-Always not measured, why 5, until the stereo calibration; `out` and `usual` are empty.
+Whether the head has pointed away from the whole screen for `hold_s`. It is where the head points, **never where the eyes
+look**. It is judged from three named signals as they go out (`signals.md`, "The head"), so their holds and `error_most` count
+here too.
+
+- **A set is away** when `facing` is off or one of the `turned` is on, and **facing** when `facing` is on and neither `turned`
+  is.
+- **Else it is not known,** and the state is not measured, with the lowest reason of the signals that are not. A head measured
+  too roughly to say where its line meets the screen is one of these, though it is known not to be turned: that is not "facing".
+- **It begins** at a set that is away `hold_s` after the first of a run of them. A set that is facing ends the run and **ends
+  the state at once**.
+- **The run is dropped** when fewer than half of the sets due since its first are away; it begins again at this one. A set is
+  due when a face camera is.
+- **A gap:** the state comes back with the next known set, unless none was known for more than `hold_s`: then it is forgotten
+  and starts from off.
+- **A set no face camera is due in** is not judged: the state and all it says stay.
+- `from` names the signals that say so now, with no comparison and no factor; **`out`** those not measured now. After a turn
+  that hid the face, `from` is the `turned` signal and `facing` is out. `usual` is empty.
+- **Without a calibration** its signals are not measured, and so is it, why 5; without `[looking_away]`, why 6, with nothing
+  out.
 
 ## When a state began
 

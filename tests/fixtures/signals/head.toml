@@ -1,0 +1,91 @@
+# A TEST FIXTURE, NOT A LIST: every kind that reads the head (docs/contracts/signals.md), for the simulated head of
+# tests/fixtures/head and the calibration of tests/fixtures/calibration, whose screen is 597.6 x 336.2 mm. EVERY NUMBER IS
+# ASSUMED: no animal's head has been measured, and none ships. Every key is required; nothing has a default.
+
+[sound]
+window_ms = 10.0
+shaking_high_pass_hz = 5.0
+sentinel_tolerance_v = 0.05
+sentinel_hold_ms = 20.0
+
+[head]
+likelihood_floor = 0.5
+point_px = 2.0
+points_least = 6
+far_off = 5.0
+rounds_most = 200
+
+[signal.facing_screen]  # the whole screen and a little more
+kind = "facing"
+area = [[-320.0, -190.0], [320.0, -190.0], [320.0, 190.0], [-320.0, 190.0]]
+error_most = 4.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.facing_target]  # on the animal's right half
+kind = "facing"
+area = [[50.0, -100.0], [250.0, -100.0], [250.0, 100.0], [50.0, 100.0]]
+error_most = 4.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.still]
+kind = "head_still"
+within_mm = 10.0
+within_deg = 10.0
+for_ms = 200.0
+error_most = 2.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.in_place]
+kind = "head_in"
+box = [[-30.0, -30.0, -30.0], [30.0, 30.0, 30.0]]
+error_most = 3.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.turning]
+kind = "head_turning"
+faster_deg_s = 50.0
+window_ms = 200.0
+way = "any"
+error_most = 2.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.turning_toward]
+kind = "head_turning"
+faster_deg_s = 50.0
+window_ms = 200.0
+way = "toward"
+error_most = 2.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.turning_away]
+kind = "head_turning"
+faster_deg_s = 50.0
+window_ms = 200.0
+way = "away"
+error_most = 2.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.turned_left]
+kind = "turned"
+side = "left"
+from_deg = 60.0
+last_ms = 500.0
+error_most = 3.0
+on_after_ms = 0.0
+off_after_ms = 0.0
+
+[signal.turned_right]
+kind = "turned"
+side = "right"
+from_deg = 60.0
+last_ms = 500.0
+error_most = 3.0
+on_after_ms = 0.0
+off_after_ms = 0.0

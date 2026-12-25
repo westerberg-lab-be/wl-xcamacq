@@ -1,20 +1,21 @@
 // xspectator_replay: the C++ half of the Python tests of signals and sound (docs/contracts/signals.md, "The replay files").
 // tests/signals_replay.py writes the sets, runs this, and reads what it wrote; the Python judge must say the same.
 //
-//   xspectator_replay --signals FILE --table FILE --rate HZ --sets FILE --out FILE [--daq FILE --lag-ms MS]
-//                     [--steps FILE [--lab FILE] [--heads FILE]]
-//                     [--head FILE [--calibration FILE --rig FILE] [--shape FILE]]
+//   xspectator_replay --signals FILE --table FILE --rate HZ --every N,N,N,N,N --sets FILE --out FILE
+//                     [--daq FILE --lag-ms MS] [--steps FILE [--lab FILE]] [--heads FILE | --head FILE]
+//                     [--calibration FILE --rig FILE] [--shape FILE]
 //                     [--states FILE [--usual FILE --animal ID [--day YYYY-MM-DD]]]
 //
 // --table is a table message (wl_xspectator.message.pack_table). With --daq, the card's data file is played by FileDaq
 // into Sound, each set taking the blocks that arrived by its exposure's end plus the window and --lag-ms, and the
 // features in the sets file are not read. A setting the signal file gets wrong exits 2 and names it on stderr, first
-// on its own line. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
+// on its own line. --every is how often each slot is due. With --steps, the page's messages are written, one a line: the table, then each step `Steps` gives,
 // its three states not measured (no data). --lab holds each set's middle in lab time (i64 ns, 0 unknown), and
 // --heads its head, the 56 bytes of a pulse record (not measured without it). With --head,
 // HeadFit finds each set's head from its keypoints, the signal file's [head], the calibration (--rig is its rig's
 // cameras, a JSON list of {"role", "serial", "width_px", "height_px"}) and the head shape, and writes it there as those
-// 56 bytes; what is wrong at open exits 2 with its key, as above. With --states
+// 56 bytes. The signals and the states get that head, the calibration and the shape. What is wrong at open exits 2 with
+// its key, as above. With --states
 // (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
 // is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
 // saved at the end with this session added, unless its file could not be used. A test tool, never in a session.
@@ -27,6 +28,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -67,68 +69,54 @@ void put(std::ofstream& out, T v) {
 }
 
 int run(std::map<std::string, std::string>& args) {
-  for (const char* need : {"--signals", "--table", "--rate", "--sets", "--out"})
+  for (const char* need : {"--signals", "--table", "--rate", "--every", "--sets", "--out"})
     if (!args.count(need)) throw std::runtime_error(std::string("missing ") + need);
   const auto table = message::unpack_table(bytes_of(args["--table"]));
   if (!table) throw std::runtime_error(args["--table"] + ": not a table message");
-  SignalSet set;
-  try {
-    set = load_signals(args["--signals"], *table);
-  } catch (const SignalsError& e) {
-    std::cerr << e.key() << "\n" << e.what() << "\n";
-    return 2;
-  }
-  Signals signals(set, std::stod(args["--rate"]));
+  const double rate_hz = std::stod(args["--rate"]);
+  const SignalSet set = load_signals(args["--signals"], *table);
 
+  std::optional<Calibration> calibration;
+  std::optional<Shape> shape;
+  if (args.count("--calibration")) {
+    std::ifstream in(args["--rig"]);
+    const auto cameras = nlohmann::json::parse(in);
+    RigCameras rig;
+    for (std::size_t slot = 0; slot < rig.size(); ++slot) {
+      const auto& c = cameras.at(slot);
+      rig[slot] = {c.at("role").get<std::string>(), c.at("serial").get<std::string>(), c.at("width_px").get<int>(),
+                   c.at("height_px").get<int>()};
+    }
+    calibration = Calibration::load(args["--calibration"], rig);
+  }
+  if (args.count("--shape")) shape = Shape::load(args["--shape"]);
+  SignalsRig rig{{}, calibration ? &*calibration : nullptr, shape ? &*shape : nullptr};
+  std::istringstream every(args["--every"]);
+  for (auto& e : rig.every) {
+    std::string one;
+    std::getline(every, one, ',');
+    e = static_cast<std::uint32_t>(std::stoul(one));
+  }
   std::optional<HeadFit> head_fit;
   std::ofstream found_heads;
   if (args.count("--head")) {
-    try {
-      std::optional<Calibration> calibration;
-      std::optional<Shape> shape;
-      if (args.count("--calibration")) {
-        std::ifstream in(args["--rig"]);
-        const auto cameras = nlohmann::json::parse(in);
-        RigCameras rig;
-        for (std::size_t slot = 0; slot < rig.size(); ++slot) {
-          const auto& c = cameras.at(slot);
-          rig[slot] = {c.at("role").get<std::string>(), c.at("serial").get<std::string>(), c.at("width_px").get<int>(),
-                       c.at("height_px").get<int>()};
-        }
-        calibration = Calibration::load(args["--calibration"], rig);
-      }
-      if (args.count("--shape")) shape = Shape::load(args["--shape"]);
-      head_fit.emplace(calibration ? &*calibration : nullptr, shape ? &*shape : nullptr, set.head, *table);
-    } catch (const CalibrationError& e) {
-      std::cerr << e.key() << "\n" << e.what() << "\n";
-      return 2;
-    } catch (const HeadShapeError& e) {
-      std::cerr << e.key() << "\n" << e.what() << "\n";
-      return 2;
-    } catch (const HeadFitError& e) {
-      std::cerr << e.key() << "\n" << e.what() << "\n";
-      return 2;
-    }
+    head_fit.emplace(rig.calibration, rig.shape, set.head, *table);
     found_heads.open(args["--head"], std::ios::binary);
   }
+  Signals signals(set, rate_hz, rig);
 
   std::optional<States> judge;
   bool usual_ok = true;
   if (args.count("--states")) {
+    const StateSet states_set = load_states(args["--states"], *table, set);
+    Usual usual;
     try {
-      const StateSet states_set = load_states(args["--states"], *table, set.sound);
-      Usual usual;
-      try {
-        if (args.count("--usual")) usual = load_usual(args["--usual"], states_set, args["--animal"]);
-      } catch (const UsualError& e) {
-        std::cerr << e.what() << "\n";
-        usual_ok = false;
-      }
-      judge.emplace(states_set, std::move(usual), std::stod(args["--rate"]));
-    } catch (const StatesError& e) {
-      std::cerr << e.key() << "\n" << e.what() << "\n";
-      return 2;
+      if (args.count("--usual")) usual = load_usual(args["--usual"], states_set, args["--animal"]);
+    } catch (const UsualError& e) {
+      std::cerr << e.what() << "\n";
+      usual_ok = false;
     }
+    judge.emplace(states_set, std::move(usual), rate_hz, rig);
   }
 
   std::optional<daq::FileDaq> card;
@@ -156,7 +144,7 @@ int run(std::map<std::string, std::string>& args) {
   std::vector<float> f(features);
   std::vector<message::SignalState> states(count);
   Lines lines(set);
-  Steps steps(count, std::int64_t{page::kStepMs} * 1'000'000, table->head);
+  Steps steps(set, std::int64_t{page::kStepMs} * 1'000'000, table->head);
   std::vector<Line> drawn(count);
   const auto page_table = page::page_table(set, *table, 1);
   const std::uint32_t page_id = page::table_id(page_table);
@@ -210,7 +198,6 @@ int run(std::map<std::string, std::string>& args) {
           if (table->sound[i] == kFeatureNames[j]) f[i] = computed[j];
       }
     }
-    signals.step(number, k, std::span<const std::uint8_t, message::kSlots>(status), f, states);
     message::RecordView view;
     view.set = number;
     view.mid_rig_ns = start + (end - start) / 2;
@@ -224,6 +211,7 @@ int run(std::map<std::string, std::string>& args) {
       for (const auto* numbers : {&h.mm, &h.mm_error, &h.deg, &h.deg_error})
         for (const float v : *numbers) put(found_heads, v);
     }
+    signals.step(number, k, std::span<const std::uint8_t, message::kSlots>(status), view.head, f, states);
     view.status = status;
     for (std::size_t slot = 0, from = 0; slot < message::kSlots; ++slot) {
       const std::size_t n = table->cameras[slot].keypoints.size();
@@ -261,6 +249,11 @@ int run(std::map<std::string, std::string>& args) {
   return 0;
 }
 
+int refused(const auto& e) {
+  std::cerr << e.key() << "\n" << e.what() << "\n";
+  return 2;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -268,6 +261,16 @@ int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; i += 2) args[argv[i]] = argv[i + 1];
   try {
     return run(args);
+  } catch (const SignalsError& e) {
+    return refused(e);
+  } catch (const StatesError& e) {
+    return refused(e);
+  } catch (const CalibrationError& e) {
+    return refused(e);
+  } catch (const HeadShapeError& e) {
+    return refused(e);
+  } catch (const HeadFitError& e) {
+    return refused(e);
   } catch (const std::exception& e) {
     std::cerr << "xspectator_replay: " << e.what() << "\n";
     return 1;

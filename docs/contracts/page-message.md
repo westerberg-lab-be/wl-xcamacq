@@ -97,7 +97,7 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 - **`today_from_us`** is the lab time, in µs, from which its `"today"` counts: the start of the first minute kept of the
   source whose `today` began latest, of those judged. `null` when no `"today"` is in use, or when that lab time is
   unknown; never 0. A page says it only when it was later than the session's first minute.
-- `looking_away` has none of these yet: both lists are empty, and `today_from_us` is `null`.
+- `looking_away` names the head's signals in `from` and `out` (`states.md`); its `usual` is empty and `today_from_us` is `null`.
 - **`head`** is `null` only when the signals message's table names neither a head shape nor a calibration. Otherwise it is
   the object, measured or not:
   - `state` is 0 measured or 2 not measured, as that message's `head_state`, and never 1.
@@ -107,8 +107,9 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
     never `0.0`, which would say "exact".
   - `provisional` is true when the head shape is.
   - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
-    either state: a face is often lost by the turn, and then the side is told and no angle. It is always `null` until
-    the head's signals are built (the head tracking plan's Task 7).
+    either state: a face is often lost by the turn, and then the side is told and no angle. It is the side of
+    the `turned` signal (`signals.md`) that is on in the set the head is of; `null` when none is, when both are, or when the
+    signal file has no such signal.
   - **Not measured, `deg` and `deg_error` are `null`** and `why` says the reason: never the last value, and never a
     zero that reads as one.
   - The head's place in mm is not sent here; the signals message has it.
@@ -127,7 +128,8 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 | `inside`, `seen`, `apart`, `moving` | the lowest likelihood of the keypoints read, the reference pair included | `floor` | `confidence` |
 | `present` | the k-th highest likelihood, k = ceil(share × n), at least 1 | `floor` | `confidence` |
 | `sound` | the feature | `above` | `level` |
-| `any`, `all` | of the member chosen, below | that member's | `level` if every member's is, else `confidence` |
+| `facing`, `head_still`, `head_in`, `head_turning`, `turned` | none | none | `none` |
+| `any`, `all` | of the member chosen, below | that member's | leaving out members with `none`: `level` if every other's is, else `confidence`; `none` if no other is left |
 
 - **A camera that is not due** (status 5) keeps the line of the last set it was due in, marked as kept (`kept`), and gives
   its threshold and no value before the first. An `any` or `all` chooses among its members' lines, the kept ones too, and
@@ -139,7 +141,8 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 - **`any`, `all`:** of the members whose line is a confidence and that have a value now, the one with the least
   `value - threshold`, the first in `of` on a tie. A member that is itself an `any` or `all` stands for its own chosen
   member. With confidence members and none with a value: no value, and the first such member's threshold; a sound's
-  level is never drawn on a confidence line. With only sounds: the first member's level.
+  level is never drawn on a confidence line. With no confidence member: the first sound's level. A
+  member with no line is never chosen.
 - **The table's floors:** a keypoint's is the highest `floor` of the signals that read it (an `apart`'s or `moving`'s
   reference pair included), `null` for none. A signal on a pair reads no camera's keypoint.
 

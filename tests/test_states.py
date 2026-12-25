@@ -52,7 +52,7 @@ def _table(run) -> message.Table:
 
 def _set(run, path: Path, signal_file: Path = rp.SIGNALS) -> statesref.StateSet:
     table = _table(run)
-    return statesref.load_states(path, table, signalsref.load(signal_file, table).sound)
+    return statesref.load_states(path, table, signalsref.load(signal_file, table))
 
 
 def _inputs(run, db=0.0) -> rp.Inputs:
@@ -100,7 +100,7 @@ def _usual_file(tmp_path: Path, state_set, sessions=5, shaking=(1.0,), movement=
 def _messages(run, inputs, signal_set, table, judge, lab, said=None) -> list[bytes]:
     """The table and each step's message but the last, all of it Python; its signals are those `said`, or off."""
     page_table = linesref.page_table(signal_set, table, rp.STEPS_RUN)
-    lines, steps = linesref.Lines(signal_set), linesref.Steps(len(signal_set.rules), STEP_NS, table.head)
+    lines, steps = linesref.Lines(signal_set), linesref.Steps(signal_set, STEP_NS, table.head)
     cuts = np.cumsum([0] + [len(n) for n in run.names])
     out = [pagemsg.pack_table(page_table)]
     for i, number in enumerate(inputs.sets):
@@ -121,7 +121,7 @@ def _python(run, inputs, states_file: Path, lab, kind=statesref.States) -> list:
     """Each set's three states but the last set's, as this Python judge of an animal with no usual says them."""
     table = _table(run)
     signal_set = signalsref.load(rp.SIGNALS, table)
-    judge = kind(statesref.load_states(states_file, table, signal_set.sound), statesref.Usual(), run.rate_hz)
+    judge = kind(statesref.load_states(states_file, table, signal_set), statesref.Usual(), run.rate_hz, rp.signals_rig(run))
     return [pagemsg.unpack(m).states for m in _messages(run, inputs, signal_set, table, judge, lab)[1:]]
 
 
@@ -130,17 +130,17 @@ def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | Non
     """What C++ and Python both say: each set's three states but the last set's, and what C++ wrote on stderr."""
     table = _table(run)
     signal_set = signalsref.load(signal_file, table)
-    state_set = statesref.load_states(states_file, table, signal_set.sound)
+    state_set = statesref.load_states(states_file, table, signal_set)
     try:
         usual = statesref.load_usual(usual_file, state_set, ANIMAL) if usual_file else statesref.Usual()
         usable = True
     except statesref.UsualError:
         usual, usable = statesref.Usual(), False
-    judge = statesref.States(state_set, usual, run.rate_hz)
+    judge = statesref.States(state_set, usual, run.rate_hz, rp.signals_rig(run))
     steps_file = tmp_path / "steps.jsonl"
     lab = np.zeros(len(inputs.sets), np.int64) if lab_ns is None else lab_ns
     said = rp.cpp(tmp_path, signal_file, table, run.rate_hz, inputs, steps_file=steps_file, lab_ns=lab,
-                  states_file=states_file, usual_file=usual_file, day=day)
+                  states_file=states_file, usual_file=usual_file, day=day, every=rp.signals_rig(run).every)
 
     expected = _messages(run, inputs, signal_set, table, judge, lab, said)
     got = steps_file.read_bytes().splitlines()
@@ -199,7 +199,7 @@ def test_cpp_and_python_agree(tmp_path):
     assert errors == ""
     assert _of(states, 0) >= {(ON, 0), (OFF, 0), (NM, 1), (NM, 7)}
     assert _of(states, 1) >= {(ON, 0), (OFF, 0), (NM, 8), (NM, 1)}
-    assert _of(states, 2) == {(NM, 5)}
+    assert _of(states, 2) == {(NM, 6)}
     passed = {(s.source, s.against) for step in states for s in step[1].sources}
     assert passed >= {(n, a) for n in ("body_left", "body_right", "shaking") for a in ("sessions", "today")}
     assert {step[0].since_lab_us > 0 for step in states if step[0].state == ON} == {True, False}
@@ -336,9 +336,11 @@ def test_one_open_eye_of_a_camera_at_half_rate_is_not_drowsy(tmp_path):
     assert _of(states, 0) == {(OFF, 0)}
 
 
-def test_half_the_sets_means_half_of_those_due(tmp_path):
+@pytest.mark.parametrize("came", [True, False])
+def test_half_the_sets_means_half_of_those_due(tmp_path, came):
     """Cameras at half rate that lose a third of their frames have a third of all sets measured, but two thirds of those
-    due: the lids and the movement are judged as at full rate. With two thirds lost they are not."""
+    due: the lids and the movement are judged as at full rate. With two thirds lost they are not. The sets no camera is due in
+    say nothing, whether or not they came."""
     calm = dict(shaking=(1.0,), movement=(0.2,))  # above what the noise alone moves
     for lost, judged in ((1, True), (2, False)):
         run = _run(seconds=6.0, rig=rp.rig_with(dict.fromkeys((0, 1, 2, 3), 2)))
@@ -346,6 +348,9 @@ def test_half_the_sets_means_half_of_those_due(tmp_path):
         _shut_lids(run, inputs, 0, run.sets)
         for slot in range(4):
             _hide(inputs, slot, (inputs.sets % 2 == 0) & (inputs.sets // 2 % 3 < lost), 1)
+        if not came:
+            for name in ("sets", "start_ns", "end_ns", "status", "keypoints", "features"):
+                setattr(inputs, name, getattr(inputs, name)[::2])
         states = _judged(tmp_path, run, inputs, **calm)
         assert _of(states, 0, slice(HOLD + 10, None)) == ({(ON, 0), (NM, 1)} if judged else {(OFF, 0), (NM, 1)})
         assert _of(states, 1, slice(HOLD + 10, None)) == ({(OFF, 0)} if judged else {(NM, 1)})
@@ -685,7 +690,7 @@ def test_a_usual_of_other_settings_is_not_used(tmp_path):
         assert other.movement[0].settings != base.movement[0].settings, new
         assert (other.shaking_settings != base.shaking_settings) == ("hold_s" in new)
     names = signalsref.signal_names(rp.SIGNALS)
-    sound = signalsref.load(rp.SIGNALS, _table(run)).sound
+    sound = signalsref.load(rp.SIGNALS, _table(run))
     model = statesref.load_states(path, signalsref.table_of(run, names, model="truth@2"), sound)
     assert model.movement[0].settings != base.movement[0].settings
 

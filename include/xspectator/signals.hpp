@@ -1,6 +1,6 @@
 #pragma once
 
-// Named signals: keypoints and sound features to on, off or not measured, with the reason (design §4.4;
+// Named signals: keypoints, the head and sound features to on, off or not measured, with the reason (design §4.4;
 // docs/contracts/signals.md). wl_xspectator/signalsref.py is the reference reading and the judge.
 //
 // A signal file names each signal's rule and every number it needs; nothing defaults, and no list of signals ships
@@ -18,11 +18,24 @@
 
 #include "xspectator/head_fit.hpp"
 #include "xspectator/message.hpp"
+#include "xspectator/page_message.hpp"
 #include "xspectator/sound.hpp"
 
 namespace xspectator {
 
-enum class RuleKind : std::uint8_t { inside, apart, seen, present, moving, sound, any, all };
+enum class RuleKind : std::uint8_t {
+  inside, apart, seen, present, moving, sound, any, all, facing, head_still, head_in, head_turning, turned
+};
+/// The kinds that read the head.
+constexpr bool reads_head(RuleKind kind) noexcept { return kind >= RuleKind::facing; }
+
+enum class Way : std::uint8_t { any, toward, away };  // from the screen's center
+
+/// The longest time a head kind may look back over: each set in it is read again in every set.
+inline constexpr double kMostWindowMs = 60'000;
+/// A difference of two heads is a movement from this many of its own standard deviations on. Noise alone passes 5 less than
+/// once in a million differences; a window holds many of them.
+inline constexpr double kBeyondNoise = 5.0;
 
 /// One signal's rule, its names resolved against the table.
 struct Rule {
@@ -32,12 +45,19 @@ struct Rule {
   bool pair = false;  ///< it names a pair: its inputs are 3D points, which are not calibrated (why 5)
   std::vector<std::size_t> keypoints;     ///< indices into all keypoints, in table order
   std::array<std::size_t, 2> reference{};  ///< `apart` and `moving`: the reference pair's indices
-  std::vector<std::array<double, 2>> polygon;  ///< `inside`: x, y in px
+  /// `inside`: x, y in px; `facing`, its `area`: mm from the screen's center, x to the animal's right, y up
+  std::vector<std::array<double, 2>> polygon;
   std::size_t feature = 0;  ///< `sound`: its index in the table's features
   int band = 0;             ///< `sound`: the band its feature reads, 0 if none
   std::vector<std::size_t> of;  ///< `any`, `all`: the signals it combines, by index
   double floor = 0, on_after_ms = 0, off_after_ms = 0;
   double ratio = 0, share = 0, window_ms = 0, speed = 0, above = 0;
+  // The head's kinds.
+  double error_most = 0;  ///< a larger error is not measured (why 11): degrees; `head_in` mm; `head_still` both
+  double within_mm = 0, within_deg = 0, for_ms = 0, faster_deg_s = 0, from_deg = 0, last_ms = 0;
+  Way way = Way::any;
+  page::Side side = page::Side::left;
+  std::array<Vec3, 2> box{};  ///< `head_in`: its least and its most corner
 };
 
 /// A signal file, its rules in the table's order of signals, and its sound settings.
@@ -47,6 +67,7 @@ struct SignalSet {
   SoundSettings sound;
   std::size_t keypoints = 0;  ///< the table's keypoints, all cameras'
   std::size_t features = 0;   ///< the table's sound features
+  message::Table table;       ///< the one it was read against
   std::optional<double> pairs_floor;  ///< `[pairs] floor`: from this likelihood a keypoint gives a pair's 3D point
   std::optional<double> pairs_far_off;  ///< `[pairs] far_off`: by how many errors the two lines may miss each other
   std::optional<HeadSettings> head;  ///< `[head]`: how the head is fitted; without it there is no head
@@ -66,17 +87,38 @@ class SignalsError : public std::runtime_error {
 /// key that is missing, unknown or wrong, or a signal of the table the file does not define.
 SignalSet load_signals(const std::string& path, const message::Table& table);
 
+/// What the signals and the states need to know at open beside their files. Nothing defaults.
+struct SignalsRig {
+  std::array<std::uint32_t, message::kSlots> every;  ///< slot k takes a picture in each `every[k]`-th set, set 0 included
+  const Calibration* calibration;  ///< the ones the head is found with; null where there is none
+  const Shape* shape;
+};
+
+/// Throws std::invalid_argument if one is 0.
+void check_every(const std::array<std::uint32_t, message::kSlots>& every);
+
+/// The slots whose cameras the head is found from.
+std::vector<std::size_t> face_slots(const message::Table& table);
+
+/// Whether no face camera was due in this set. One that the stereoscope blocks is never due.
+bool no_face_due(std::span<const std::size_t> faces, std::span<const std::uint8_t, message::kSlots> status) noexcept;
+
+/// Whether the screen's four corners lie in the area, each taken `kScreenOffMm` toward the middle: a calibration
+/// knows them no better.
+bool covers_screen(const std::vector<std::array<double, 2>>& area, const Calibration& calibration);
+
 class Signals {
  public:
-  /// `rate_hz` is the cameras' set rate: it turns each `_ms` into sets. Throws std::invalid_argument if it is not
-  /// above 0.
-  Signals(const SignalSet& signals, double rate_hz);
+  /// `rate_hz` is the cameras' set rate: it turns each `_ms` into sets. Throws std::invalid_argument if it or an `every`
+  /// is not above 0, and SignalsError naming a window that does not reach its camera's picture before, or, when a signal
+  /// reads the head, a table that names another calibration or head shape. The calibration and the shape are copied.
+  Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig);
 
   /// Set `set`'s states, one per signal in table order. `keypoints` are every camera's in table order; `status` each
-  /// slot's (message::Status); `features` the table's sound features. Spans of the wrong size are inputs not measured.
+  /// slot's (message::Status); `head` the set's, from HeadFit; `features` the table's sound features. Spans of the wrong size are inputs not measured.
   /// A signal of which nothing it reads was due keeps its state, its reason and its hold.
   void step(std::uint64_t set, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
-            std::span<const float> features, std::span<message::SignalState> out) noexcept;
+            const message::Head& head, std::span<const float> features, std::span<message::SignalState> out) noexcept;
 
   /// Forgets every state and hold, and the counts of changes: a new run.
   void reset() noexcept;
@@ -106,9 +148,34 @@ class Signals {
   bool kept(std::size_t r, std::span<const message::Keypoint> keypoints,
             std::span<const std::uint8_t, message::kSlots> status) const noexcept;
   Raw raw(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
-          std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
+          std::span<const std::uint8_t, message::kSlots> status, const message::Head& head, std::span<const float> features,
           std::span<const message::SignalState> out) noexcept;
   Raw moving(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints) noexcept;
+
+  /// The head in a set that was judged: its place and angles with their errors, or why it was not measured.
+  struct Seen {
+    std::uint64_t set = 0;
+    bool used = false;
+    std::uint8_t why = 0;
+    std::array<double, 6> at{}, error{};  // x, y, z, mm; turn, nod, tilt, degrees
+  };
+  struct Heads {
+    std::vector<Seen> ring;  // `head_still` and `head_turning`: by set
+    std::uint64_t back = 0;  // how many sets the kind looks back
+    std::optional<std::uint64_t> last;  // `turned`: the last head measured well enough, its set and its turn
+    double turn = 0;
+  };
+  struct SideCamera {
+    std::size_t slot = 0;
+    std::vector<std::size_t> points;  // its keypoints that are points of the shape
+  };
+  Raw of_head(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
+              std::span<const std::uint8_t, message::kSlots> status, const message::Head& head) noexcept;
+  double error_of(const Rule& rule, const Seen& now) const noexcept;
+  Raw still(std::size_t r, const Seen& now) noexcept;
+  Raw turning(std::size_t r, const Seen& now) noexcept;
+  Raw face_lost(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
+                std::span<const std::uint8_t, message::kSlots> status, std::uint8_t why) const noexcept;
 
   std::vector<Rule> rules_;
   std::vector<std::size_t> order_;
@@ -120,6 +187,13 @@ class Signals {
   std::vector<std::uint8_t> kept_;  // in this set: nothing the signal reads was due
   std::vector<History> history_;
   std::vector<double> scratch_;  // the speeds whose median `moving` takes
+  std::vector<std::size_t> faces_;
+  std::array<SideCamera, 2> sides_;  // left, right
+  std::optional<Calibration> calibration_;
+  std::optional<Shape> shape_;
+  std::optional<double> floor_;  // [head] likelihood_floor
+  Vec3 screen_{};                // its center
+  std::vector<Heads> heads_;
 };
 
 }  // namespace xspectator

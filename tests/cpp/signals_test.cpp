@@ -43,6 +43,9 @@ std::string fixture_text() {
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
+/// Every camera due in every set, no calibration and no head shape: only for the tests that are of none of them.
+const SignalsRig kEachSet{{1, 1, 1, 1, 1}, nullptr, nullptr};
+
 struct Folder {
   Folder() : path(fs::temp_directory_path() / ("xspectator-signals-" + std::to_string(reinterpret_cast<std::uintptr_t>(this)))) {
     fs::create_directories(path);
@@ -196,7 +199,7 @@ struct Inputs {
 
 TEST(Signals, AllocatesNothingWhenStepping) {
   const auto table = fixture_table();
-  Signals signals(load_signals((kFixtures / "example.toml").string(), table), 100);
+  Signals signals(load_signals((kFixtures / "example.toml").string(), table), 100, kEachSet);
   Inputs in(table);
   std::vector<SignalState> out(table.signals.size());
   CountAllocations counted;
@@ -205,7 +208,7 @@ TEST(Signals, AllocatesNothingWhenStepping) {
     in.keypoints[(set * 7) % in.keypoints.size()].likelihood = set % 3 ? 1.0f : 0.1f;
     in.status[set % message::kSlots] = static_cast<std::uint8_t>(set % 7);
     in.features[set % in.features.size()] = set % 11 ? -20.0f : std::numeric_limits<float>::quiet_NaN();
-    signals.step(set, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
+    signals.step(set, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), {}, in.features, out);
   }
   EXPECT_EQ(counted.count(), 0U);
 }
@@ -213,12 +216,12 @@ TEST(Signals, AllocatesNothingWhenStepping) {
 TEST(Signals, AHoldAGapAndTheLowestReason) {
   const auto table = fixture_table();
   const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);
-  Signals signals(set, 100);  // hand_up_left: on after 30 ms (3 sets), off after 50 ms (5 sets)
+  Signals signals(set, 100, kEachSet);  // hand_up_left: on after 30 ms (3 sets), off after 50 ms (5 sets)
   Inputs in(table);
   const std::size_t hand = set.rules[0].keypoints[0];
   std::vector<SignalState> out(table.signals.size());
   const auto step = [&](std::uint64_t s) {
-    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
+    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), {}, in.features, out);
     return out[0];
   };
   in.keypoints[hand] = {40.0f, 10.0f, 1.0f};  // inside its polygon from set 0
@@ -246,7 +249,7 @@ TEST(Signals, AHoldAGapAndTheLowestReason) {
 TEST(Signals, ASetNotDueKeepsTheStateTheReasonAndTheHold) {
   const auto table = fixture_table();
   const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);
-  Signals signals(set, 100);  // hand_up_left: on after 30 ms (3 sets), off after 50 ms (5 sets)
+  Signals signals(set, 100, kEachSet);  // hand_up_left: on after 30 ms (3 sets), off after 50 ms (5 sets)
   Inputs in(table);
   const std::size_t hand = set.rules[0].keypoints[0];
   std::vector<SignalState> out(table.signals.size());
@@ -254,7 +257,7 @@ TEST(Signals, ASetNotDueKeepsTheStateTheReasonAndTheHold) {
     in.status[2] = status;
     const float nan = std::numeric_limits<float>::quiet_NaN();
     in.keypoints[hand] = status == 0 ? Keypoint{40.0f, 10.0f, 1.0f} : Keypoint{nan, nan, 0.0f};
-    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
+    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), {}, in.features, out);
     return out[0];
   };
   const auto is = [](const SignalState& s, int state, int why, int changes) {
@@ -276,7 +279,7 @@ TEST(Signals, ASetNotDueKeepsTheStateTheReasonAndTheHold) {
 TEST(Signals, RefusesARateThatIsNotAboveZero) {
   const auto table = fixture_table();
   const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);
-  EXPECT_THROW(Signals(set, 0), std::invalid_argument);
+  EXPECT_THROW(Signals(set, 0, kEachSet), std::invalid_argument);
 }
 
 }  // namespace

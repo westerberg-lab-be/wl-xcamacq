@@ -1,0 +1,528 @@
+"""The signals that read the head (docs/contracts/signals.md, "The head"), in C++ and in the Python judge, which must say the
+same of every set: each kind on, off and not measured, at the edges of its numbers (tests/fixtures/signals/head.toml). The
+heads are scripted or random, and one test takes them from `HeadFit`. All of it is simulated."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import head_replay as hr
+import signals_replay as rp
+import test_calibration as tc
+from test_signals import _refused_alike, _sections, _with, _without
+from wl_xspectator import linesref, message, pagemsg, signalsref, simrig
+from wl_xspectator.message import Status, Why
+
+SIGNALS = rp.FIXTURES / "signals" / "head.toml"
+NAMES = signalsref.signal_names(SIGNALS)
+RATE = 100.0
+OFF, ON, NM = 0, 1, 2
+ONE = (1,) * message.SLOTS
+RIG = signalsref.SignalsRig(ONE, tc.example(), hr.HEAD.shape)
+ZERO = max(hr.HEAD.shape.zero_error_deg[:2])
+LEFT, RIGHT, FRONT = hr.FACES
+
+
+def the_table(names=NAMES) -> message.Table:
+    return replace(hr.table(), signals=tuple(names))
+
+
+def head(x=0.0, y=0.0, z=0.0, turn=0.0, nod=0.0, tilt=0.0, mm_error=0.2, deg_error=0.8) -> message.Head:
+    numbers = [tuple(float(np.float32(v)) for v in three)
+               for three in ((x, y, z), (mm_error,) * 3, (turn, nod, tilt), (deg_error,) * 3)]
+    return message.Head(0, 0, 0, 0b10011, 20, 0, *numbers)
+
+
+def none(why=Why.LIKELIHOOD) -> message.Head:
+    return message.Head(NM, int(why))
+
+
+@dataclass
+class Script:
+    """Heads, what the face cameras see of heads placed alike (`seen`, else the heads themselves), and each set's number."""
+
+    heads: list
+    points: np.ndarray
+    status: np.ndarray
+    sets: np.ndarray
+
+    def without(self, sets) -> Script:
+        keep = np.ones(len(self.heads), bool)
+        keep[sets] = False
+        return Script([h for h, k in zip(self.heads, keep) if k], self.points[keep], self.status[keep], self.sets[keep])
+
+
+def script(heads, seen=None, status=None) -> Script:
+    """`seen`: per set the turn of the head the cameras see, or None for an empty chair; else that of the head."""
+    turns = [h.deg[0] if h.state == OFF else None for h in heads] if seen is None else list(seen)
+    drawn = hr.draw(np.array([[0, 0, 0, 0.0 if t is None else t, 0, 0] for t in turns], float))
+    drawn.seen[[t is None for t in turns]] = False
+    if status is not None:
+        drawn.status[:] = status
+    return Script(list(heads), hr.keypoints(drawn), drawn.status, np.arange(len(heads)))
+
+
+def inputs_of(s: Script) -> rp.Inputs:
+    start = s.sets.astype(np.int64) * round(1e9 / RATE)
+    return rp.Inputs(s.sets.astype(np.uint64), start, start + 1_000_000, s.status, s.points,
+                     np.zeros((len(s.sets), 0), np.float32))
+
+
+def judge(tmp_path: Path, s: Script, path: Path = SIGNALS, every=ONE, more=(), **options) -> dict[str, list[tuple[int, int]]]:
+    """What both say of each signal, set by set: (state, why)."""
+    table = the_table(signalsref.signal_names(path))
+    inputs = inputs_of(s)
+    said = rp.cpp(tmp_path, path, table, RATE, inputs, heads=s.heads, every=every, more=[*hr.head_files(tmp_path), *more],
+                  **options)
+    rp.assert_same(said, rp.python(signalsref.load(path, table), RATE, inputs, heads=s.heads, rig=replace(RIG, every=every)))
+    return {name: list(zip(said.state[:, k].tolist(), said.why[:, k].tolist())) for k, name in enumerate(table.signals)}
+
+
+def changed(tmp_path: Path, *settings) -> Path:
+    text = SIGNALS.read_text()
+    for section, key, value in settings:
+        text = _with(text.replace(f"[signal.{section}]  #", f"[signal.{section}]\n#"), f"signal.{section}", key, value)
+    path = tmp_path / "signals.toml"
+    path.write_text(text)
+    return path
+
+
+# ---- facing ---------------------------------------------------------------------------------------------------------
+
+
+def turn_to(x: float) -> float:
+    """The turn of a head at the origin whose line meets the screen `x` mm to the animal's right."""
+    return -math.degrees(math.atan2(x, 570.0))
+
+
+@pytest.mark.parametrize("turn, nod, screen, target", [
+    (0.0, 0.0, ON, OFF),
+    (turn_to(50.1), 0.0, ON, ON), (turn_to(49.9), 0.0, ON, OFF),
+    (turn_to(249.9), 0.0, ON, ON), (turn_to(250.1), 0.0, ON, OFF),
+    (turn_to(-150.0), 0.0, ON, OFF),  # its left, not its right
+    (turn_to(319.9), 0.0, ON, OFF), (turn_to(320.1), 0.0, OFF, OFF),
+    (0.0, math.degrees(math.atan2(189.9, 570.0)), ON, OFF), (0.0, math.degrees(math.atan2(190.1, 570.0)), OFF, OFF),
+    (90.0, 0.0, OFF, OFF), (120.0, 0.0, OFF, OFF), (180.0, 0.0, OFF, OFF),  # along the screen, and away from it
+])
+def test_facing_is_where_the_head_line_meets_the_screen(tmp_path, turn, nod, screen, target):
+    said = judge(tmp_path, script([head(turn=turn, nod=nod), head(turn=turn, nod=nod, tilt=30.0)]))
+    assert said["facing_screen"] == [(screen, 0)] * 2, "a tilt does not move the line"
+    assert said["facing_target"] == [(target, 0)] * 2
+
+
+def test_facing_starts_from_where_the_head_is(tmp_path):
+    """Straight ahead from 100 mm to the animal's right (x to its left) is 100 mm to the right on the screen."""
+    said = judge(tmp_path, script([head(x=-100.0), head(x=100.0)]))
+    assert said["facing_target"] == [(ON, 0), (OFF, 0)]
+
+
+def test_facing_counts_every_error_and_only_measures_with_it(tmp_path):
+    """The angle's, the place's and the shape's zero, together against 4 degrees. One at the area's edge that could be
+    outside is still on."""
+    place = 10.0
+    least = math.sqrt(4.0**2 - ZERO**2)
+    both = math.sqrt(4.0**2 - ZERO**2 - math.degrees(math.atan2(place, 570.0)) ** 2)
+    edge = turn_to(50.1)
+    heads = [head(turn=edge, mm_error=0.0, deg_error=least - 0.001), head(turn=edge, mm_error=0.0, deg_error=least + 0.001),
+             head(mm_error=place, deg_error=both - 0.001), head(mm_error=place, deg_error=both + 0.001),
+             head(turn=120.0, mm_error=0.0, deg_error=least + 0.001)]
+    said = judge(tmp_path, script(heads))
+    assert said["facing_target"] == [(ON, 0), (NM, 11), (OFF, 0), (NM, 11), (NM, 11)]
+    # The turn's and the nod's errors, the larger of the two; the tilt's says nothing of the line.
+    one = [replace(head(), deg_error=e) for e in ((4.0, 0.5, 0.5), (0.5, 4.0, 0.5), (0.5, 0.5, 4.0))]
+    assert judge(tmp_path, script(one))["facing_target"] == [(NM, 11), (NM, 11), (OFF, 0)]
+
+
+# ---- head_in --------------------------------------------------------------------------------------------------------
+
+
+def test_in_place_is_inside_the_box_its_faces_included(tmp_path):
+    heads = [head()] + [head(**{axis: sign * at}) for axis in "xyz" for sign in (-1, 1) for at in (30.0, 30.01)]
+    said = judge(tmp_path, script(heads))
+    assert said["in_place"] == [(ON, 0)] + [(ON, 0), (OFF, 0)] * 6
+    assert judge(tmp_path, script([head(mm_error=3.0), head(mm_error=3.01)]))["in_place"] == [(ON, 0), (NM, 11)]
+
+
+def test_a_boxs_corners_may_come_in_any_order(tmp_path):
+    path = changed(tmp_path, ("in_place", "box", "[[30.0, -30.0, 30.0], [-30.0, 30.0, -30.0]]"))
+    assert judge(tmp_path, script([head(), head(z=31.0)]), path)["in_place"] == [(ON, 0), (OFF, 0)]
+
+
+# ---- head_still -----------------------------------------------------------------------------------------------------
+
+
+def test_still_holds_once_the_head_is_known_for_its_time(tmp_path):
+    said = judge(tmp_path, script([head(turn=179.0 if s % 2 else -179.0) for s in range(40)]))["still"]
+    assert said == [(NM, 1)] * 20 + [(ON, 0)] * 20, "two degrees the short way round, over the jump of the turn"
+
+
+@pytest.mark.parametrize("number", ["x", "y", "z", "turn", "nod", "tilt"])
+def test_a_movement_ends_still_only_beyond_what_noise_gives(tmp_path, number):
+    """10 mm or degrees may pass; up to 5 errors of the difference more it cannot be told; then it has moved. It has until
+    the head before the movement is older than for_ms."""
+    error = {"mm_error": 0.8, "deg_error": 0.8}
+    noise = 5 * math.sqrt(2) * 0.8
+    for by, after in ((9.99, (ON, 0)), (10.01, (NM, 11)), (10 + noise - 0.01, (NM, 11)), (10 + noise + 0.01, (OFF, 0))):
+        heads = [head(**error)] * 30 + [head(**{number: by}, **error)] * 30
+        said = judge(tmp_path, script(heads, seen=[0.0] * 60))["still"]
+        assert said[20:30] == [(ON, 0)] * 10
+        assert set(said[30:50]) == {after}, by
+        assert said[50:] == [(ON, 0)] * 10, "still again, where it is now"
+
+
+def test_a_slow_drift_is_seen_over_the_whole_time(tmp_path):
+    said = judge(tmp_path, script([head(x=1.0 * s) for s in range(60)]))["still"]
+    assert set(said[25:]) == {(OFF, 0)}, "20 mm in 200 ms, though 1 mm a set"
+
+
+def test_still_is_not_judged_over_a_gap_longer_than_its_time(tmp_path):
+    rest = script([head()] * 100)
+    said = judge(tmp_path, rest.without(slice(40, 59)))["still"]  # 40 comes 20 sets after 39: just within
+    assert set(said[20:]) == {(ON, 0)}
+    said = judge(tmp_path, rest.without(slice(40, 60)))["still"]
+    assert said[39:61] == [(ON, 0)] + [(NM, 1)] * 20 + [(ON, 0)]
+    lost = script([none() if 40 <= s < 60 else head() for s in range(100)], seen=[0.0] * 100)
+    said = judge(tmp_path, lost)["still"]
+    assert said[40:81] == [(NM, 7)] * 40 + [(ON, 0)], "the reason it was lost, until it is known for its time again"
+
+
+# ---- head_turning ---------------------------------------------------------------------------------------------------
+
+
+def ramp(rate: float, start=0.0, sets=60, **more) -> list:
+    return [head(turn=(start + rate * s / RATE + 180) % 360 - 180, **more) for s in range(sets)]
+
+
+def test_turning_is_faster_than_its_number_and_than_noise(tmp_path):
+    """Over 200 ms, 50 degrees a second is 10 degrees; the noise of two heads adds 5 of the difference's errors."""
+    noise = 5 * math.sqrt(2) * 0.8 / 0.2  # degrees a second
+    for rate, then in ((49.9, (OFF, 0)), (50.1, (NM, 11)), (50 + noise - 0.1, (NM, 11)), (50 + noise + 0.1, (ON, 0))):
+        for way in (1, -1):
+            said = judge(tmp_path, script(ramp(way * rate, start=170.0), seen=[0.0] * 60))["turning"]
+            assert said[0] == (NM, 1), "one head says nothing of turning"
+            assert set(said[20:]) == {then}, rate
+
+
+def test_toward_and_away_are_from_the_screens_center(tmp_path):
+    there = script(ramp(-200.0, start=60.0, sets=61))  # from 60 left, past the center at set 30, to 60 right
+    said = judge(tmp_path, there)
+    assert set(said["turning"][20:]) == {(ON, 0)}
+    assert set(said["turning_toward"][20:31]) == {(ON, 0)} == set(said["turning_away"][50:])
+    assert set(said["turning_toward"][50:]) == {(OFF, 0)} == set(said["turning_away"][20:31])
+    aside = script([replace(h, mm=(-300.0, 0.0, 0.0)) for h in ramp(200.0, start=0.0, sets=12)])
+    said = judge(tmp_path, aside)  # from the animal's right the center is to the left: +27.8 degrees
+    assert said["turning_toward"][11] == (ON, 0) and said["turning_away"][11] == (OFF, 0)
+
+
+def test_turning_is_not_judged_over_a_gap_longer_than_its_window(tmp_path):
+    moving = script(ramp(200.0, start=-100.0, sets=60), seen=[0.0] * 60)
+    assert judge(tmp_path, moving.without(slice(21, 40)))["turning"][21] == (ON, 0)  # 20 sets after
+    assert judge(tmp_path, moving.without(slice(21, 41)))["turning"][21] == (NM, 1)  # 21
+    heads = ramp(200.0, start=-100.0, sets=60)
+    heads[20:45] = [none()] * 25
+    said = judge(tmp_path, script(heads, seen=[0.0] * 60))["turning"]
+    assert said[20:46] == [(NM, 7)] * 26, "with no head in the window it is not known, never off"
+
+
+def test_a_resting_head_with_the_claimed_noise_neither_moves_nor_turns(tmp_path):
+    """Ten simulated minutes at rest, each number off by its claimed error: still, and not turning, in every set. An error
+    that large would pass 10 degrees in 200 ms by itself now and then, had it not been allowed for."""
+    rng = np.random.default_rng(3)
+    n = 60_000
+    off = rng.normal(0, 1, (n, 6)) * 1.9
+    heads = [head(*o, mm_error=1.9, deg_error=1.9) for o in off]
+    quiet = script([head()] * 1)
+    many = Script(heads, np.repeat(quiet.points, n, axis=0), np.repeat(quiet.status, n, axis=0), np.arange(n))
+    said = judge(tmp_path, many)
+    assert {state for name in ("still", "turning", "turning_toward", "turning_away") for state, _ in said[name][20:]
+            if name != "still" or state != ON} <= {OFF, NM}
+    assert (OFF, 0) not in said["still"][20:], "noise is no movement"
+    for name in ("turning", "turning_toward", "turning_away"):
+        assert (ON, 0) not in said[name], "noise is no turning"
+    assert (NM, 11) in said["turning"], "the noise alone did pass 10 degrees"
+
+
+# ---- turned ---------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("sign, on, off", [(1, "turned_left", "turned_right"), (-1, "turned_right", "turned_left")])
+def test_a_face_lost_after_a_turn_is_turned_away_to_that_side(tmp_path, sign, on, off):
+    heads = [head(turn=sign * 59.9), head(turn=sign * 60.1), head(turn=sign * 100.0)] + [none()] * 60
+    said = judge(tmp_path, script(heads, seen=[sign * 59.9, sign * 60.1, sign * 100.0] + [sign * 120.0] * 60))
+    assert said[on][:3] == [(OFF, 0), (ON, 0), (ON, 0)] and said[off][:3] == [(OFF, 0)] * 3
+    assert said[on][3:53] == [(ON, 0)] * 50 and said[off][3:53] == [(OFF, 0)] * 50, "the last direction is 500 ms old"
+    assert said[on][53:] == [(NM, 7)] * 10 == said[off][53:], "and now older"
+
+
+@pytest.mark.parametrize("why, last, seen, status", [
+    ("the last direction was not far enough", 59.0, 120.0, None),
+    ("the cameras see the other side", 80.0, -120.0, None),
+    ("an empty chair", 80.0, None, None),
+    ("both side cameras see as much", 80.0, "front", None),
+    ("the side camera is lost", 80.0, 120.0, (2, 0, 5, 5, 0)),
+    ("no direction before it", None, 120.0, None),
+])
+def test_without_evidence_it_is_not_turned_away(tmp_path, why, last, seen, status):
+    first = none() if last is None else head(turn=last)
+    s = script([first, none()], seen=[last, None if seen == "front" else seen])
+    if seen == "front":  # one point in each side camera, at the floor
+        for slot in (LEFT, RIGHT):
+            s.points[1, _point(slot, "nose")] = (100.0, 100.0, 0.5)
+    if status is not None:
+        s.status[1] = status
+    said = judge(tmp_path, s)
+    assert said["turned_left"][1] == said["turned_right"][1] == (NM, 7), why
+
+
+def _point(slot: int, name: str) -> int:
+    before = sum(len(hr.HEAD.shape.names) for k in hr.FACES if k < slot)
+    return before + hr.HEAD.shape.names.index(name)
+
+
+def test_one_steady_point_is_enough_and_an_unsteady_one_is_not(tmp_path):
+    for likelihood, state in ((0.5, ON), (0.49, NM)):
+        s = script([head(turn=80.0), none()], seen=[80.0, None])
+        s.points[1, _point(LEFT, "ear_l")] = (100.0, 100.0, likelihood)
+        assert judge(tmp_path, s)["turned_left"][1][0] == state
+
+
+def test_a_head_too_rough_gives_no_side_and_no_last_direction(tmp_path):
+    said = judge(tmp_path, script([head(turn=80.0, deg_error=3.01), none()], seen=[80.0, 120.0]))
+    assert said["turned_left"] == [(NM, 11), (NM, 7)] == said["turned_right"]
+
+
+# ---- What all of them share -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("why", [Why.CAMERA, Why.LAMP, Why.MODEL, Why.LIKELIHOOD])
+def test_a_head_not_measured_is_said_with_its_reason(tmp_path, why):
+    said = judge(tmp_path, script([head()] * 30 + [none(why)] * 3))
+    assert {name: set(said[name][30:]) for name in NAMES} == {name: {(NM, int(why))} for name in NAMES}
+
+
+def test_a_blocked_face_is_blocked_whatever_the_head_says(tmp_path):
+    status = np.array([[6, 6, 5, 5, 6]] * 3, np.uint8)
+    for said_of_it in (none(Why.CAMERA), head(turn=80.0)):
+        said = judge(tmp_path, script([said_of_it] * 3, seen=[80.0] * 3, status=status))
+        assert {pair for name in NAMES for pair in said[name]} == {(NM, 10)}
+
+
+def test_a_set_no_face_camera_is_due_in_keeps_every_state(tmp_path):
+    """Every face camera on each second set, or on each second with one blocked for good: as at full rate."""
+    turn = [40.0 * math.sin(s / 15) for s in range(120)]
+    full = judge(tmp_path, script([head(turn=t) for t in turn]))
+    for idle in ((5, 5, 5, 5, 5), (6, 5, 5, 5, 5)):
+        s = script([head(turn=t) if k % 2 == 0 else none(Why.CAMERA) for k, t in enumerate(turn)], seen=turn)
+        s.status[1::2] = idle
+        s.status[::2, 0] = idle[0] if idle[0] == 6 else 0
+        said = judge(tmp_path, s, every=(2, 2, 1, 1, 2))
+        for name in NAMES:
+            assert said[name][1::2] == said[name][::2], name
+        assert said["facing_target"][::2] == full["facing_target"][::2]
+
+
+def test_without_a_calibration_or_a_shape_nothing_is_measured(tmp_path):
+    bare = replace(the_table(), head=message.HeadEntry())
+    s = script([none(Why.NOT_CALIBRATED)] * 3, seen=[0.0] * 3)
+    said = rp.cpp(tmp_path, SIGNALS, bare, RATE, inputs_of(s), heads=s.heads)
+    rp.assert_same(said, rp.python(signalsref.load(SIGNALS, bare), RATE, inputs_of(s), heads=s.heads))
+    assert (said.state == NM).all() and (said.why == 5).all()
+
+
+def test_random_heads_are_judged_alike(tmp_path):
+    """Two minutes of a head that wanders, stops, is lost, blocked, too rough, seen from behind and not due, with sets that
+    never came and the holds of the signal file changed: C++ and Python say the same of every set, and each kind is on, off
+    and not measured for more than one reason."""
+    rng = np.random.default_rng(8)
+    n = 12_000
+    speed = np.repeat(rng.choice([0.0, 0.0, 0.3, 1.5], n // 100), 100)
+    turn = np.cumsum(speed * np.repeat(rng.choice([-1, 1], n // 100), 100) + rng.normal(0, 0.05, n))
+    turn = (turn + 180) % 360 - 180
+    place = np.cumsum(rng.normal(0, 1, (n, 3)) * speed[:, None], axis=0)
+    place = 60 * np.sin(place / 60)
+    error = np.repeat(rng.choice([0.3, 0.8, 1.8, 5.0], n // 50, p=[0.4, 0.4, 0.15, 0.05]), 50)
+    gone = np.abs(turn) > 110
+    gone |= np.repeat(rng.random(n // 40) < 0.05, 40)
+    heads = [none(rng.choice([1, 2, 7])) if g else head(*p, t, 10 * math.sin(k / 90), 5 * math.sin(k / 70), e, e)
+             for k, (g, p, t, e) in enumerate(zip(gone, place, turn, error))]
+    s = script(heads, seen=[None if g and rng.random() < 0.1 else t for g, t in zip(gone, turn)])
+    s.status[np.arange(n) % 3 > 0, 0] = 5
+    s.status[np.arange(n) % 2 > 0, 1] = 5
+    s.status[np.arange(n) % 2 > 0, 4] = 5
+    s.status[5000:5200, [0, 1, 4]] = 6
+    s.points[s.status[:, 0] != 0, :11] = (math.nan, math.nan, 0)
+    s = s.without(np.flatnonzero(rng.random(n) < 0.02))
+    path = changed(tmp_path, *((name, key, ms) for name in ("facing_target", "turning", "still")
+                               for key, ms in (("on_after_ms", "30.0"), ("off_after_ms", "50.0"))))
+    said = judge(tmp_path, s, path, every=(3, 2, 1, 1, 2))
+    for name in NAMES:
+        assert {state for state, _ in said[name]} == {OFF, ON, NM}, name
+        assert {why for _, why in said[name]} >= {0, 1, 7, 10, 11}, name
+
+
+def test_a_set_number_that_jumps_back_begins_again(tmp_path):
+    s = script([head()] * 60)
+    s.sets = np.concatenate([np.arange(100, 130), np.arange(5, 35)])
+    said = judge(tmp_path, s)["still"]
+    assert said[29] == (ON, 0) and said[30:50] == [(NM, 1)] * 20 and said[50] == (ON, 0)
+    # Nor do the old ones come back where the new sets leave a number out.
+    s = script([head(x=50.0)] * 30 + [head()] * 60)
+    s.sets = np.concatenate([np.arange(100, 130), np.arange(80, 140)])
+    said = judge(tmp_path, s.without(slice(50, 55)))["still"]
+    assert set(said[50:]) == {(ON, 0)}
+
+
+def test_the_signals_get_the_head_that_the_fit_finds(tmp_path):
+    """A head turned from ahead to 160 degrees left, drawn in the cameras, fitted, and named: facing, then not, then turned
+    away while the fit has lost it."""
+    turn = np.concatenate([np.zeros(40), np.arange(0, 160, 2.0), np.full(20, 160.0)])
+    drawn = hr.draw(np.array([[0, 0, 0, t, 0, 0] for t in turn]))
+    drawn = drawn.moved(np.random.default_rng(2).normal(0, 2, drawn.pixels.shape))
+    s = Script([], hr.keypoints(drawn), drawn.status, np.arange(len(turn)))
+    table = the_table()
+    said = rp.cpp(tmp_path, SIGNALS, table, RATE, inputs_of(s),
+                  more=[*hr.head_files(tmp_path), "--head", tmp_path / "found.bin"])
+    found = np.frombuffer((tmp_path / "found.bin").read_bytes(), hr.FOUND)
+    heads = [message.Head(*(int(f[k]) for k in ("state", "why", "flags", "cameras", "used", "left_out")),
+                          *(tuple(f[k].tolist()) for k in ("mm", "mm_error", "deg", "deg_error"))) for f in found]
+    rp.assert_same(said, rp.python(signalsref.load(SIGNALS, table), RATE, inputs_of(s), heads=heads, rig=RIG))
+    state = {name: said.state[:, k] for k, name in enumerate(table.signals)}
+    assert (state["facing_screen"][:40] == ON).all() and (state["still"][20:40] == ON).all()
+    assert (state["facing_screen"][60:100] == OFF).all() and (state["turning"][65:100] == ON).all()
+    assert found["state"][-1] == NM and state["turned_left"][-1] == ON and state["turned_right"][-1] == OFF
+
+
+# ---- The page -------------------------------------------------------------------------------------------------------
+
+
+def test_the_page_has_the_side_and_no_line(tmp_path):
+    """A step of 50 ms has 5 sets. The side is that of the head
+    the step shows, also of one not measured; the head's signals have no line."""
+    heads = [head()] * 5 + [head(turn=80.0)] * 5 + [none()] * 60 + [head()] * 5 + [none()] * 5
+    s = script(heads, seen=[0.0] * 5 + [80.0] * 5 + [120.0] * 60 + [0.0] * 5 + [None] * 5)
+    path = tmp_path / "with_any.toml"
+    path.write_text(SIGNALS.read_text() + """
+[signal.turned]
+kind = "any"
+of = ["turned_left", "turned_right"]
+on_after_ms = 0.0
+off_after_ms = 0.0
+""")
+    table = the_table(signalsref.signal_names(path))
+    judge(tmp_path, s, path, steps_file=tmp_path / "steps.jsonl")
+    got = [pagemsg.unpack(m) for m in (tmp_path / "steps.jsonl").read_bytes().splitlines()]
+    assert got[0] == linesref.page_table(signalsref.load(path, table), table, rp.STEPS_RUN)
+    assert {entry.line for entry in got[0].signals} == {"none"}
+    assert [step.head.side for step in got[1:]] == [None] + ["left"] * 11 + [None] * 3
+    assert [step.head.state for step in got[1:]] == [OFF] * 2 + [NM] * 12 + [OFF]
+    assert {(row.value, row.threshold) for step in got[1:] for row in step.signals} == {(None, None)}
+    assert _python_steps(table, path, s) == got[1:]
+
+
+def _python_steps(table, path, s) -> list:
+    signal_set = signalsref.load(path, table)
+    signals, lines = signalsref.Signals(signal_set, RATE, RIG), linesref.Lines(signal_set)
+    steps, out = linesref.Steps(signal_set, 50_000_000, table.head), []
+    page = linesref.page_table(signal_set, table, rp.STEPS_RUN)
+    for i, number in enumerate(s.sets.tolist()):
+        said = signals.step(number, s.points[i], s.status[i], s.heads[i], ())
+        record = message.Record(number, number * 10_000_000 + 500_000, 0, 0, 0, 0, 0, 31, tuple(s.status[i]), (), (),
+                                tuple(said), (), s.heads[i])
+        done = steps.add(record, lines.step(s.points[i], s.status[i], ()))
+        if done is not None:
+            out.append(pagemsg.unpack(pagemsg.pack_step(rp.filled(done, page))))
+    return out
+
+
+# ---- Settings that are refused --------------------------------------------------------------------------------------
+
+
+def test_every_setting_missing_is_refused_by_name(tmp_path):
+    text, tried = SIGNALS.read_text(), 0
+    text = "\n".join(line.split("  #")[0] for line in text.splitlines()) + "\n"
+    for section, keys in _sections(text):
+        for key in keys if section.startswith("signal.") else ():
+            path = tmp_path / "signals.toml"
+            path.write_text(_without(text, section, key))
+            _refused_alike(tmp_path, path, the_table(), f"{section}.{key}")
+            tried += 1
+    assert tried == sum(len(signalsref.KEYS[k]) + 1 for k in ("facing", "facing", "head_still", "head_in", "head_turning",
+                                                               "head_turning", "head_turning", "turned", "turned"))
+
+
+@pytest.mark.parametrize("name, key, value", [
+    ("facing_target", "area", "[[0.0, 0.0], [1.0, 1.0]]"), ("facing_target", "error_most", "0"),
+    ("facing_target", "camera", '"face_left"'), ("still", "within_mm", "0"), ("still", "within_deg", "-1"),
+    ("still", "for_ms", "0"), ("still", "for_ms", "60001"), ("still", "error_most", "true"),
+    ("in_place", "box", "[[0.0, 0.0, 0.0]]"), ("in_place", "box", "[[0.0, 0.0, 0.0], [1.0, 0.0, 1.0]]"),
+    ("in_place", "box", "[[0.0, 0.0], [1.0, 1.0]]"), ("turning", "faster_deg_s", "0"), ("turning", "window_ms", "60001"),
+    ("turning", "way", '"left"'), ("turning", "way", "1"), ("turned_left", "side", '"any"'),
+    ("turned_left", "from_deg", "0"), ("turned_left", "from_deg", "180.1"), ("turned_left", "last_ms", "0"),
+])
+def test_a_wrong_setting_is_refused_by_name(tmp_path, name, key, value):
+    _refused_alike(tmp_path, changed(tmp_path, (name, key, value)), the_table(), f"signal.{name}.{key}")
+
+
+def test_a_head_kind_needs_the_face_cameras(tmp_path):
+    def with_roles(*roles):
+        table = the_table(("s",))
+        return replace(table, cameras=tuple(replace(c, role=r) for c, r in zip(table.cameras, roles)))
+
+    for kind, roles, refused in (("facing", ("a", "b", "c", "d", "e"), True), ("facing", ("a", "b", "c", "d", "face_front"), False),
+                                 ("turned", ("a", "face_right", "c", "d", "face_front"), True)):
+        keys = {"facing": {"area": [[0, 0], [1, 0], [1, 1]]}, "turned": {"side": "left", "from_deg": 60, "last_ms": 100}}[kind]
+        path = tmp_path / "signals.toml"
+        path.write_text(rp.toml_text({k: v for k, v in rp.SOUND.items()},
+                                     {"s": {"kind": kind, **keys, "error_most": 3, "on_after_ms": 0, "off_after_ms": 0}}))
+        if refused:
+            _refused_alike(tmp_path, path, with_roles(*roles), "signal.s.kind")
+        else:
+            signalsref.load(path, with_roles(*roles))
+
+
+def _refused_at_open(tmp_path, path, table, rate, rig, named) -> None:
+    more = hr.head_files(tmp_path) if rig.calibration else ()
+    k = sum(len(c.keypoints) for c in table.cameras)
+    empty = rp.Inputs(*(np.zeros(0, t) for t in (np.uint64, np.int64, np.int64)), np.zeros((0, 5), np.uint8),
+                      np.zeros((0, k, 3), np.float32), np.zeros((0, len(table.sound)), np.float32))
+    signal_set = signalsref.load(path, table)
+    if named is None:
+        signalsref.Signals(signal_set, rate, rig)
+        rp.cpp(tmp_path, path, table, rate, empty, every=rig.every, more=more)
+        return
+    with pytest.raises(signalsref.SignalsError) as python:
+        signalsref.Signals(signal_set, rate, rig)
+    with pytest.raises(rp.Refused) as cpp:
+        rp.cpp(tmp_path, path, table, rate, empty, every=rig.every, more=more)
+    assert python.value.key == cpp.value.key == named
+
+
+@pytest.mark.parametrize("name, key", [("still", "for_ms"), ("turning", "window_ms"), ("turned_left", "last_ms")])
+def test_a_time_that_does_not_reach_the_last_picture_is_refused(tmp_path, name, key):
+    """20 ms is 2 sets at 100/s: enough for a face camera on every second set, not when each is on every third."""
+    path = changed(tmp_path, (name, key, "20.0"))
+    for every, named in (((3, 2, 1, 1, 3), None), ((3, 3, 1, 1, 4), f"signal.{name}.{key}")):
+        _refused_at_open(tmp_path, path, the_table(), RATE, replace(RIG, every=every), named)
+
+
+def test_a_moving_window_that_does_not_reach_the_last_picture_is_refused(tmp_path):
+    """The body camera's own rate counts, not the face's: 200 ms at 100/s are 20 sets."""
+    table = message.unpack(rp.FIXTURES.joinpath("signals", "table.bin").read_bytes(), {}).table
+    for every, named in (((1, 1, 20, 1, 1), None), ((21, 21, 1, 21, 21), None), ((1, 1, 21, 1, 1), "signal.moving.window_ms")):
+        _refused_at_open(tmp_path, rp.SIGNALS, table, RATE, replace(rp.EACH_SET, every=every), named)
+
+
+def test_another_calibration_or_shape_than_the_tables_is_refused(tmp_path):
+    for key in ("calibration", "shape"):
+        table = the_table()
+        _refused_at_open(tmp_path, SIGNALS, replace(table, head=replace(table.head, **{key: "another@1"})), RATE, RIG, f"head.{key}")
+
+
+def test_every_is_a_whole_number_from_one():
+    for every in ((1, 1, 1, 1), (1, 1, 1, 1, 0), (1, 1, 1, 1, 1.5)):
+        with pytest.raises(ValueError):
+            signalsref.check_every(every)

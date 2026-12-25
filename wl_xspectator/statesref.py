@@ -1,10 +1,10 @@
 """States and the animal's usual, as `docs/contracts/states.md` states them: the reference reading, and the judge that
 `include/xspectator/states.hpp` is held to.
 
-- `load_states(path, table, sound)` reads a states file; `StatesError` names the setting that is wrong.
+- `load_states(path, table, signals)` reads a states file; `StatesError` names the setting that is wrong.
 - `load_usual(path, state_set, animal)` and `save_usual(path, usual, animal)` read and write an animal's `usual.json`;
   `UsualError` names a file that cannot be used, another animal's included, which stays as it is.
-- `States(state_set, usual, rate_hz)` takes each set's record (`step`), says which states hold (`now`), and gives the
+- `States(state_set, usual, rate_hz, rig)` takes each set's record (`step`), says which states hold (`now`), and gives the
   usual with the session added (`close`).
 
 Plain and slow on purpose: a judge, never in a session.
@@ -24,7 +24,9 @@ from pathlib import Path
 
 from wl_xspectator.message import MAX_NAME_BYTES, Record, Status, Table
 from wl_xspectator.pagemsg import PageOut, PageSource, PageState
-from wl_xspectator.signalsref import _STATUS_WHY, SoundSettings, _distance, _median, _number, holds
+from wl_xspectator.signalsref import (
+    _STATUS_WHY, SignalSet, SignalsRig, _distance, _median, _number, check_every, covers_screen, face_slots, holds, no_face_due,
+)
 
 VERSION = 1
 SHAKING = "shaking"
@@ -36,6 +38,7 @@ OFF, ON, NOT_MEASURED = 0, 1, 2
 _LIDS_KEYS = ("camera", "upper", "lower", "reference", "floor")
 _MOVEMENT_KEYS = ("name", "camera", "keypoints", "reference", "window_ms", "floor")
 _DROWSY_KEYS = ("ratio", "hold_s", "lids")
+_AWAY_KEYS = ("hold_s", "facing", "turned")
 _RESTLESS_KEYS = ("hold_s", "k", "spread_least", "today_min", "sessions", "shaking", "movement")
 
 
@@ -73,6 +76,15 @@ class Movement:
 
 
 @dataclass(frozen=True)
+class LookingAway:
+    """`[looking_away]`: the signals it is judged from, by index."""
+
+    hold_s: float
+    facing: int
+    turned: tuple[int, int]  # one a side, in the file's order
+
+
+@dataclass(frozen=True)
 class StateSet:
     ratio: float
     drowsy_hold_s: float
@@ -87,6 +99,8 @@ class StateSet:
     shaking_settings: str
     keypoints: tuple[int, ...]  # how many each camera has
     features: int
+    looking_away: LookingAway | None  # None: not set up
+    signals: SignalSet
 
 
 # ---- Reading a states file ------------------------------------------------------------------------------------------
@@ -159,8 +173,10 @@ class _Reader:
         return out
 
 
-def load_states(path: str | Path, table: Table, sound: SoundSettings) -> StateSet:
-    """`sound` is the signal file's `[sound]`: what the feature `shaking` was made with."""
+def load_states(path: str | Path, table: Table, signals: SignalSet) -> StateSet:
+    """`signals` is the signal file read against the same table: the feature `shaking` was made with its `[sound]`, and
+    looking away is judged from its signals."""
+    sound = signals.sound
     path = Path(path)
     r = _Reader(path, table)
     try:
@@ -172,9 +188,9 @@ def load_states(path: str | Path, table: Table, sound: SoundSettings) -> StateSe
     for key in ("drowsy", "restless"):
         if key not in document:
             r.fail(key, "is missing")
-    unknown = sorted(set(document) - {"drowsy", "restless"})
+    unknown = sorted(set(document) - {"drowsy", "restless", "looking_away"})
     if unknown:
-        r.fail(unknown[0], "is unknown: a states file holds [drowsy] and [restless]")
+        r.fail(unknown[0], "is unknown: a states file holds [drowsy], [restless] and [looking_away]")
 
     drowsy = r.table_of(document["drowsy"], "drowsy", _DROWSY_KEYS)
     ratio = r.number(drowsy, "drowsy", "ratio", above=0)
@@ -231,12 +247,28 @@ def load_states(path: str | Path, table: Table, sound: SoundSettings) -> StateSe
             f"window_ms {_hex(window)}", f"floor {_hex(floor)}",
         ])
         movement.append(Movement(name, slot, keypoints, reference, window, floor, settings))
+    away = None
+    if "looking_away" in document:
+        values = r.table_of(document["looking_away"], "looking_away", _AWAY_KEYS)
+        away_hold = r.number(values, "looking_away", "hold_s", above=0, high=3600)
+        named = {rule.name: i for i, rule in enumerate(signals.rules)}
+
+        def is_kind(name, kind: str) -> bool:
+            return isinstance(name, str) and name in named and signals.rules[named[name]].kind == kind
+
+        if not is_kind(values["facing"], "facing"):
+            r.fail("looking_away.facing", "names no facing signal of the signal file")
+        turned = values["turned"]
+        if (not isinstance(turned, list) or len(turned) != 2 or not all(is_kind(n, "turned") for n in turned)
+                or len({signals.rules[named[n]].side for n in turned}) != 2):
+            r.fail("looking_away.turned", "is not two turned signals of the signal file, one a side")
+        away = LookingAway(away_hold, named[values["facing"]], (named[turned[0]], named[turned[1]]))
     return StateSet(ratio, drowsy_hold, tuple(lids), hold, k, spread, today, sessions, tuple(movement),
                     table.sound.index(SHAKING) if restless["shaking"] else None,
                     _hash(["shaking 1", f"hold_s {_hex(hold)}",
                            f"shaking_high_pass_hz {_hex(sound.shaking_high_pass_hz)}",
                            f"window_ms {_hex(sound.window_ms)}"]),
-                    tuple(len(c.keypoints) for c in table.cameras), len(table.sound))
+                    tuple(len(c.keypoints) for c in table.cameras), len(table.sound), away, signals)
 
 
 # ---- The usual ------------------------------------------------------------------------------------------------------
@@ -337,10 +369,11 @@ def save_usual(path: str | Path, usual: Usual, animal: str) -> None:
 class _Source:
     """One source's values, set by set: `window[set]` is (value or None, why), or None where its camera was not due."""
 
-    def __init__(self, name: str, settings: str, movement: Movement | None):
+    def __init__(self, name: str, settings: str, movement: Movement | None, every: int):
         self.name = name
         self.settings = settings
         self.movement = movement
+        self.every = every
         self.window: dict[int, tuple[float | None, int] | None] = {}
         self.places: dict[int, tuple] = {}  # a movement's keypoints, at each measured set
         self.minutes: list[float] = []
@@ -349,18 +382,23 @@ class _Source:
         self.usuals: dict[str, tuple[float, float]] = {}  # "sessions", "today" -> (median, limit)
 
     def over(self, first: int, last: int) -> tuple[list[float], list[int]]:
-        """The values and the whys of the sets `first` to `last`; one that never came is why 8, and one its camera was
-        not due in is neither."""
-        seen = [one for s in range(first, last + 1) if (one := self.window.get(s, (None, 8))) is not None]
+        """The values and the whys of the sets `first` to `last`; one that never came is why 8 if its number was due, and
+        one its camera was not due in is neither."""
+        seen = [one for s in range(first, last + 1)
+                if (one := self.window.get(s, None if s % self.every else (None, 8))) is not None]
         return [v for v, _ in seen if v is not None], [why for v, why in seen if v is None]
 
 
 class States:
     """The reference of C++ `States`."""
 
-    def __init__(self, state_set: StateSet, usual: Usual, rate_hz: float):
+    def __init__(self, state_set: StateSet, usual: Usual, rate_hz: float, rig: SignalsRig):
         if not (_number(rate_hz) and rate_hz > 0):
             raise ValueError("rate_hz is not above 0")
+        self.every = check_every(rig.every)
+        away = state_set.looking_away
+        if away and rig.calibration and not covers_screen(state_set.signals.rules[away.facing].polygon, rig.calibration):
+            raise StatesError("looking_away.facing: the signal's area does not cover the whole screen", "looking_away.facing")
         self.set = state_set
         self.usual = usual
         self.rate_hz = float(rate_hz)
@@ -369,9 +407,9 @@ class States:
         self.today_sets = holds(state_set.today_min * 60000, rate_hz)
         self.today_minutes = self.today_sets // self.hold
         self.most_minutes = max(MAX_MINUTES, self.today_minutes)
-        self.sources = [_Source(m.name, m.settings, m) for m in state_set.movement]
+        self.sources = [_Source(m.name, m.settings, m, self.every[m.slot]) for m in state_set.movement]
         if state_set.shaking is not None:
-            self.sources.append(_Source(SHAKING, state_set.shaking_settings, None))
+            self.sources.append(_Source(SHAKING, state_set.shaking_settings, None, 1))
         for source in self.sources:
             kept = [o.minutes for s in usual.sessions[-state_set.sessions:] for o in s.sources
                     if o.name == source.name and o.settings == source.settings and o.minutes]
@@ -386,8 +424,12 @@ class States:
         # Each eye as the last set its camera was due in had it: why it was not measured (0: it was), and closed.
         self.eyes = [(8, False)] * len(state_set.lids)
         self.restless, self.restless_since = False, 0
+        # Looking away, as drowsy.
+        self.faces = face_slots(state_set.signals.table)
+        self.away_hold = holds(away.hold_s * 1000, rate_hz) if away else 0
+        self.away, self.away_run, self.last_known, self.away_since = False, None, None, 0
         no_data = PageState(NOT_MEASURED, 8, 0, ())
-        self.states = (no_data, no_data, PageState(NOT_MEASURED, 5, 0, ()))
+        self.states = (no_data, no_data, no_data if away else PageState(NOT_MEASURED, 6, 0, ()))
 
     def now(self) -> tuple[PageState, PageState, PageState]:
         return self.states
@@ -409,6 +451,8 @@ class States:
         elif s <= self.last:
             return
         self._minutes_before(s)
+        self.run = self._with_idle(self.run, s, self.drowsy_hold, [eye.slot for eye in self.set.lids])
+        self.away_run = self._with_idle(self.away_run, s, self.away_hold, self.faces)
         self.last = s
         lab_us = max(record.mid_lab_ns // 1000, 0)
         minute, into = divmod(s - self.first, self.hold)
@@ -421,7 +465,15 @@ class States:
             source.window[s] = self._movement(source, record) if source.movement else self._shaking(record)
         self._minutes_before(s + 1)
         self._make_today()
-        self.states = (self._judge_drowsy(record, lab_us), self._judge_restless(lab_us), self.states[2])
+        self.states = (self._judge_drowsy(record, lab_us), self._judge_restless(lab_us),
+                       self._judge_looking_away(record, lab_us) if self.set.looking_away else self.states[2])
+
+    def _with_idle(self, run, s: int, hold: int, slots):
+        """The run, with the sets that never came since the last one and that no camera was due in counted as not due. A gap
+        longer than the hold ends every run."""
+        if run is None or s - self.last > hold:
+            return run
+        return *run[:2], run[2] + sum(all(n % self.every[k] for k in slots) for n in range(self.last + 1, s))
 
     def _make_today(self) -> None:
         """Of each source's first kept minutes, once there are enough; made once."""
@@ -575,3 +627,39 @@ class States:
         usual = tuple(said for against, said in (("sessions", "past"), ("today", "today")) if against in used)
         return PageState(ON if passed else OFF, 0, self.restless_since, tuple(passed), tuple(out), usual,
                          start[1] or None)
+
+    def _judge_looking_away(self, record: Record, lab_us: int) -> PageState:
+        s, away = record.set, self.set.looking_away
+        rules = self.set.signals.rules
+        if tuple(map(len, record.keypoints)) == self.set.keypoints and no_face_due(self.faces, record.status):
+            if self.away_run:
+                self.away_run = *self.away_run[:2], self.away_run[2] + 1
+            return self.states[2]
+        says, out, facing = [], [], False  # says: the signals that say it looks away
+        for i in (away.facing, *away.turned):
+            state, why = NOT_MEASURED, 8
+            if len(record.signals) == len(rules):
+                state, why = record.signals[i].state, record.signals[i].why or 8
+            if state == NOT_MEASURED:
+                out.append(PageOut(rules[i].name, why))
+            elif state == (OFF if i == away.facing else ON):
+                says.append(PageSource(rules[i].name, None, None))
+            elif i == away.facing:
+                facing = True
+        if self.last_known is not None and s - self.last_known > self.away_hold:
+            self.away, self.away_run = False, None
+        if not says and not facing:
+            return PageState(NOT_MEASURED, min(o.why for o in out), 0, (), tuple(out))
+        self.last_known = s
+        if not says:  # facing the screen ends it at once
+            self.away, self.away_run = False, None
+        elif not self.away:
+            since, count, idle = self.away_run or (s, 0, 0)
+            self.away_run = since, count + 1, idle
+            if (count + 1) * 2 < s - since + 1 - idle:
+                self.away_run = s, 1, 0
+            if s - self.away_run[0] >= self.away_hold:
+                self.away, self.away_run, self.away_since = True, None, lab_us
+        if not self.away:
+            return PageState(OFF, 0, 0, (), tuple(out))
+        return PageState(ON, 0, self.away_since, tuple(says), tuple(out))

@@ -15,7 +15,7 @@ using message::State;
 
 constexpr double kDbToLog = 0.11512925464970229;  // ln(10) / 20
 constexpr double kMaxFactor = 1e10;               // well under the page message's largest number
-constexpr std::uint8_t kModel = 3, kSoundInput = 4, kNotCalibrated = 5, kLikelihood = 7;  // whys
+constexpr std::uint8_t kModel = 3, kSoundInput = 4, kNotSet = 6, kLikelihood = 7;  // whys
 
 std::uint64_t sets_of(double ms, double rate_hz) {
   if (!(std::isfinite(rate_hz) && rate_hz > 0)) throw std::invalid_argument("States: rate_hz is not above 0");
@@ -58,10 +58,16 @@ void say(StateNow& now, State state, std::uint8_t why, std::int64_t since) noexc
 
 // ---- One source's last sets ----
 
-States::Window::Window(std::size_t sets) : ring_(sets) { sorted_.reserve(sets); }
+States::Window::Window(std::size_t sets, std::uint32_t every) : every_(every), ring_(sets) { sorted_.reserve(sets); }
+
+std::uint64_t States::Window::never_came(std::uint64_t first, std::uint64_t last) const noexcept {
+  const std::uint64_t due = last / every_ - (first ? (first - 1) / every_ : 0) + (first ? 0 : 1);
+  return due - numbered_;
+}
 
 void States::Window::put(std::uint64_t set, Value value) noexcept {
   ring_[(begin_ + count_++) % ring_.size()] = {set, value};
+  numbered_ += set % every_ == 0 ? 1 : 0;
   if (value.why)
     ++whys_[value.why];
   else
@@ -71,6 +77,7 @@ void States::Window::put(std::uint64_t set, Value value) noexcept {
 void States::Window::forget_through(std::uint64_t set) noexcept {
   while (count_ && ring_[begin_].set <= set) {
     const Value& old = ring_[begin_].value;
+    numbered_ -= ring_[begin_].set % every_ == 0 ? 1 : 0;
     if (old.why)
       --whys_[old.why];
     else
@@ -82,15 +89,15 @@ void States::Window::forget_through(std::uint64_t set) noexcept {
 
 double States::Window::median() const noexcept { return middle(sorted_); }
 
-std::uint8_t States::Window::lowest_why(std::size_t sets) const noexcept {
+std::uint8_t States::Window::lowest_why(std::uint64_t first, std::uint64_t last) const noexcept {
   for (std::uint8_t why = 1; why < kNotDue; ++why)
-    if (whys_[why] || (why == page::kWhyNoData && count_ < sets)) return why;
+    if (whys_[why] || (why == page::kWhyNoData && never_came(first, last))) return why;
   return page::kWhyNoData;  // its camera was due in none of them
 }
 
 // ---- States ----
 
-States::States(const StateSet& set, Usual usual, double rate_hz)
+States::States(const StateSet& set, Usual usual, double rate_hz, const SignalsRig& rig)
     : set_(set),
       usual_(std::move(usual)),
       rate_hz_(rate_hz),
@@ -98,7 +105,15 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
       hold_(sets_of(set.restless_hold_s * 1000, rate_hz)),
       today_sets_(sets_of(set.today_min * 60000, rate_hz)),
       today_minutes_(today_sets_ / hold_),
-      most_minutes_(std::max<std::size_t>(kMaxMinutes, today_minutes_)) {
+      most_minutes_(std::max<std::size_t>(kMaxMinutes, today_minutes_)),
+      every_(rig.every) {
+  check_every(every_);
+  for (const Lids& eye : set_.lids) eye_slots_.push_back(eye.slot);
+  if (set_.looking_away) {
+    away_hold_ = sets_of(set_.looking_away->hold_s * 1000, rate_hz);
+    if (rig.calibration && !covers_screen(set_.area, *rig.calibration))
+      throw StatesError("looking_away.facing: the signal's area does not cover the whole screen", "looking_away.facing");
+  }
   std::size_t most = most_minutes_;
   for (std::size_t i = 0; i < set_.movement.size(); ++i) {
     const Movement& m = set_.movement[i];
@@ -107,11 +122,11 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
     places.set.assign(places.sets + 1, 0);
     places.used.assign(places.sets + 1, 0);
     places.xy.assign((places.sets + 1) * m.keypoints.size() * 2, 0.0);
-    sources_.push_back({m.name, m.settings, i, Window(hold_), std::move(places), {}, 0, 0, false, {}, {}});
+    sources_.push_back({m.name, m.settings, i, Window(hold_, every_[m.slot]), std::move(places), {}, 0, 0, false, {}, {}});
     most = std::max(most, m.keypoints.size());
   }
   if (set_.shaking)
-    sources_.push_back({"shaking", set_.shaking_settings, std::nullopt, Window(hold_), {}, {}, 0, 0, false, {}, {}});
+    sources_.push_back({"shaking", set_.shaking_settings, std::nullopt, Window(hold_, 1), {}, {}, 0, 0, false, {}, {}});
   scratch_.reserve(most);
   eyes_.resize(set_.lids.size());
 
@@ -132,11 +147,13 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
     }
   }
 
-  now_ = {not_measured(page::kWhyNoData), not_measured(page::kWhyNoData), not_measured(kNotCalibrated)};
+  now_ = {not_measured(page::kWhyNoData), not_measured(page::kWhyNoData), not_measured(set_.looking_away ? page::kWhyNoData : kNotSet)};
   now_[0].sources.reserve(set_.lids.size());
   now_[0].out.reserve(set_.lids.size());
   now_[1].sources.reserve(sources_.size() * 2);
   now_[1].out.reserve(sources_.size());
+  now_[2].sources.reserve(3);
+  now_[2].out.reserve(3);
 }
 
 /// `scratch_` must have room for `minutes`. None for a median of 0: neither a limit nor a factor can be made of it.
@@ -170,6 +187,8 @@ void States::step(const message::RecordView& record) noexcept {
   else if (set <= last_)
     return;
   keep_minutes_before(set);
+  if (run_) run_->not_due += idle_before(set, drowsy_hold_, eye_slots_);
+  if (away_run_) away_run_->not_due += idle_before(set, away_hold_, set_.faces);
   last_ = set;
   const std::int64_t lab_us = std::max<std::int64_t>(record.mid_lab_ns, 0) / 1000;
   place_minute(lab_us);
@@ -181,6 +200,17 @@ void States::step(const message::RecordView& record) noexcept {
   make_today();
   judge_drowsy(record, lab_us);
   judge_restless(lab_us);
+  if (set_.looking_away) judge_looking_away(record, lab_us);
+}
+
+/// Of the sets between the last one and `set`, which never came: how many none of the cameras was due in. A gap longer
+/// than the hold ends every run, so it is not counted.
+std::uint64_t States::idle_before(std::uint64_t set, std::uint64_t hold, std::span<const std::size_t> slots) const noexcept {
+  if (set - last_ > hold) return 0;
+  std::uint64_t idle = 0;
+  for (std::uint64_t n = last_ + 1; n < set; ++n)
+    idle += std::none_of(slots.begin(), slots.end(), [&](std::size_t slot) { return n % every_[slot] == 0; }) ? 1 : 0;
+  return idle;
 }
 
 /// When the last set's minute began, told by its first set that knows lab time.
@@ -214,7 +244,7 @@ void States::keep_minutes_before(std::uint64_t set) noexcept {
     for (Source& source : sources_) {
       if (end >= hold_) source.window.forget_through(end - hold_);
       any = any || !source.window.empty();
-      if (!source.window.half(hold_) || source.minutes.size() >= most_minutes_) continue;
+      if (!source.window.half(end - hold_ + 1, end) || source.minutes.size() >= most_minutes_) continue;
       if (source.minutes.empty()) {  // a kept minute has sets, so it is the last set's
         source.start_minute = closed_minutes_;
         source.start_lab_us = minute_lab_us_;
@@ -369,12 +399,12 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
   now.usual_past = now.usual_today = false;
   now.today_from_us.reset();
   const Source* latest = nullptr;  // of those judged by a today, the one that began last
-  const std::uint64_t elapsed = std::min(last_ - *first_ + 1, hold_);
+  const std::uint64_t elapsed = std::min(last_ - *first_ + 1, hold_), from = last_ - elapsed + 1;
   bool any_in = false, any_usual = false;
   std::uint8_t lowest = 0;  // of the sources lost
   for (const Source& source : sources_) {
-    if (!source.window.half(elapsed)) {
-      const std::uint8_t w = source.window.lowest_why(elapsed);
+    if (!source.window.half(from, last_)) {
+      const std::uint8_t w = source.window.lowest_why(from, last_);
       lowest = lowest ? std::min(lowest, w) : w;
       now.out.push_back({source.name, w});
       continue;
@@ -405,6 +435,66 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
   now.state = static_cast<std::uint8_t>(!judged ? State::not_measured : on ? State::on : State::off);
   now.why = judged ? 0 : !any_in ? lowest : any_usual ? page::kWhyNoData : page::kWhyLearning;
   now.since_lab_us = on ? restless_since_ : 0;
+}
+
+void States::judge_looking_away(const message::RecordView& record, std::int64_t lab_us) noexcept {
+  const LookingAway& from = *set_.looking_away;
+  StateNow& now = now_[2];
+  bool whole = true;
+  for (std::size_t slot = 0; slot < message::kSlots; ++slot)
+    whole = whole && record.keypoints[slot].size() == set_.keypoints[slot];
+  if (whole && no_face_due(set_.faces, record.status)) {
+    if (away_run_) ++away_run_->not_due;
+    return;
+  }
+  now.sources.clear();
+  now.out.clear();
+  std::uint8_t lowest = 0;
+  bool away = false, facing = false;
+  const auto read = [&](std::size_t signal, State says_away) {
+    const bool there = record.signals.size() == set_.signals.size();
+    const std::uint8_t state = there ? record.signals[signal].state : static_cast<std::uint8_t>(State::not_measured);
+    if (state == static_cast<std::uint8_t>(State::not_measured)) {
+      const std::uint8_t w = there && record.signals[signal].why ? record.signals[signal].why : page::kWhyNoData;
+      lowest = lowest ? std::min(lowest, w) : w;
+      now.out.push_back({set_.signals[signal], w});
+      return;
+    }
+    if (state == static_cast<std::uint8_t>(says_away)) {
+      away = true;
+      now.sources.push_back({set_.signals[signal], std::nullopt, std::nullopt});
+    } else if (signal == from.facing) {
+      facing = true;
+    }
+  };
+  read(from.facing, State::off);
+  for (std::size_t signal : from.turned) read(signal, State::on);
+  const std::uint64_t set = record.set;
+  if (last_known_ && set - *last_known_ > away_hold_) {
+    away_ = false;
+    away_run_.reset();
+  }
+  if (!away && !facing) return say(now, State::not_measured, lowest, 0);
+  last_known_ = set;
+  if (!away) {  // facing the screen ends it at once
+    away_ = false;
+    away_run_.reset();
+    return say(now, State::off, 0, 0);
+  }
+  if (!away_) {
+    if (!away_run_) away_run_ = Run{set, 0, 0};
+    ++away_run_->count;
+    if (away_run_->count * 2 < set - away_run_->since + 1 - away_run_->not_due) away_run_ = Run{set, 1, 0};
+    if (set - away_run_->since >= away_hold_) {
+      away_ = true;
+      away_run_.reset();
+      away_since_ = lab_us;
+    }
+  }
+  if (!away_) return say(now, State::off, 0, 0);
+  now.state = static_cast<std::uint8_t>(State::on);  // its sources stand
+  now.why = 0;
+  now.since_lab_us = away_since_;
 }
 
 }  // namespace xspectator

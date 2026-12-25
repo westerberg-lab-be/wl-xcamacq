@@ -43,6 +43,13 @@ const std::vector<KindKeys>& kinds() {
       {"sound", RuleKind::sound, {"feature", "above", "on_after_ms", "off_after_ms"}},
       {"any", RuleKind::any, {"of", "on_after_ms", "off_after_ms"}},
       {"all", RuleKind::all, {"of", "on_after_ms", "off_after_ms"}},
+      {"facing", RuleKind::facing, {"area", "error_most", "on_after_ms", "off_after_ms"}},
+      {"head_still", RuleKind::head_still,
+       {"within_mm", "within_deg", "for_ms", "error_most", "on_after_ms", "off_after_ms"}},
+      {"head_in", RuleKind::head_in, {"box", "error_most", "on_after_ms", "off_after_ms"}},
+      {"head_turning", RuleKind::head_turning,
+       {"faster_deg_s", "window_ms", "way", "error_most", "on_after_ms", "off_after_ms"}},
+      {"turned", RuleKind::turned, {"side", "from_deg", "last_ms", "error_most", "on_after_ms", "off_after_ms"}},
   };
   return k;
 }
@@ -211,8 +218,17 @@ class Reader {
     const auto found = std::find_if(all.begin(), all.end(), [&](const KindKeys& k) {
       return kind_value.is_string() && kind_value.get<std::string>() == k.kind;
     });
-    if (found == all.end())
-      fail(where + ".kind", "is not one of inside, apart, seen, present, moving, sound, any, all: " + quoted(kind_value));
+    if (found == all.end()) {
+      std::string known;
+      for (const KindKeys& k : all) known += (known.empty() ? "" : ", ") + std::string(k.kind);
+      fail(where + ".kind", "is not one of " + known + ": " + quoted(kind_value));
+    }
+    const auto has = [&](const char* role) {
+      return std::any_of(table_.cameras.begin(), table_.cameras.end(), [&](const auto& c) { return c.role == role; });
+    };
+    if (found->value == RuleKind::turned && !(has("face_left") && has("face_right")))
+      fail(where + ".kind", "needs both side face cameras in the table");
+    if (reads_head(found->value) && face_slots(table_).empty()) fail(where + ".kind", "needs a face camera in the table");
     for (const char* key : found->keys)
       if (!values.contains(key)) fail(where + "." + key, "is missing");
     std::vector<std::string> unknown;
@@ -244,11 +260,11 @@ class Reader {
       } else if (key == "reference") {
         const auto ref = keypoint_list(where, key_c, values, camera, 2);
         r.reference = {ref[0], ref[1]};
-      } else if (key == "polygon") {
+      } else if (key == "polygon" || key == "area") {
         bool ok = v.is_array() && v.size() >= 3;
         for (std::size_t i = 0; ok && i < v.size(); ++i)
           ok = v[i].is_array() && v[i].size() == 2 && is_number(v[i][0]) && is_number(v[i][1]);
-        if (!ok) fail(where + ".polygon", "is not a list of three or more [x, y] corners");
+        if (!ok) fail(where + "." + key, "is not a list of three or more [x, y] corners");
         for (const Json& p : v) r.polygon.push_back({p[0].get<double>(), p[1].get<double>()});
       } else if (key == "feature") {
         const auto it = v.is_string() ? std::find(table_.sound.begin(), table_.sound.end(), v.get<std::string>())
@@ -281,6 +297,40 @@ class Reader {
         r.speed = number(values, where, key_c, at_least(0.0));
       } else if (key == "share") {
         r.share = number(values, where, key_c, more_than(0.0, 1.0));
+      } else if (key == "window_ms" && r.kind == RuleKind::head_turning) {
+        r.window_ms = number(values, where, key_c, more_than(0.0, kMostWindowMs));
+      } else if (key == "for_ms" || key == "last_ms") {
+        (key == "for_ms" ? r.for_ms : r.last_ms) = number(values, where, key_c, more_than(0.0, kMostWindowMs));
+      } else if (key == "error_most") {
+        r.error_most = number(values, where, key_c, more_than(0.0));
+      } else if (key == "within_mm") {
+        r.within_mm = number(values, where, key_c, more_than(0.0));
+      } else if (key == "within_deg") {
+        r.within_deg = number(values, where, key_c, more_than(0.0));
+      } else if (key == "faster_deg_s") {
+        r.faster_deg_s = number(values, where, key_c, more_than(0.0));
+      } else if (key == "from_deg") {
+        r.from_deg = number(values, where, key_c, more_than(0.0, 180.0));
+      } else if (key == "way") {
+        if (v == "any") r.way = Way::any;
+        else if (v == "toward") r.way = Way::toward;
+        else if (v == "away") r.way = Way::away;
+        else fail(where + ".way", "is not one of any, toward, away: " + quoted(v));
+      } else if (key == "side") {
+        if (v == "left") r.side = page::Side::left;
+        else if (v == "right") r.side = page::Side::right;
+        else fail(where + ".side", "is not one of left, right: " + quoted(v));
+      } else if (key == "box") {
+        bool ok = v.is_array() && v.size() == 2;
+        for (std::size_t i = 0; ok && i < 2; ++i)
+          ok = v[i].is_array() && v[i].size() == 3 && std::all_of(v[i].begin(), v[i].end(), is_number);
+        for (std::size_t i = 0; ok && i < 3; ++i) {
+          const double a = v[0][i].get<double>(), b = v[1][i].get<double>();
+          ok = a != b;
+          r.box[0][i] = std::min(a, b);
+          r.box[1][i] = std::max(a, b);
+        }
+        if (!ok) fail(where + ".box", "is not two [x, y, z] corners that differ in x, y and z");
       } else if (key == "window_ms") {
         r.window_ms = number(values, where, key_c, more_than(0.0));
       } else if (key == "above") {
@@ -352,6 +402,7 @@ SignalSet load_signals(const std::string& path, const message::Table& table) {
   set.order = evaluation_order(reader, set.rules);
   for (const auto& c : table.cameras) set.keypoints += c.keypoints.size();
   set.features = table.sound.size();
+  set.table = table;
   return set;
 }
 

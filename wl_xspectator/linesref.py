@@ -3,7 +3,7 @@ judge that `include/xspectator/lines.hpp` is held to.
 
 - `page_table(signal_set, table, run)` gives the page's table: each signal's kind of line, each keypoint's floor.
 - `Lines(signal_set).step(keypoints, status, features)` gives each signal's confidence or level and its threshold.
-- `Steps(signals, step_ns, head).add(record, lines)` gathers the sets of a step into one `PageStep`.
+- `Steps(signal_set, step_ns, head).add(record, lines)` gathers the sets of a step into one `PageStep`.
 
 Plain and slow on purpose: a judge, never in a session.
 """
@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from wl_xspectator import message, pagemsg
-from wl_xspectator.signalsref import SignalSet
+from wl_xspectator.signalsref import HEAD_KINDS, SignalSet, face_slots, no_face_due
 
 _KEYPOINT_KINDS = ("inside", "apart", "seen", "present", "moving")
 _WITH_REFERENCE = ("apart", "moving")
@@ -54,19 +54,22 @@ def _reads(rule) -> list[int]:
     return list(rule.keypoints) + (list(rule.reference) if rule.kind in _WITH_REFERENCE else [])
 
 
-def _levels(signal_set: SignalSet) -> list[bool]:
-    """Which signals draw a level: a sound's, and an any or all whose members all do."""
-    level = [rule.kind == "sound" for rule in signal_set.rules]
+def _kinds(signal_set: SignalSet) -> list[str]:
+    """Each signal's line: a sound's level, none for one of the head, else a confidence. An any or all has its members',
+    those with none left aside: a level if every one of the rest is."""
+    kinds = ["level" if rule.kind == "sound" else "none" if rule.kind in HEAD_KINDS else "confidence"
+             for rule in signal_set.rules]
     for r in signal_set.order:
         rule = signal_set.rules[r]
         if rule.kind in ("any", "all"):
-            level[r] = all(level[i] for i in rule.of)
-    return level
+            theirs = {kinds[i] for i in rule.of} - {"none"}
+            kinds[r] = theirs.pop() if len(theirs) == 1 else "confidence" if theirs else "none"
+    return kinds
 
 
 def page_table(signal_set: SignalSet, table: message.Table, run: int) -> pagemsg.PageTable:
-    signals = tuple(pagemsg.SignalEntry(rule.name, "level" if level else "confidence")
-                    for rule, level in zip(signal_set.rules, _levels(signal_set)))
+    signals = tuple(pagemsg.SignalEntry(rule.name, kind)
+                    for rule, kind in zip(signal_set.rules, _kinds(signal_set)))
     floors: list[float | None] = [None] * signal_set.keypoints
     for rule in signal_set.rules:
         for k in _reads(rule):
@@ -84,7 +87,8 @@ class Lines:
 
     def __init__(self, signal_set: SignalSet):
         self.set = signal_set
-        self.level = _levels(signal_set)
+        self.kinds = _kinds(signal_set)
+        self.faces = face_slots(signal_set.table)
         self.last = [Line(math.nan, _floor32(rule.floor), False) if rule.kind in _KEYPOINT_KINDS else None
                      for rule in signal_set.rules]  # of the last set its camera was due in
 
@@ -100,14 +104,18 @@ class Lines:
         rule = self.set.rules[r]
         if rule.kind in ("any", "all"):
             not_due = all(out[i].not_due for i in rule.of)
-            sure = [i for i in rule.of if not self.level[i]]
+            sure = [i for i in rule.of if self.kinds[i] == "confidence"]
             if not sure:
-                return out[rule.of[0]]
+                heard = [i for i in rule.of if self.kinds[i] == "level"]
+                return out[heard[0]] if heard else replace(_NO_LINE, kept=not_due, not_due=not_due)
             known = [i for i in sure if not math.isnan(out[i].value)]
             if not known:
                 return Line(math.nan, out[sure[0]].threshold, False, all(out[i].kept for i in sure), not_due)
             least = min(known, key=lambda i: out[i].value - out[i].threshold)  # min keeps the first of a tie
             return replace(out[least], not_due=not_due)
+        if rule.kind in HEAD_KINDS:
+            not_due = len(keypoints) == self.set.keypoints and no_face_due(self.faces, status)
+            return replace(_NO_LINE, kept=not_due, not_due=not_due)
         if rule.kind == "sound":
             value = math.nan
             if len(features) == self.set.features:
@@ -141,12 +149,13 @@ def _or_none(value: float) -> float | None:
 class Steps:
     """The reference of C++ `Steps`. `add` gives the step before this set's, once a set of a later one arrives."""
 
-    def __init__(self, signals: int, step_ns: int, head: message.HeadEntry):
+    def __init__(self, signal_set: SignalSet, step_ns: int, head: message.HeadEntry):
         """`head` is the signals message's table's: with neither a shape nor a calibration, no step says anything of a
         head."""
         if step_ns <= 0:
             raise ValueError("step_ns is not above 0")
-        self.signals = signals
+        self.signals = len(signal_set.rules)
+        self.turned = [(r, rule.side) for r, rule in enumerate(signal_set.rules) if rule.kind == "turned"]
         self.step_ns = step_ns
         self.heads = bool(head.shape or head.calibration)
         self.number: int | None = None
@@ -164,6 +173,7 @@ class Steps:
             self.rows = [[False, 0, _NO_LINE, False, False] for _ in range(self.signals)]
             self.head: message.Head | None = None  # of the last set measured, else of the last set
             self.head_set, self.head_why = -1, 0  # its set; the lowest why so far
+            self.side: str | None = None  # the side it is turned away to, in that set
         elif number < self.number:
             return None  # a set of an earlier step: that number is not sent twice
         if self.lab_us == 0 and record.mid_lab_ns != 0:
@@ -176,6 +186,8 @@ class Steps:
         # A head that was measured beats one that was not; of two alike, the later set's.
         if self.head is None or (measured, record.set) > (self.head.state != message.State.NOT_MEASURED, self.head_set):
             self.head, self.head_set = head, record.set
+            sides = {side for r, side in self.turned if record.signals[r].state == message.State.ON}
+            self.side = sides.pop() if len(sides) == 1 else None
         for row, state, line in zip(self.rows, record.signals, lines):
             # What an earlier set said stands only until a set of this step says it anew.
             if not line.not_due and not row[3]:
@@ -209,5 +221,5 @@ class Steps:
             return None
         provisional = bool(self.head.flags & message.HEAD_PROVISIONAL)
         if self.head.state == message.State.NOT_MEASURED:
-            return pagemsg.PageHead(int(message.State.NOT_MEASURED), self.head_why, None, None, provisional, None)
-        return pagemsg.PageHead(0, 0, self.head.deg, self.head.deg_error, provisional, None)
+            return pagemsg.PageHead(int(message.State.NOT_MEASURED), self.head_why, None, None, provisional, self.side)
+        return pagemsg.PageHead(0, 0, self.head.deg, self.head.deg_error, provisional, self.side)

@@ -34,7 +34,14 @@ def rig_with(every: dict[int, int] | None = None, stereoscope: bool = False) -> 
 
 SMALL_DAQ = simsound.load_daq(FIXTURES / "daq" / "small.toml")
 ANIMAL = "animal 1"  # whose usual the replay asks for
+#: Every camera due in every set, no calibration and no head shape: only for the tests that are of none of them.
+EACH_SET = signalsref.SignalsRig((1,) * message.SLOTS, None, None)
 LIKELY, UNLIKELY = 1.0, 0.05  # TruthPose's likelihoods, visible and hidden: a simulation's numbers
+
+
+def signals_rig(run: simrig.SimRun) -> signalsref.SignalsRig:
+    """`EACH_SET`, but each camera due as the run's rig says."""
+    return replace(EACH_SET, every=tuple(s.every for s in run.rig.slots))
 
 
 class Refused(Exception):
@@ -160,11 +167,12 @@ def table_message(table: message.Table) -> bytes:
 def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, inputs: Inputs,
         daq_file: Path | None = None, lag_ms: float = 0.0, steps_file: Path | None = None, lab_ns=None,
         states_file: Path | None = None, usual_file: Path | None = None, day: str | None = None,
-        heads: list[message.Head] | None = None) -> Said:
+        heads: list[message.Head] | None = None, every=EACH_SET.every, more=()) -> Said:
     """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal or states file.
     `steps_file` takes the page messages; `lab_ns` is each set's middle in lab time (0 unknown, and all 0 if left
     out). `states_file` has the states judged against `usual_file`, which takes this session as `day`'s when given.
-    `heads` has each set's head, for the page messages; not measured, not calibrated, if left out."""
+    `heads` has each set's head; not measured, not calibrated, if left out. `every` is how often each slot is due, and
+    `more` has further options, as `head_replay.HEAD_FILES`."""
     assert REPLAY.exists(), f"{REPLAY} is not built: build the C++ first (CHECKPOINT.md)"
     folder.mkdir(parents=True, exist_ok=True)
     k, f = inputs.keypoints.shape[1], inputs.features.shape[1]
@@ -174,7 +182,8 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
     (folder / "sets.bin").write_bytes(records.tobytes())
     (folder / "table.bin").write_bytes(table_message(table))
     command = [str(REPLAY), "--signals", str(signal_file), "--table", str(folder / "table.bin"), "--rate",
-               repr(float(rate_hz)), "--sets", str(folder / "sets.bin"), "--out", str(folder / "out.bin")]
+               repr(float(rate_hz)), "--sets", str(folder / "sets.bin"), "--out", str(folder / "out.bin"),
+               "--every", ",".join(map(str, every)), *map(str, more)]
     if daq_file is not None:
         command += ["--daq", str(daq_file), "--lag-ms", repr(float(lag_ms))]
     if steps_file is not None:
@@ -201,15 +210,17 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
 
 
 def python(signal_set: signalsref.SignalSet, rate_hz: float, inputs: Inputs, features=None,
-           by_arrival=None) -> Said:
+           by_arrival=None, heads=None, rig: signalsref.SignalsRig = EACH_SET) -> Said:
     """What the Python judge says of `inputs`, step by step. `features` replaces the inputs' own (C++'s, to judge the
     signals on the same numbers)."""
     features = inputs.features if features is None else np.asarray(features, np.float32)
-    judge = signalsref.Signals(signal_set, rate_hz)
+    judge = signalsref.Signals(signal_set, rate_hz, rig)
+    heads = heads or [message.Head()] * len(inputs.sets)
     n, s = len(inputs.sets), len(signal_set.rules)
     state, why, changes = (np.zeros((n, s), t) for t in (np.uint8, np.uint8, np.uint16))
     for i in range(n):
-        for j, st in enumerate(judge.step(int(inputs.sets[i]), inputs.keypoints[i], inputs.status[i], features[i])):
+        for j, st in enumerate(judge.step(int(inputs.sets[i]), inputs.keypoints[i], inputs.status[i], heads[i],
+                                             features[i])):
             state[i, j], why[i, j], changes[i, j] = st.state, st.why, st.changes
     arrival = np.zeros(n, bool) if by_arrival is None else np.asarray(by_arrival, bool)
     return Said(features, arrival, state, why, changes)
@@ -239,8 +250,9 @@ def both(folder: Path, signal_file: Path, run: simrig.SimRun, inputs: Inputs, da
     table = signalsref.table_of(run, signalsref.signal_names(signal_file))
     signal_set = signalsref.load(signal_file, table)
     said = cpp(folder, signal_file, table, run.rate_hz, inputs, folder / "card.xsdq" if data is not None else None,
-               lag_ms)
-    judged = python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival)
+               lag_ms, every=signals_rig(run).every)
+    judged = python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival,
+                    rig=signals_rig(run))
     assert_same(said, judged)
     return said, judged, signal_set, table
 

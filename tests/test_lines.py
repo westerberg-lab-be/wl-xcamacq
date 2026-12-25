@@ -70,13 +70,14 @@ def _both(tmp_path: Path, path: Path, run, inputs, data=None, lab_ns=None, heads
     signal_set = signalsref.load(path, table)
     steps_file = tmp_path / "steps.jsonl"
     said = rp.cpp(tmp_path, path, table, run.rate_hz, inputs, tmp_path / "card.xsdq" if data is not None else None,
-                  40.0, steps_file=steps_file, lab_ns=lab_ns, heads=heads)
-    judged = rp.python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival)
+                  40.0, steps_file=steps_file, lab_ns=lab_ns, heads=heads, every=rp.signals_rig(run).every)
+    judged = rp.python(signal_set, run.rate_hz, inputs, said.features if data is not None else None, said.by_arrival, heads,
+                       rp.signals_rig(run))
     rp.assert_same(said, judged)
 
     page_table = linesref.page_table(signal_set, table, RUN)
     lines = linesref.Lines(signal_set)
-    steps = linesref.Steps(len(signal_set.rules), STEP_NS, table.head)
+    steps = linesref.Steps(signal_set, STEP_NS, table.head)
     expected = [pagemsg.pack_table(page_table)]
     for i in range(len(inputs.sets)):
         row = lines.step(inputs.keypoints[i], inputs.status[i], judged.features[i])
@@ -471,8 +472,10 @@ def test_a_blocked_camera_says_so_in_its_step(tmp_path):
     assert {(s.signals[0].state, s.signals[0].why) for s in steps} == {(NM, pagemsg.Why.BLOCKED)}
 
 
-def test_a_step_refuses_rows_of_another_length():
-    steps = linesref.Steps(2, STEP_NS, message.HeadEntry())
+def test_a_step_refuses_rows_of_another_length(tmp_path):
+    table = signalsref.table_of(_run(seconds=0.1), ("hand", "tongue"))
+    path = _file(tmp_path, {"hand": {"kind": "seen", "keypoint": "hand_l", **BODY}, "tongue": TONGUE})
+    steps = linesref.Steps(signalsref.load(path, table), STEP_NS, message.HeadEntry())
     record = message.Record(0, 0, 0, 0, 0, 0, 0, 15, (0, 0, 0, 0), (), (), (message.SignalState(0, 0, 0),), ())
     with pytest.raises(ValueError):
         steps.add(record, [linesref.Line(math.nan, 0.5, False)] * 2)

@@ -122,6 +122,13 @@ class Reader {
   const message::Table& table_;
 };
 
+/// Whether the signal `name` is of this kind; its index.
+std::optional<std::size_t> signal_of(const SignalSet& signals, const Json& name, RuleKind kind) {
+  for (std::size_t r = 0; name.is_string() && r < signals.rules.size(); ++r)
+    if (signals.rules[r].name == name.get<std::string>() && signals.rules[r].kind == kind) return r;
+  return std::nullopt;
+}
+
 [[noreturn]] void refuse(const std::string& path, const std::string& why) { throw UsualError(path + ": " + why); }
 
 bool is_animal(const std::string& id) {
@@ -194,7 +201,8 @@ bool is_day(const std::string& text) noexcept {
   return ok;
 }
 
-StateSet load_states(const std::string& path, const message::Table& table, const SoundSettings& sound) {
+StateSet load_states(const std::string& path, const message::Table& table, const SignalSet& signals) {
+  const SoundSettings& sound = signals.sound;
   const Reader r(path, table);
   Json document;
   try {
@@ -205,13 +213,15 @@ StateSet load_states(const std::string& path, const message::Table& table, const
   for (const char* key : {"drowsy", "restless"})
     if (!document.contains(key)) r.fail(key, "is missing");
   for (const auto& [key, v] : document.items())
-    if (key != "drowsy" && key != "restless")
-      r.fail(key, "is unknown: a states file holds [drowsy] and [restless]");
+    if (key != "drowsy" && key != "restless" && key != "looking_away")
+      r.fail(key, "is unknown: a states file holds [drowsy], [restless] and [looking_away]");
 
   StateSet set;
   for (std::size_t slot = 0; slot < table.cameras.size(); ++slot)
     set.keypoints[slot] = table.cameras[slot].keypoints.size();
   set.features = table.sound.size();
+  set.signals = table.signals;
+  set.faces = face_slots(table);
 
   const Json& drowsy = document.at("drowsy");
   r.check_keys(drowsy, "drowsy", {"ratio", "hold_s", "lids"});
@@ -281,6 +291,25 @@ StateSet load_states(const std::string& path, const message::Table& table, const
     m.settings = sha256_hex(text + "window_ms " + hex(m.window_ms) + "\nfloor " + hex(m.floor) + "\n");
     set.movement.push_back(std::move(m));
   }
+
+  if (!document.contains("looking_away")) return set;
+  const Json& away = document.at("looking_away");
+  r.check_keys(away, "looking_away", {"hold_s", "facing", "turned"});
+  LookingAway from;
+  from.hold_s = r.above_0(away, "looking_away", "hold_s", 3600.0);
+  const auto facing = signal_of(signals, away.at("facing"), RuleKind::facing);
+  if (!facing) r.fail("looking_away.facing", "names no facing signal of the signal file");
+  from.facing = *facing;
+  const Json& turned = away.at("turned");
+  std::vector<std::size_t> sides;
+  for (std::size_t i = 0; turned.is_array() && i < turned.size(); ++i)
+    if (const auto found = signal_of(signals, turned[i], RuleKind::turned)) sides.push_back(*found);
+  if (!turned.is_array() || turned.size() != 2 || sides.size() != 2 ||
+      signals.rules[sides[0]].side == signals.rules[sides[1]].side)
+    r.fail("looking_away.turned", "is not two turned signals of the signal file, one a side");
+  from.turned = {sides[0], sides[1]};
+  set.area = signals.rules[from.facing].polygon;
+  set.looking_away = from;
   return set;
 }
 

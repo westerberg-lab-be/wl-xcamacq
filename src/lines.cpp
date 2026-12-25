@@ -35,17 +35,22 @@ double margin(const Line& line) noexcept {
   return static_cast<double>(line.value) - static_cast<double>(line.threshold);
 }
 
-/// Which signals draw a level: a sound's, and an any or all whose members all do.
-std::vector<std::uint8_t> levels(const SignalSet& signals) {
-  std::vector<std::uint8_t> level(signals.rules.size(), 0);
+/// Each signal's line: a sound's level, none for one of the head, else a confidence. An any or all has its members', those
+/// with none left aside: a level if every one of the rest is.
+std::vector<page::LineKind> kinds_of(const SignalSet& signals) {
+  using page::LineKind;
+  std::vector<LineKind> kinds(signals.rules.size(), LineKind::confidence);
   for (std::size_t r : signals.order) {
     const Rule& rule = signals.rules[r];
-    bool all = rule.kind == RuleKind::sound;
-    if (rule.kind == RuleKind::any || rule.kind == RuleKind::all)
-      all = std::all_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return level[i] != 0; });
-    level[r] = all ? 1 : 0;
+    if (rule.kind == RuleKind::sound) kinds[r] = LineKind::level;
+    if (reads_head(rule.kind)) kinds[r] = LineKind::none;
+    if (rule.kind != RuleKind::any && rule.kind != RuleKind::all) continue;
+    const auto one = [&](LineKind kind) {
+      return std::any_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return kinds[i] == kind; });
+    };
+    kinds[r] = one(LineKind::confidence) ? LineKind::confidence : one(LineKind::level) ? LineKind::level : LineKind::none;
   }
-  return level;
+  return kinds;
 }
 
 std::optional<double> or_none(float v) {
@@ -63,7 +68,8 @@ std::int64_t floor_div(std::int64_t a, std::int64_t b) noexcept { return a / b -
 Lines::Lines(const SignalSet& signals)
     : rules_(signals.rules),
       order_(signals.order),
-      level_(levels(signals)),
+      kinds_(kinds_of(signals)),
+      faces_(face_slots(signals.table)),
       keypoints_(signals.keypoints),
       features_(signals.features) {
   std::size_t most = 0;
@@ -91,18 +97,24 @@ Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
     const bool not_due = std::all_of(rule.of.begin(), rule.of.end(), [&](std::size_t i) { return out[i].not_due; });
     bool kept = true;
     const std::size_t none = rules_.size();
-    std::size_t first = none, least = none;
+    std::size_t first = none, least = none, heard = none;
     for (std::size_t i : rule.of) {
-      if (level_[i]) continue;
+      if (kinds_[i] == page::LineKind::level && heard == none) heard = i;
+      if (kinds_[i] != page::LineKind::confidence) continue;
       if (first == none) first = i;
       kept = kept && out[i].kept;
       if (!std::isnan(out[i].value) && (least == none || margin(out[i]) < margin(out[least]))) least = i;
     }
-    if (first == none) return out[rule.of.front()];  // all sounds: the first one's level
+    if (first == none && heard != none) return out[heard];  // the first sound's level
+    if (first == none) return {kNaN, kNaN, false, not_due, not_due};
     if (least == none) return {kNaN, out[first].threshold, false, kept, not_due};
     Line chosen = out[least];
     chosen.not_due = not_due;
     return chosen;
+  }
+  if (reads_head(rule.kind)) {
+    const bool not_due = keypoints.size() == keypoints_ && no_face_due(faces_, status);
+    return {kNaN, kNaN, false, not_due, not_due};
   }
   if (rule.kind == RuleKind::sound) {
     const float value = features.size() == features_ ? finite(features[rule.feature]) : kNaN;
@@ -140,9 +152,11 @@ Line Lines::line(std::size_t r, std::span<const message::Keypoint> keypoints,
   return {all_finite ? least : kNaN, threshold, false};
 }
 
-Steps::Steps(std::size_t signals, std::int64_t step_ns, const message::HeadEntry& head)
-    : rows_(signals), step_ns_(step_ns), heads_(!head.shape.empty() || !head.calibration.empty()) {
+Steps::Steps(const SignalSet& signals, std::int64_t step_ns, const message::HeadEntry& head)
+    : rows_(signals.rules.size()), step_ns_(step_ns), heads_(!head.shape.empty() || !head.calibration.empty()) {
   if (step_ns <= 0) throw std::invalid_argument("Steps: step_ns is not above 0");
+  for (const Rule& rule : signals.rules)
+    turned_.push_back(rule.kind == RuleKind::turned ? std::optional(rule.side) : std::nullopt);
 }
 
 std::optional<page::PageStep> Steps::add(const message::RecordView& record, std::span<const Line> lines) {
@@ -156,6 +170,7 @@ std::optional<page::PageStep> Steps::add(const message::RecordView& record, std:
     lab_us_ = 0;
     std::fill(rows_.begin(), rows_.end(), Row{false, 0, {kNaN, kNaN, false}, false, false});
     head_.reset();
+    side_.reset();
     head_why_ = 0;
   } else if (number < *number_) {
     return std::nullopt;  // a set of an earlier step: that number is not sent twice
@@ -200,6 +215,14 @@ void Steps::add_head(const message::RecordView& record) noexcept {
   if (head_ && (measured(*head_) != measured(now) ? measured(*head_) : record.set <= head_set_)) return;
   head_ = now;
   head_set_ = record.set;
+  side_.reset();
+  bool both = false;
+  for (std::size_t r = 0; r < turned_.size(); ++r) {
+    if (!turned_[r] || record.signals[r].state != static_cast<std::uint8_t>(message::State::on)) continue;
+    both = both || (side_ && *side_ != *turned_[r]);
+    side_ = turned_[r];
+  }
+  if (both) side_.reset();
 }
 
 page::PageStep Steps::step() const {
@@ -216,6 +239,7 @@ page::PageStep Steps::step() const {
     page::PageHead& head = out.head.emplace();
     head.provisional = (head_->flags & message::kHeadProvisional) != 0;
     head.state = head_->state;
+    head.side = side_;
     head.why = measured(*head_) ? std::uint8_t{0} : head_why_;
     if (measured(*head_)) {
       head.deg.emplace();
@@ -232,9 +256,9 @@ namespace page {
 PageTable page_table(const SignalSet& signals, const message::Table& table, std::uint32_t run) {
   PageTable out;
   out.run = run;
-  const auto level = levels(signals);
+  const auto kinds = kinds_of(signals);
   for (std::size_t r = 0; r < signals.rules.size(); ++r)
-    out.signals.push_back({signals.rules[r].name, level[r] ? LineKind::level : LineKind::confidence});
+    out.signals.push_back({signals.rules[r].name, kinds[r]});
   std::vector<std::optional<double>> floors(signals.keypoints);
   for (const Rule& rule : signals.rules) {
     if (!reads_keypoints(rule.kind) || rule.pair) continue;

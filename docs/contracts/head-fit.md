@@ -93,8 +93,8 @@ ball around a place behind the eyes, half as far as the shape's farthest point i
   to 180 and jumps between them.
 - **What is not in these errors:**
   - **the zero of the shape.** `zero_error_deg` of the shape file is a fixed amount for the animal, the same in every
-    set. It is not added here. What needs the true direction, as `facing` will, adds it. Whether the head moves or
-    holds still does not depend on it;
+    set. It is not added here. What needs the true direction, as `facing` does (`signals.md`), adds it. Whether the head moves
+    or holds still does not depend on it;
   - a calibration that is wrong, or a camera that was moved;
   - skin that moves over the skull.
 

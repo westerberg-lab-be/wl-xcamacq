@@ -32,9 +32,13 @@ message::Table fixture_table() {
   return *table;
 }
 
-const SoundSettings kSound{10, {}, {}, 5, 0.05, 20};
+/// Every camera due in every set, no calibration and no head shape: only for the tests that are of none of them.
+const SignalsRig kEachSet{{1, 1, 1, 1, 1}, nullptr, nullptr};
 
-StateSet fixture_set() { return load_states(kFixtures + "/states/example.toml", fixture_table(), kSound); }
+StateSet fixture_set() {
+  const message::Table table = fixture_table();
+  return load_states(kFixtures + "/states/example.toml", table, load_signals(kFixtures + "/signals/example.toml", table));
+}
 
 /// A record of an animal whose shaking is `db`, its keypoints still but for a sway.
 struct Animal {
@@ -61,7 +65,7 @@ struct Animal {
 TEST(States, KeepWhatTheySetAsideOverEightHours) {
   const StateSet set = fixture_set();
   constexpr double kRate = 10;  // the holds are in seconds, so a slow camera makes the same minutes
-  States states(set, {}, kRate);
+  States states(set, {}, kRate, kEachSet);
   Animal animal(set);
   std::size_t asked = 0;
   {
@@ -82,7 +86,7 @@ TEST(States, KeepWhatTheySetAsideOverEightHours) {
 
 TEST(States, NameWhatIsOutWithNothingAsked) {
   const StateSet set = fixture_set();
-  States states(set, {}, 10);
+  States states(set, {}, 10, kEachSet);
   Animal animal(set);
   animal.view.status = {1, 1, 1, 0, 0};  // both side face cameras and a body camera lost, from the start
   CountAllocations counted(true);
@@ -100,7 +104,7 @@ TEST(States, NameWhatIsOutWithNothingAsked) {
 TEST(States, TodayStartsWhenItsSourceDoesWithNothingAsked) {
   const StateSet set = fixture_set();
   constexpr std::int64_t kLabNs = 1'766'102'400'000'000'000, kSetNs = 100'000'000;
-  States states(set, {}, 10);
+  States states(set, {}, 10, kEachSet);
   Animal animal(set);
   CountAllocations counted(true);
   for (std::uint64_t n = 0; n < 7 * 600 + 6000 + 10; ++n) {
@@ -118,7 +122,7 @@ TEST(States, TodayStartsWhenItsSourceDoesWithNothingAsked) {
 TEST(States, MinutesStopAtADaysWorth) {
   StateSet set = fixture_set();
   set.restless_hold_s = 1;
-  States states(set, {}, 10);
+  States states(set, {}, 10, kEachSet);
   Animal animal(set);
   for (std::uint64_t n = 0; n < 20000; ++n) states.step(animal.at(n, 0));
   EXPECT_EQ(states.close("2026-12-24").sessions[0].sources[0].minutes.size(), kMaxMinutes);
@@ -126,7 +130,7 @@ TEST(States, MinutesStopAtADaysWorth) {
 
 TEST(States, AFarSetPassesItsEmptyMinutesAtOnce) {
   const StateSet set = fixture_set();
-  States states(set, {}, 100);
+  States states(set, {}, 100, kEachSet);
   Animal animal(set);
   for (std::uint64_t n = 0; n < 6000; ++n) states.step(animal.at(n, 0));
   states.step(animal.at(1ULL << 62, 0));  // a loop over each minute would not end
@@ -135,8 +139,8 @@ TEST(States, AFarSetPassesItsEmptyMinutesAtOnce) {
 
 TEST(States, RefuseARateAndADayThatAreNone) {
   const StateSet set = fixture_set();
-  EXPECT_THROW(States(set, {}, 0), std::invalid_argument);
-  const States states(set, {}, 100);
+  EXPECT_THROW(States(set, {}, 0, kEachSet), std::invalid_argument);
+  const States states(set, {}, 100, kEachSet);
   for (const char* day : {"", "today", "2026-12-2x", "2026/12/24", "2026-12-24 "})
     EXPECT_THROW(states.close(day), UsualError);
   EXPECT_TRUE(states.close("2026-12-24").sessions.empty());  // nothing measured: no session
@@ -158,7 +162,7 @@ TEST(States, SaveNeverReplacesABrokenUsual) {
 TEST(States, SayABlockedCameraAsItself) {
   const StateSet set = fixture_set();
   for (const auto& [status, why] : {std::pair<std::uint8_t, std::uint8_t>{6, 10}, {1, 1}}) {
-    States states(set, {}, 10);
+    States states(set, {}, 10, kEachSet);
     Animal animal(set);
     animal.view.status = {status, status, status, 0, 0};
     for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
@@ -175,7 +179,7 @@ TEST(States, SayABlockedCameraAsItself) {
 
 TEST(States, ACameraNeverDueIsNoData) {  // and no median is taken of nothing
   const StateSet set = fixture_set();
-  States states(set, {}, 10);
+  States states(set, {}, 10, kEachSet);
   Animal animal(set);
   animal.view.status = {5, 5, 5, 0, 0};
   CountAllocations counted(true);

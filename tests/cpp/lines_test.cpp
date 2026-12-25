@@ -71,8 +71,10 @@ TEST(Lines, ALikelihoodAtTheFloorIsNotUnderItsThreshold) {
 }
 
 TEST(Steps, RefusesRowsOfAnotherLengthAndAStepOfNoLength) {
-  EXPECT_THROW(Steps(1, 0, {}), std::invalid_argument);
-  Steps steps(2, 50'000'000, {});
+  SignalSet set;
+  set.rules.resize(2);
+  EXPECT_THROW(Steps(set, 0, {}), std::invalid_argument);
+  Steps steps(set, 50'000'000, {});
   message::RecordView record;
   const std::vector<Line> lines(2, Line{1.0f, 0.5f});
   EXPECT_THROW(steps.add(record, lines), std::invalid_argument);

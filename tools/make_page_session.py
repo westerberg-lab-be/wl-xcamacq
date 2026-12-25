@@ -327,14 +327,15 @@ def make() -> Session:
     exposure_ns = round(rig.slots[0].camera.exposure_ms * 1e6)
     cuts = np.cumsum([0] + [len(n) for n in run.names])
 
-    signals, lines = signalsref.Signals(signal_set, rate), linesref.Lines(signal_set)
+    on = signalsref.SignalsRig(tuple(s.every for s in rig.slots), None, None)
+    signals, lines = signalsref.Signals(signal_set, rate, on), linesref.Lines(signal_set)
     records, drawn = [], []
     for s in range(run.sets):
         start = s * STEP_US * 1000
         status = tuple(run.status[s].tolist())
         present = sum(1 << k for k, what in enumerate(status) if what not in message.STATUS_NO_FRAME)
         features, _ = sound.features(start, start + exposure_ns)
-        said = signals.step(s, points[s], status, features)
+        said = signals.step(s, points[s], status, message.Head(), features)
         middle = start + exposure_ns // 2
         records.append(message.Record(
             set=s, mid_rig_ns=middle, rig_error_ns=0, mid_lab_ns=FOLDER_LAB_US * 1000 + middle, lab_error_ns=0,
@@ -343,16 +344,16 @@ def make() -> Session:
             points3d=(), signals=tuple(said), sound=tuple(features.tolist())))
         drawn.append(lines.step(points[s], status, features))
 
-    state_set = statesref.load_states(FIXTURES / "states.toml", table, signal_set.sound)
+    state_set = statesref.load_states(FIXTURES / "states.toml", table, signal_set)
     # The animal's usual: five sessions like this one's first, quiet minute.
-    quiet = statesref.States(state_set, statesref.Usual(), rate)
+    quiet = statesref.States(state_set, statesref.Usual(), rate, on)
     for record in records[:round(45 * rate)]:
         quiet.step(record)
     usual = statesref.Usual(quiet.close("2026-12-23").sessions * state_set.sessions)
 
     page_table = linesref.page_table(signal_set, table, 1)
-    states, out = statesref.States(state_set, usual, rate), []
-    steps = linesref.Steps(len(table.signals), STEP_US * 1000, table.head)
+    states, out = statesref.States(state_set, usual, rate, on), []
+    steps = linesref.Steps(signal_set, STEP_US * 1000, table.head)
     for record, row in zip(records, drawn):
         at = record.set / rate
         if any(a <= at < b for a, b in STEPS_LOST):

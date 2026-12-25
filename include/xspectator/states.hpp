@@ -1,6 +1,6 @@
 #pragma once
 
-// Drowsy and restless, judged against the animal's own usual (docs/contracts/states.md).
+// Drowsy, restless and looking away; restless against the animal's own usual (docs/contracts/states.md).
 // wl_xspectator/statesref.py is the reference reading and the judge. It only informs a
 // person: no state acts on anything.
 //
@@ -20,6 +20,7 @@
 
 #include "xspectator/message.hpp"
 #include "xspectator/page_message.hpp"
+#include "xspectator/signals.hpp"
 #include "xspectator/sound.hpp"
 
 namespace xspectator {
@@ -43,6 +44,13 @@ struct Movement {
   std::string settings;  ///< the hash its minutes are kept under
 };
 
+/// `[looking_away]`: the signals it is judged from, by index.
+struct LookingAway {
+  double hold_s = 0;
+  std::size_t facing = 0;                 ///< its area covers the screen: `States` refuses one that does not
+  std::array<std::size_t, 2> turned{};    ///< one a side, in the file's order
+};
+
 /// A states file, its names resolved against the table.
 struct StateSet {
   double ratio = 0, drowsy_hold_s = 0;
@@ -54,6 +62,10 @@ struct StateSet {
   std::string shaking_settings;
   std::array<std::size_t, message::kSlots> keypoints{};  ///< how many each camera has
   std::size_t features = 0;
+  std::optional<LookingAway> looking_away;  ///< none: not set up
+  std::vector<std::string> signals;         ///< the table's, by index
+  std::vector<std::array<double, 2>> area;  ///< of the `facing` signal
+  std::vector<std::size_t> faces;           ///< the face cameras' slots
 };
 
 /// A states file that cannot be used. `key` names the setting, as `restless.k` or `drowsy.lids.0.upper`.
@@ -83,9 +95,10 @@ struct Usual {
   std::vector<UsualSession> sessions;  // the oldest first
 };
 
-/// Reads a states file against the table; `sound` is the signal file's, which the feature `shaking` was made with.
+/// Reads a states file against the table; `signals` is the signal file read against the same: the feature `shaking` was
+/// made with its sound settings, and looking away is judged from its signals.
 /// Throws StatesError naming the key that is missing, unknown or wrong.
-StateSet load_states(const std::string& path, const message::Table& table, const SoundSettings& sound);
+StateSet load_states(const std::string& path, const message::Table& table, const SignalSet& signals);
 
 /// The last `sessions` sessions of `animal`'s usual.json; none if there is no file. Throws UsualError naming a file it
 /// cannot use, another animal's included, and leaves it as it is: judge on with an empty `Usual`.
@@ -102,10 +115,11 @@ using StateNow = page::PageState;
 
 class States {
  public:
-  /// `rate_hz` is the cameras' set rate. Throws std::invalid_argument if it is not above 0.
-  States(const StateSet& set, Usual usual, double rate_hz);
+  /// `rate_hz` is the cameras' set rate. Throws std::invalid_argument if it or an `every` is not above 0, and StatesError
+  /// if looking away's `facing` signal does not cover the calibration's screen.
+  States(const StateSet& set, Usual usual, double rate_hz, const SignalsRig& rig);
 
-  /// Takes a set: its number, status, keypoints, sound and lab time are read. One not after the last is left out.
+  /// Takes a set: its number, status, keypoints, signals, sound and lab time are read. One not after the last is left out.
   void step(const message::RecordView& record) noexcept;
 
   /// The states after the last set, in `page::kStates`' order.
@@ -127,23 +141,29 @@ class States {
   /// The last `sets` sets of one source.
   class Window {
    public:
-    explicit Window(std::size_t sets);
+    /// `every`: the source's camera is due in the sets whose number it divides.
+    Window(std::size_t sets, std::uint32_t every);
     void put(std::uint64_t set, Value value) noexcept;
     void forget_through(std::uint64_t set) noexcept;  // drops every set up to and with this one
     bool empty() const noexcept { return count_ == 0; }
     std::size_t measured() const noexcept { return sorted_.size(); }
-    /// Whether half of `sets` sets are measured, and one at least: those not due do not count, those that never came do.
-    bool half(std::size_t sets) const noexcept {
-      return !sorted_.empty() && sorted_.size() * 2 >= sets - whys_[kNotDue];
+    /// Whether half of the sets `first` to `last` are measured, and one at least: those not due do not count, those that
+    /// were due and never came do. The window holds no set outside of them.
+    bool half(std::uint64_t first, std::uint64_t last) const noexcept {
+      return !sorted_.empty() && sorted_.size() * 2 >= count_ - whys_[kNotDue] + never_came(first, last);
     }
     double median() const noexcept;                         // of the measured; there must be one
-    std::uint8_t lowest_why(std::size_t sets) const noexcept;  // of `sets` sets, those that never came why 8
+    std::uint8_t lowest_why(std::uint64_t first, std::uint64_t last) const noexcept;  // of the same sets
 
    private:
     struct Entry {
       std::uint64_t set = 0;
       Value value;
     };
+    std::uint64_t never_came(std::uint64_t first, std::uint64_t last) const noexcept;  // of those due by their number
+
+    std::uint32_t every_;
+    std::size_t numbered_ = 0;  // how many of its sets are due by their number
     std::vector<Entry> ring_;
     std::size_t begin_ = 0, count_ = 0;
     std::vector<double> sorted_;
@@ -185,6 +205,8 @@ class States {
   void make_today() noexcept;
   void judge_drowsy(const message::RecordView& record, std::int64_t lab_us) noexcept;
   void judge_restless(std::int64_t lab_us) noexcept;
+  void judge_looking_away(const message::RecordView& record, std::int64_t lab_us) noexcept;
+  std::uint64_t idle_before(std::uint64_t set, std::uint64_t hold, std::span<const std::size_t> slots) const noexcept;
 
   StateSet set_;
   Usual usual_;
@@ -195,6 +217,8 @@ class States {
   std::vector<double> scratch_;
   std::optional<std::uint64_t> first_;
   std::uint64_t last_ = 0;
+  std::array<std::uint32_t, message::kSlots> every_;
+  std::vector<std::size_t> eye_slots_;
   std::uint64_t closed_minutes_ = 0;
   std::optional<std::uint64_t> minute_;  // the last set's
   std::int64_t minute_lab_us_ = 0;       // when it began; 0 unknown
@@ -205,6 +229,11 @@ class States {
   std::int64_t drowsy_since_ = 0;
   bool restless_ = false;
   std::int64_t restless_since_ = 0;
+  std::uint64_t away_hold_ = 0;
+  bool away_ = false;
+  std::optional<Run> away_run_;
+  std::optional<std::uint64_t> last_known_;  // the last set in which facing or turned was
+  std::int64_t away_since_ = 0;
   std::array<StateNow, page::kStates.size()> now_;
 };
 

@@ -547,7 +547,7 @@ def _start(board: Board, views, cameras, pictures) -> Rigging:
         every = [v for v in views if v.slot == slot]
         mine = [v for v in every if _tells_a_pose(corners[v.ids])]
         if len(mine) < 3:
-            raise CalibrateError(f"{role}: in only {len(mine)} of its pictures two rows of the board are seen, and 3 are needed: "
+            raise CalibrateError(f"{role}: only {len(mine)} of its pictures show more of the board than one row and a corner, and 3 are needed: "
                                  "hold more of the board in the picture")
         flat = [corners[v.ids].astype(np.float32) for v in mine]
         seen = [v.seen.astype(np.float32).reshape(-1, 1, 2) for v in mine]
@@ -563,8 +563,8 @@ def _start(board: Board, views, cameras, pictures) -> Rigging:
             raise CalibrateError(f"{role}: OpenCV cannot start from its pictures: {no}") from None
         turns = [cv2.Rodrigues(w)[0] for w in turns]
         if _tilt(turns) < board.least_tilt_deg:
-            raise CalibrateError(f"{role}: the board is at one angle in all its pictures (they differ by {_tilt(turns):.0f} degrees, "
-                                 f"and {board.least_tilt_deg:.0f} are needed): tilt it differently from picture to picture")
+            raise CalibrateError(f"{role}: the board is at one angle in all {len(mine)} of its pictures that show more of it than one row "
+                                 f"and a corner (they differ by {_tilt(turns):.0f} degrees, and {board.least_tilt_deg:.0f} are needed): tilt it differently from picture to picture")
         lens[slot] = [K[0, 0], K[1, 1], K[0, 2], K[1, 2], *bent.ravel()[:5]]
         for v, R, t in zip(mine, turns, shifts):
             pose[slot, v.picture] = (R, t.ravel())

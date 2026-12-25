@@ -57,7 +57,7 @@ together; the check needs it. Neither is ever written over.
 **Read the places before using it:** is each camera where it stands in the room?
 
 **What it refuses,** naming the camera or the picture:
-- too few pictures of the board, all at one angle, or in one part of a camera's picture; a camera that shares too few boards;
+- too few pictures of the board, or too few that show more of it than one row and a corner; boards all at one angle, or in one part of a camera's picture; a camera that shares too few boards;
 - a picture where the board moved between the cameras' pictures;
 - **a mirrored or turned frame:** marks that do not stand as the file says (left and right, up and down, or ahead and back
   swapped, or a board held upside down), a left camera that comes out on the right, a front camera behind the animal, or a screen whose
@@ -84,9 +84,9 @@ far off it is in pixels and, when it no longer fits (`[check] most_off_px`), whi
 Exit 0: it fits. 1: it does not, or a camera shared no board and was not checked. 2: refused.
 
 - It names a camera only when at least three others still fit each other. Else it says that it cannot tell.
-- **How small a move it sees** (drawn corners, the fixture's cameras, `most_off_px` = 1.5): a face camera turned in place by 0.2 degrees
-  or shifted across its view by 1 mm, a body camera turned by 0.1 or shifted by 1 mm. **It sees least when a camera swung on its arm about
-  the head and still points at it:** 0.5 degrees of that, 2 to 5 mm of the camera's place, is said to fit; 1 degree, 3.5 to 10.5 mm, is
+- **How small a move it sees** (drawn corners, the fixture's cameras, `most_off_px` = 1.5; held by `tests/test_calibrate.py`): a camera shifted
+  sideways across its view by 3 mm is found, each of the five. **A smaller sideways shift can be missed: the right body camera, 1 mm to the
+  side, is said to fit.** For the face cameras it sees least when one swung on its arm about the head and still points at it: 0.5 degrees of that, 2 to 5 mm of the camera's place, is said to fit; 1 degree, 3.5 to 10.5 mm, is
   found. Look at the arms and their locks, too.
 - **A picture does not say which camera took it.** The check goes by the folders and the pictures' sizes, not by serial numbers: after a
   camera was exchanged for another of its kind, calibrate again.

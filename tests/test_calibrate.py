@@ -351,7 +351,33 @@ def test_boards_all_at_one_angle_are_refused(board, slot):
         for name, (_, b) in where.items():
             where[name] = (held(20 if slot == LEFT else 0), b)
     views = [v for v in sights(board) if v.slot != slot] + [v for v in sights(board, change=one_angle) if v.slot == slot]
-    refused(views, board, f"{ROLES[slot]}: the board is at one angle in all its pictures", "tilt it differently")
+    refused(views, board, f"{ROLES[slot]}: the board is at one angle in all", "that show more of it than one row and a corner", "tilt it differently")
+
+
+def cut_to_a_row_and_a_corner(board, views, slot, whole: set):
+    """One camera's views, all but `whole` cut to a row of the board and one corner beside it, where it saw that much."""
+    out, across = [], board.squares_x - 1
+    for v in views:
+        if v.slot == slot and v.picture not in whole:
+            row = v.ids // across
+            keep = np.flatnonzero(row == np.bincount(row).argmax())
+            keep = np.append(keep, np.flatnonzero(row != np.bincount(row).argmax())[:1])
+            v = v._replace(ids=v.ids[keep], seen=v.seen[keep])
+        out.append(v)
+    return out
+
+
+def test_the_refusals_of_a_start_say_which_pictures_they_mean(board):
+    """Pictures of one row and a corner tell no angle of the board. So a refusal counts the others, and says so."""
+    easy = replace(board, least_corners=4, least_cover=0.1)
+    views = cut_to_a_row_and_a_corner(board, sights(board), LEFT, {"face_0", "face_1"})
+    refused(views, easy, "face_left: only 2 of its pictures show more of the board than one row and a corner, and 3 are needed")
+
+    def one_angle(where):
+        for name in ("face_0", "face_1", "face_2"):
+            where[name] = (held(20), where[name][1])
+    views = cut_to_a_row_and_a_corner(board, sights(board, change=one_angle), LEFT, {"face_0", "face_1", "face_2"})
+    refused(views, easy, "face_left: the board is at one angle in all 3 of its pictures that show more of it than one row and a corner")
 
 
 def test_boards_in_one_part_of_the_picture_are_refused(board):
@@ -632,6 +658,21 @@ def test_a_camera_swung_about_the_head_is_found_from_one_degree_on(board, slot, 
     moved, mm = swung(example(), slot, 0.5, axis)
     now = c.compare(later(board, moved), board, example())
     assert now.fits and 1.5 < mm < 5.5, "WHAT IS TRUE, NOT WHAT IS WANTED: when this is seen, say so in the docs"
+
+
+@pytest.mark.parametrize("slot", range(SLOTS), ids=ROLES)
+def test_a_camera_shifted_sideways_by_3_mm_is_found(board, slot):
+    """Across its view, to the side, where a shift looks most like a turn. docs/calibrating.md says what is not seen."""
+    side = example().cameras[slot].matrix()[0]
+    now = c.compare(later(board, turned(example(), slot, mm=3 * side)), board, example())
+    assert list(now.moved) == [slot] and not now.fits
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_the_right_body_camera_shifted_sideways_by_1_mm_is_not_seen(board, seed):
+    side = example().cameras[BODY_RIGHT].matrix()[0]
+    now = c.compare(later(board, turned(example(), BODY_RIGHT, mm=side), seed), board, example())
+    assert now.fits, "WHAT IS TRUE, NOT WHAT IS WANTED: when this is seen, say so in the docs"
 
 
 def test_a_check_with_too_few_pictures_is_refused(session, cv2, board, tmp_path):

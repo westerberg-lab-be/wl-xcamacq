@@ -276,9 +276,13 @@ class Session:
         def at(s: float) -> int:
             return base_us + round(s * 1e6)
 
-        before = []
-        for a, b, state in BEFORE:
-            before.append({"from_us": at((a - 1) * BEFORE_S), "to_us": at((b - 1) * BEFORE_S), "states": [state]})
+        # All of it that was judged, the calm too: what the record leaves out is drawn as not measured.
+        before, end = [], 0.0
+        for a, b, state in (*BEFORE, (1 - DOWN_S / BEFORE_S, 1.0, None)):
+            before.append({"from_us": at((end - 1) * BEFORE_S), "to_us": at((a - 1) * BEFORE_S), "states": []})
+            if state:
+                before.append({"from_us": at((a - 1) * BEFORE_S), "to_us": at((b - 1) * BEFORE_S), "states": [state]})
+            end = b
         told = {s.step for s in self.steps if s.lab_us < seconds * 1e6}
         most = max(1, math.floor(seconds * 1e6 / STEP_US))
         share = {}
@@ -292,8 +296,9 @@ class Session:
             "session_start_us": at(-BEFORE_S), "before": before, "before_to_us": at(-DOWN_S),
             "not_drinking": {"judged_from_us": at(REWARDS[0] - BEFORE_S),
                              "spans": [{"from_us": at(DRY[0] + 11), "to_us": at(DRY[1])}]},
-            "eyes": {"judging": True, "drowsy": [{"from_us": at(LID_LOW[0] + 5), "to_us": at(LID_LOW[1] + 5)}]},
-            "usual": "both", "own_model": True,
+            "eyes": {"judging": [{"from_us": at(-BEFORE_S), "to_us": None}],  # None: it still does
+                     "drowsy": [{"from_us": at(LID_LOW[0] + 5), "to_us": at(LID_LOW[1] + 5)}]},
+            "own_model": True,
             "recording": {"pictures_lost_percent": round(100 * lost / 40, 1), "points_age_ms": 11,
                           "cameras": 4 - len(off), "hours_left": 61, "files_waiting": 3,
                           "not_measured_percent": share},

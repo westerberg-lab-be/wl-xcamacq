@@ -105,6 +105,16 @@ COLORS = r"""([id, y, times]) => {
 }"""
 
 
+#: The colors at these shares of a chart's width, whatever any clock says.
+SHARES = r"""([id, y, shares]) => {
+  const canvas = document.getElementById(id), dense = canvas.width / canvas.clientWidth, c = canvas.getContext("2d");
+  return shares.map((share) => {
+    const [r, g, b, a] = c.getImageData(Math.min(canvas.width - 2, Math.round(share * canvas.width)), Math.round(y * dense), 1, 1).data;
+    return a < 128 ? "#030711" : "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  });
+}"""
+
+
 @pytest.fixture(scope="module")
 def browser():
     try:
@@ -158,11 +168,13 @@ class Stage:
         self.feeder = None
 
     def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3),
-              kept=None, table=None, **console):
+              kept=None, table=None, usual=("past", "today"), out=lambda t: ((), ()), **console):
         """Times `t` are seconds from now, the past below 0.
 
         `states(t)` gives a step's three states; `signals(t)` {name: (state, why, value)}; `missing(t)` leaves a step out;
-        `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at."""
+        `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at;
+        `usual` is what restless is judged against while it is; `out(t)` is what drowsy and restless are judged
+        without. The rest is wl-xcon's answer."""
         self.end()
         # Not on the second, and a step's number says nothing about lab time.
         self.zero = time.time_ns() // 1000
@@ -183,8 +195,10 @@ class Stage:
                 state, why, value = said.get(entry.name, (0, 0, -60.0 if level else 0.9))
                 rows.append(m.PageSignal(state, why, value, -40.0 if level else 0.5))
             at = self.zero + k * 50_000 if lab else 0
-            store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows),
-                                                     tuple(states(t)) if states else calm)))
+            judged = [replace(s, out=o) for s, o in zip(states(t) if states else calm, (*out(t), ()))]
+            if judged[1].state != 2:
+                judged[1] = replace(judged[1], usual=usual)
+            store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows), tuple(judged))))
 
         store.add_message(m.pack_table(self.table))
         for k in range(round(first * 20), 0):
@@ -193,13 +207,14 @@ class Stage:
             for k in range(round(kept[0] * 10), round(kept[1] * 10)):
                 for slot in slots:
                     store.add_picture(self.picture(slot, 1000 + k, self.zero + k * 100_000))
-        say = {"session_start_us": self.zero - 90 * 60 * 10**6, "before": [],
-               "before_to_us": self.zero + round(first * 1e6),
+        start, met = self.zero - 90 * 60 * 10**6, self.zero + round(first * 1e6)
+        say = {"session_start_us": start, "before": [{"from_us": start, "to_us": met, "states": []}],
+               "before_to_us": met,
                "not_drinking": {"judged_from_us": self.zero - 80 * 60 * 10**6, "spans": []},
-               "eyes": {"judging": False, "drowsy": []}, "usual": "both", "own_model": True,
+               "eyes": {"judging": [], "drowsy": []}, "own_model": True,
                "recording": {"pictures_lost_percent": 0.0, "points_age_ms": 11, "cameras": 4, "hours_left": 61,
                              "files_waiting": 3, "not_measured_percent": {n: 0.0 for n in self.names}}, **console}
-        self.server.console = lambda: say
+        self.server.console = self.said = lambda: say
         self.server.rewards = lambda: {"rewards": [{"lab_us": self.at(t)} for t in (-50, -35, -22)]}
         stop = self.stop = threading.Event()
 
@@ -255,12 +270,14 @@ def show(browser, stage):
     """Opens the page on what the stage plays. Anything the page complains of, or asks of elsewhere, fails the test."""
     opened, wrong, asked = [], [], []
 
-    def open_page(size=WIDTHS[0], wait=True):
+    def open_page(size=WIDTHS[0], wait=True, script=None):
         page = browser.new_page(viewport={"width": size[0], "height": size[1]})
         page.set_default_timeout(8000)
         page.on("pageerror", lambda e: wrong.append(str(e)))
         page.on("console", lambda line: wrong.append(line.text) if "Content Security" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
+        if script:
+            page.add_init_script(script)
         page.goto(stage.url)
         opened.append(page)
         if wait:
@@ -268,6 +285,8 @@ def show(browser, stage):
             until(page, "document.fonts.status === 'loaded'")
             # Asked for once the stream is open and again for the table: the second answer is this table's.
             until(page, "performance.getEntriesByType('resource').filter((r) => r.name.endsWith('/steps')).length >= 2")
+            # wl-xcon's part, answered or not: without it nothing is called calm.
+            until(page, "performance.getEntriesByType('resource').some((r) => r.name.endsWith('console.json'))")
             page.wait_for_timeout(120)
         return page
 
@@ -291,6 +310,10 @@ def named(color: str) -> str:
 
 def colors(page, chart: str, y: float, *times: int) -> list[str]:
     return [named(c) for c in page.evaluate(COLORS, [chart, y, list(times)])]
+
+
+def shares(page, chart: str, y: float, *of: float) -> list[str]:
+    return [named(c) for c in page.evaluate(SHARES, [chart, y, list(of)])]
 
 
 def comes(page, get, want, seconds: float = 8.0) -> None:
@@ -370,8 +393,30 @@ def lab_unknown(stage):
 
 
 def learning(stage):
-    return stage.begin(states=lambda t: (off(), off(9), off(5)), usual="none", own_model=False,
+    return stage.begin(states=lambda t: (off(), off(9), off(5)), own_model=False,
                        not_drinking={"judged_from_us": 0, "spans": []})
+
+
+def no_answer(stage):
+    """wl-xcon says nothing: what is known without it, and what is not."""
+    stage.begin(kept=(-20, 0))
+    stage.server.console = silent_console
+
+
+def silent_console():
+    raise OSError("wl-xcon is down")
+
+
+def body_out(stage):
+    """A body camera stopped: restless is judged by the rest, and says so."""
+    stage.begin(out=lambda t: ((), (m.PageOut("body_left", 1),)), slots=(0, 1, 3), usual=("today",))
+
+
+def some_out(stage):
+    """Everything calm, and judged without some of what should judge: the longest words."""
+    face, body = (m.PageOut("face_right", 7),), (m.PageOut("body_left", 1), m.PageOut("body_right", 9), m.PageOut("shaking", 4))
+    return stage.begin(out=lambda t: (face, body), usual=("today",), kept=(-20, 0),
+                       not_drinking={"judged_from_us": 0, "spans": []}, own_model=False)
 
 
 def simulated(stage):
@@ -391,14 +436,15 @@ def look_back(page):
 
 def none_kept(page):
     page.locator("#rows").click(position={"x": 100, "y": 60})
-    until(page, "document.querySelectorAll('#four .nothing:not([hidden])').length === 4")
+    until(page, "[...document.querySelectorAll('#four .nothing:not([hidden])')].filter((n) => n.textContent === 'No pictures kept').length === 4")
 
 
 SCENES = {
     "live": (lambda stage: stage.begin(kept=(-20, 0)), None), "two": (two_states, None), "four": (four_states, None),
     "camera": (lost_camera, None), "gap": (three_s_gap, None), "back": (two_states, look_back),
     "none-kept": (two_states, none_kept), "silence": (silence, None), "lab-unknown": (lab_unknown, None),
-    "learning": (learning, None), "simulated": (simulated, None),
+    "learning": (learning, None), "no-answer": (no_answer, None), "no-answer-back": (no_answer, look_back),
+    "body-out": (body_out, None), "some-out": (some_out, None), "simulated": (simulated, None),
 }
 
 
@@ -407,7 +453,9 @@ def test_nothing_overlaps_is_cut_or_crowded(stage, show, scene):
     begin, then = SCENES[scene]
     begin(stage)
     page = show()
-    if scene != "silence":
+    if scene.startswith("no-answer"):
+        until(page, "document.getElementById('words').textContent.includes('not known')")
+    elif scene != "silence":
         until(page, "/ h$/.test(document.getElementById('hours').textContent)")
         until(page, "document.querySelectorAll('#faces .cam img:not([hidden])').length === 2")
     if then:
@@ -468,7 +516,7 @@ def test_the_page_is_plain_and_takes_no_markup_from_data():
 
 
 def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show):
-    for scene in (two_states, lost_camera):
+    for scene in (two_states, lost_camera, no_answer, body_out):
         scene(stage)
         page = show()
         if scene is two_states:
@@ -544,7 +592,9 @@ def test_two_states_are_striped(stage, show):
 
 def test_a_short_state_does_not_vanish_from_the_whole_session(stage, show):
     zero = time.time_ns() // 1000
-    stage.begin(before=[{"from_us": zero - 45 * 60 * 10**6, "to_us": zero - 45 * 60 * 10**6 + 10**6, "states": ["drowsy"]}])
+    a, b, far = zero - 45 * 60 * 10**6, zero - 44 * 60 * 10**6, zero - 2 * 3600 * 10**6
+    stage.begin(before=[{"from_us": far, "to_us": a, "states": []}, {"from_us": a, "to_us": a + 10**6, "states": ["drowsy"]},
+                        {"from_us": a + 10**6, "to_us": b, "states": []}])
     page = show()
     found = """() => { const canvas = document.getElementById("session"), c = canvas.getContext("2d");
       const row = c.getImageData(0, 7, canvas.width, 1).data; let n = 0;
@@ -639,14 +689,130 @@ def test_silence_becomes_not_measured(stage, show):
     stage.begin(until=-20.0, slots=())
     late = show()
     wait_chips(late, "Not measured")
-    assert colors(late, "state", 7, stage.at(-40), stage.at(-19), stage.at(-1)) == [CALM, AMBER_SOFT, AMBER_SOFT]
-    assert colors(late, "rows", bar(late, stage, "moving"), stage.at(-40), stage.at(-1)) == [GROUND, AMBER_SOFT]
+    assert shares(late, "state", 7, 0.5, 0.995) == [CALM, AMBER_SOFT]
+    assert shares(late, "rows", bar(late, stage, "moving"), 0.5, 0.995) == [GROUND, AMBER_SOFT]
     # The same with lab time unknown: nothing says how old the steps are, so none of them is shown as now.
     stage.begin(until=-1.0, lab=False, slots=())
     lost = show()
     wait_chips(lost, "Not measured")
     now = time.time_ns() // 1000
     assert colors(lost, "state", 7, now - 50 * 10**6, now - 2 * 10**6) == [AMBER_SOFT] * 2
+
+
+@pytest.mark.parametrize("hours", [-1, 1])
+def test_a_page_opened_after_a_stop_finds_the_silence_whatever_its_clock(stage, show, hours):
+    """The steps stopped before the page was opened, and the browser's clock is an hour behind or ahead of the lab's."""
+    stage.begin(until=-20.0, slots=())
+    page = show(script=f"const real = Date.now.bind(Date); Date.now = () => real() + {hours * 3600_000};")
+    wait_chips(page, "Not measured")
+    # The minute it was given is drawn, up to the silence.
+    assert shares(page, "state", 7, 0.5, 0.995) == [CALM, AMBER_SOFT]
+    stopped = time.strftime("%H:%M:%S", time.localtime(stage.at(-20) / 1e6))
+    assert f"Nothing received from the camera computer since {stopped}" in text(page, "#words")
+    # Reading the same old minute again does not make it new.
+    page.evaluate("() => { forget(false); return fetchSteps(); }")
+    for _ in range(4):
+        page.wait_for_timeout(100)
+        assert chips(page) == ["NOT MEASURED"]
+
+
+def test_when_wl_xcons_answer_stops_nothing_is_called_calm(stage, show):
+    """The faces cannot judge drowsy and the eye tracker does; then nothing says any more that it does."""
+    stage.begin(states=lambda t: (off(1), off(), off(5)), own_model=False,
+                eyes={"judging": [{"from_us": 0, "to_us": None}], "drowsy": []})
+    page = show()
+    wait_chips(page, "Calm")
+    assert "judged by the eye tracker alone" in text(page, "#words")
+    assert text(page, "#model") == "Not this animal’s own model"
+    stage.server.console = silent_console
+    stopped = time.time_ns() // 1000
+    wait_chips(page, "Not measured")
+    words = text(page, "#words")
+    assert "Not drinking: not known, no answer from wl-xcon" in words and "No state holds" not in words
+    assert "Drowsy: not measured, no picture from the camera" in words and "Not restless" in words
+    assert "eye tracker" not in words
+    assert text(page, "#model") == "This animal’s own model: not known"
+    assert text(page, "#usual") == "past days and today", "our own to say"
+    page.wait_for_timeout(1500)
+    # What it had said stays said; since then it is not known.
+    assert colors(page, "state", 7, stopped - 2_000_000, stopped + 1_500_000) == [CALM, AMBER_SOFT]
+    stage.server.console = stage.said
+    wait_chips(page, "Calm")
+
+
+def test_with_no_answer_ever_what_is_known_is_said(stage, show):
+    no_answer(stage)
+    page = show()
+    until(page, "document.getElementById('words').textContent.includes('Not drowsy, not restless')")
+    assert chips(page) == ["NOT MEASURED"] and "Calm" not in text(page, "#side-chips")
+    assert "Not drinking: not known, no answer from wl-xcon" in text(page, "#words")
+    assert "Looking away: not set up yet" in text(page, "#words")
+    assert page.locator("#model").is_visible() and text(page, "#model") == "This animal’s own model: not known"
+    assert set(shares(page, "state", 7, 0.1, 0.5, 0.9)) == {AMBER_SOFT}
+    box = page.locator("#state").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 7)
+    assert text(page, "#tip").startswith("Not measured: no answer from wl-xcon")
+    # A state that holds is still named.
+    stage.begin(states=lambda t: (off(), on(stage.at(-30), *FACTORS) if t > -30 else off(), off(5)))
+    stage.server.console = silent_console
+    page = show()
+    wait_chips(page, "Restless")
+
+
+def test_looking_away_that_is_set_up_and_not_measured_is_not_calm(stage, show):
+    stage.begin(states=lambda t: (off(), off(), off(1)))
+    page = show()
+    wait_chips(page, "Not measured")
+    assert "Looking away: not measured, no picture from the camera" in text(page, "#words")
+
+
+def test_the_eye_tracker_judges_only_the_time_it_did(stage, show):
+    lost = lambda t: (off(1) if -50 <= t < -20 else off(), off(), off(5))  # noqa: E731
+    eyes = {"judging": [], "drowsy": []}
+    stage.begin(states=lost, eyes=eyes)
+    eyes["judging"] += [{"from_us": stage.at(-50), "to_us": stage.at(-40)}, {"from_us": stage.at(-15), "to_us": None}]
+    page = show()
+    times = [stage.at(t) for t in (-55, -45, -30, -5)]
+    comes(page, lambda: colors(page, "state", 7, *times), [CALM, CALM, AMBER_SOFT, CALM])
+
+
+def test_what_the_sessions_record_leaves_out_is_not_measured(stage, show):
+    zero = time.time_ns() // 1000
+    start, half = zero - 90 * 60 * 10**6, zero - 45 * 60 * 10**6
+    stage.begin(before=[{"from_us": start - 10**6, "to_us": half, "states": []}])
+    page = show()
+    comes(page, lambda: shares(page, "session", 7, 0.25, 0.75), [CALM, AMBER_SOFT])
+
+
+def test_it_says_what_a_state_is_judged_without(stage, show):
+    lost = (m.PageOut("body_left", 1), m.PageOut("body_right", 1), m.PageOut("shaking", 4))
+    stage.begin(out=lambda t: ((), lost[:2]))
+    page = show()
+    wait_chips(page, "Calm")
+    want = "Restless: judged without body left and body right (no picture from the camera)"
+    assert want in text(page, "#words")
+    # On, the same; and drowsy without a face camera, once it has been so for the setting and not for a step.
+    unsure = (m.PageOut("face_right", 7),)
+    stage.begin(states=lambda t: (off(), on(stage.at(-30), *FACTORS), off(5)), out=lambda t: (unsure if t > -8 else (), lost[2:]))
+    page = show()
+    wait_chips(page, "Restless")
+    assert re.search(r"Restless moving 2\.4 .*, judged without shaking \(no sound input\)", text(page, "#words"))
+    assert "Drowsy: judged without face right (points unsure)" in text(page, "#words")
+    stage.begin(out=lambda t: (unsure if round(t * 20) % 10 == 0 else (), ()))
+    page = show()
+    wait_chips(page, "Calm")
+    for _ in range(10):
+        page.wait_for_timeout(60)
+        assert "judged without" not in text(page, "#words")
+
+
+@pytest.mark.parametrize("usual, why, words", [
+    (("past", "today"), 0, "past days and today"), (("today",), 0, "not enough history"), (("past",), 0, "past days"),
+    ((), 9, "learning"), ((), 1, "not in use")])
+def test_it_says_which_usual_judges(stage, show, usual, why, words):
+    stage.begin(states=lambda t: (off(), off(why), off(5)), usual=usual)
+    page = show()
+    until(page, "(want) => document.getElementById('usual').textContent === want", words)
 
 
 def test_with_no_server_or_no_table_nothing_is_calm(browser, stage):
@@ -681,18 +847,25 @@ def test_a_past_picture_says_not_live_and_its_time(stage, show):
     until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
     assert text(page, "#cameras-title") == "Cameras, live" and not page.locator("#back-row").is_visible()
     box = page.locator("#rows").bounding_box()
+    clicked = time.monotonic()
     page.mouse.click(box["x"] + box["width"] * 0.8, box["y"] + 50)
+
+    def seconds_ago(said: str) -> bool:
+        """12 s ago when it was clicked, and as much more as has passed since: a busy computer takes its time."""
+        return -1 <= int(said) - 12 <= time.monotonic() - clicked + 1
+
     assert page.locator("#back-row .pill").text_content() == "Not live" and page.locator("#back-row").is_visible()
     until(page, "[...document.querySelectorAll('#four .under .num')].every((n) => n.textContent)")
-    assert re.fullmatch(r"Cameras, 1[23] s ago", text(page, "#cameras-title")), text(page, "#cameras-title")
+    title = text(page, "#cameras-title")
+    assert seconds_ago(re.fullmatch(r"Cameras, (\d+) s ago", title)[1]), title
     times = page.locator("#four .under .num").all_text_contents()
     # The picture's own time, which is a kept one's: on a tenth from `zero`, within 150 ms of the moment asked for.
-    asked = time.time_ns() / 1000 - 12 * 10**6
+    asked = time.time_ns() / 1000 - (12 + time.monotonic() - clicked) * 10**6
     clocks = {time.strftime("%H:%M:%S", time.localtime((asked + d * 10**5) / 1e6)) for d in range(-25, 25)}
     assert len(set(times)) == 1 and times[0][:-2] in clocks and re.fullmatch(r"\d\d:\d\d:\d\d\.\d", times[0]), times
     assert page.evaluate("getComputedStyle(document.getElementById('cameras')).borderTopColor") == "rgb(250, 248, 243)"
-    assert PAPER in colors(page, "rows", 40, *(time.time_ns() // 1000 - 12 * 10**6 + d * 20_000 for d in range(-60, 60)))
-    assert re.fullmatch(r"1[23] s ago", text(page, "#ago"))
+    assert PAPER in colors(page, "rows", 40, *(int(asked) + d * 20_000 for d in range(-60, 60)))
+    assert seconds_ago(re.fullmatch(r"(\d+) s ago", text(page, "#ago"))[1])
     before = text(page, "#four .under .num >> nth=0")
     page.click("#earlier")
     until(page, "(was) => { const t = document.querySelector('#four .under .num').textContent; return t && t !== was; }", before)
@@ -722,6 +895,37 @@ def test_back_to_live_by_button_and_by_itself(stage, show):
     until(page, "document.getElementById('cameras-title').textContent === 'Cameras, live'")
     assert 1.2 < time.monotonic() - began < 6
     assert not page.locator("#back-row").is_visible()
+
+
+def test_looking_back_never_leaves_a_live_picture_under_not_live(stage, show):
+    """The camera computer does not answer: the pictures go at once, and the page does not look for ever."""
+    stage.begin(kept=(-20, 0))
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    page.route("**/past*", lambda route: None)
+    page.locator("#rows").click(position={"x": 700, "y": 60})
+    assert page.locator("#back-row .pill").is_visible()
+    assert page.locator("#four .cam img:not([hidden])").count() == 0
+    assert page.locator("#four .nothing").all_text_contents() == ["Looking"] * 4
+    until(page, "[...document.querySelectorAll('#four .nothing')].every((n) => n.textContent === 'No answer')")
+
+
+def test_earlier_stops_at_what_is_kept(stage, show):
+    stage.server.settings = replace(stage.settings, keep_s=45)
+    stage.begin(kept=(-59, 0))
+    page = show()
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    look_back(page)
+    before = int(re.search(r"(\d+) s ago", text(page, "#cameras-title"))[1])
+    clicked = time.monotonic()
+    page.click("#far-earlier")
+    ago = int(re.search(r"(\d+) s ago", text(page, "#cameras-title"))[1])
+    passed = time.monotonic() - clicked
+    assert before < 30 and min(before + 30, 45) <= ago <= min(before + 30, 45) + passed + 1
+    page.click("#far-earlier") if before + 30 < 45 else None
+    until(page, "document.getElementById('earlier').disabled && document.getElementById('far-earlier').disabled")
+    page.click("#far-later")
+    until(page, "!document.getElementById('earlier').disabled")
 
 
 def test_a_moment_not_kept_says_so(stage, show):
@@ -769,7 +973,9 @@ def test_rewards_are_lines_through_the_rows(stage, show):
 def test_unknown_lab_time_draws_no_reward_lines_and_says_so(stage, show):
     lab_unknown(stage)
     page = show()
-    wait_chips(page, "Calm")  # the steps come, so the states are known
+    # The steps come, so drowsy and restless are known. wl-xcon's part is in lab time, and cannot be placed.
+    until(page, "document.getElementById('words').textContent.includes('Not drowsy, not restless')")
+    assert "Not drinking: not known, lab time unknown" in text(page, "#words") and chips(page) == ["NOT MEASURED"]
     until(page, "document.getElementById('gaps').textContent.includes('Lab time unknown: no reward lines')")
     assert page.locator("#marks span:not([hidden])").count() == 0
     assert not any(reward_line(page, stage, t) for t in (-50, -35, -22))

@@ -60,6 +60,9 @@ program gives it what it shows. wl-xcon's session agreed on 2026-12-24 that it c
 - **Drowsy, with the eye tracker:** the lids of its live message beside our judgment. Either is enough, and the page says
   which.
 - **The one combined state** and its record, kept with no page open; the whole session's strip is drawn from it.
+- **What the page needs of that record:** every stretch that was judged, the calm ones too, so that one left out is drawn
+  as not measured; the eye tracker's judging as stretches, not as a yes; and when each answer was made, so that an old
+  one is not shown as now.
 - **It never acts,** and "not measured" never looks like calm or off.
 
 **What comes from here:** the page message (rows, `licking` with its confidence, our three states) and the pictures, live

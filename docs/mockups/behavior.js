@@ -7,7 +7,8 @@
 //
 // Time. The page counts in "axis" time: the rig's clock, a step's number times 50 ms, in microseconds. `basis` turns it
 // into lab time (from the newest step that knows lab time), which rewards, clock times and past pictures are in. The
-// present is the newest live step's place, carried on by the browser's own clock, so rows go on moving when steps stop.
+// present is the newest live step's place, carried on by the browser's steady clock, so rows go on moving when steps
+// stop. Before any live step it is the newest step's place as of when it was read. The browser's time of day is not used.
 
 const SERVER = "";  // the page program's address; here the page and it are one
 const CONSOLE = "/mock/console.json", REWARDS = "/mock/rewards.json";  // the mock-up's, no contract
@@ -15,7 +16,8 @@ const CONSOLE = "/mock/console.json", REWARDS = "/mock/rewards.json";  // the mo
 const STEP = 50e3, MINUTE = 60e6;
 const LATE = 250e3;          // the newest step may be this old before its absence is drawn
 const DB_SPAN = 60;          // a level's row spans this many dB, its threshold in the middle
-const MOVE_S = 1;            // Earlier and Later
+const MOVE_S = 1, FAR_S = 30;  // Earlier and Later, and the larger step beside each
+const ANSWER_MS = 4000;      // looking back gives up after this
 const ROW = 19, GROUP = 5, MOST_ROWS = 16;
 const COLOR = {calm: "#133427", drowsy: "#452d81", restless: "#e6a646", not_drinking: "#67b2ea", looking_away: "#6f809a"};
 const NAME = {calm: "Calm", drowsy: "Drowsy", restless: "Restless", not_drinking: "Not drinking", looking_away: "Looking away",
@@ -24,9 +26,11 @@ const ORDER = ["drowsy", "restless", "not_drinking", "looking_away"];
 const JUDGED = ["drowsy", "restless", "looking_away"];  // a step's three states, in its order
 const PAPER = "#faf8f3", AMBER = "#e6a646", AMBER_SOFT = "#382a12", SLATE = "#6f809a", GROUND = "#0b111d", TEAL = "#12a5a1",
   SKY = "#67b2ea", QUIET = "#55606f";
-const OFF = 0, ON = 1, UNKNOWN = 2, NO_DATA = 8;
+const OFF = 0, ON = 1, UNKNOWN = 2, NO_DATA = 8, LEARNING = 9;
+const NO_ANSWER = 10, NO_LAB_TIME = 11;  // the page's own whys, of what wl-xcon knows
 const WHY = {1: "no picture from the camera", 2: "the lamp is not right", 3: "the model is missing", 4: "no sound input",
-  5: "not calibrated", 6: "not set up", 7: "points unsure", 8: "no data", 9: "learning its usual"};
+  5: "not calibrated", 6: "not set up", 7: "points unsure", 8: "no data", 9: "learning its usual",
+  10: "no answer from wl-xcon", 11: "lab time unknown"};
 const LINKS = [["hand", "wrist"], ["wrist", "elbow"], ["elbow", "shoulder"], ["shoulder", "hip"], ["hip", "foot"]]
   .flatMap(([a, b]) => ["_l", "_r"].map((s) => [a + s, b + s])).concat([["shoulder_l", "shoulder_r"], ["hip_l", "hip_r"]]);
 
@@ -44,10 +48,10 @@ const last = (list) => list[list.length - 1];
 
 let page = null;         // /table's answer, once there is a table
 let steps = new Map();   // number -> step, a little more than the last minute
-let newest = null;       // the newest step
+let newest = null, newestAt = 0;  // the newest step, and when it came (performance.now)
 let runs = [];           // the whole session as this page saw it: {from, to, on: [states], why: [3 whys]}, axis time
 let basis = null;        // lab time less axis time
-let ahead = null;        // axis time less this browser's clock, from the live steps
+let ahead = null;        // axis time less this browser's steady clock, from the live steps
 let told = null, toldAt = -1e9;        // wl-xcon's made-up answer, and when it came
 let rewards = null, rewardsAt = -1e9;
 let back = null;         // looking back: {at (axis), until (this browser's clock, ms)}
@@ -60,7 +64,7 @@ const labKnown = () => newest !== null && newest.lab_us !== 0;
 /** The present, axis time; null while nothing says where it is. */
 function present() {
   if (ahead !== null) return performance.now() * 1000 + ahead;
-  if (newest !== null && basis !== null) return Math.max(Date.now() * 1000 - basis, (newest.step + 1) * STEP);
+  if (newest !== null && basis !== null) return (newest.step + 1) * STEP + (performance.now() - newestAt) * 1000;
   return null;  // only old steps, of an unknown time
 }
 
@@ -89,6 +93,7 @@ function takeTable(answer) {
 function keep(step) {
   steps.set(step.step, step);
   if (newest === null || step.step >= newest.step) {
+    if (newest === null || step.step > newest.step) newestAt = performance.now();  // reading it again does not make it new
     newest = step;
     if (step.lab_us) basis = step.lab_us - step.step * STEP;
   }
@@ -152,48 +157,62 @@ async function ask() {
 
 // ---- The state, combined ----------------------------------------------------------------------------------------------
 
-const spans = (list) => basis === null || !list ? [] : list.map((s) => ({from: s.from_us - basis, to: s.to_us - basis}));
+/** Until when, in axis time, wl-xcon's answer says anything: for ever while it is fresh, else until it came. */
+const toldUntil = (now) => !told || basis === null ? -Infinity : fresh(toldAt) ? Infinity : now - (performance.now() - toldAt) * 1000;
+
+/** Its spans, up to there. One without an end still goes on. */
+const spans = (list, until) => basis === null || !list ? [] : list.map((s) => ({from: s.from_us - basis,
+  to: Math.min(s.to_us === null ? Infinity : s.to_us - basis, until)})).filter((s) => s.from < s.to);
+const eyesOf = (now) => {
+  const eyes = told && told.eyes || {}, until = toldUntil(now);
+  return {judging: spans(eyes.judging, until), drowsy: spans(eyes.drowsy, until)};
+};
+const within = (list, at) => list.some((s) => s.from <= at && at < s.to);
+/** Why "not drinking" is not known at `at`, or 0. */
+const dryWhy = (at, now) => basis === null ? NO_LAB_TIME : at < toldUntil(now) && told.not_drinking ? 0 : NO_ANSWER;
+/** Looking away is not set up yet, and says so in words; any other reason leaves the state unknown. */
+const awayWhy = (why) => why === 5 || why === 6 ? 0 : why;
 
 /** The session until `now` as stretches {from, to, key, why}: `key` the states that hold joined by "+", "calm" or
- *  "not_measured". wl-xcon's work, done here for the mock-up. */
+ *  "not_measured"; `why` those of the four states, 0 where known. Nothing is calm while one of them is not known.
+ *  wl-xcon's work, done here for the mock-up. */
 function combined(now) {
   const raw = [];
   if (told && told.before && basis !== null) {
     let at = told.session_start_us - basis;
     const until = Math.min(told.before_to_us - basis, runs.length ? runs[0].from : now);
     for (const s of told.before) {
-      const from = s.from_us - basis, to = Math.min(s.to_us - basis, until);
+      const from = Math.max(s.from_us - basis, at), to = Math.min(s.to_us - basis, until);
       if (from >= until) break;
-      if (from > at) raw.push({from: at, to: from, on: [], why: [0, 0, 0], told: true});
-      raw.push({from, to, on: s.states, why: [0, 0, 0], told: true});
-      at = to;
+      if (from > at) raw.push({from: at, to: from, on: [], why: [NO_DATA, NO_DATA, NO_DATA]});  // left out of its record
+      if (to > from) raw.push({from, to, on: s.states, why: [0, 0, 0], told: true});
+      at = Math.max(at, to);
     }
-    if (at < until) raw.push({from: at, to: until, on: [], why: [0, 0, 0], told: true});
+    if (at < until) raw.push({from: at, to: until, on: [], why: [NO_DATA, NO_DATA, NO_DATA]});
     if (runs.length && until < runs[0].from) raw.push({from: until, to: runs[0].from, on: [], why: [NO_DATA, NO_DATA, NO_DATA]});
   }
   raw.push(...runs);
   const end = raw.length ? last(raw).to : now - MINUTE;
   if (now - end > LATE) raw.push({from: end, to: now, on: [], why: [NO_DATA, NO_DATA, NO_DATA]});
 
-  const dry = spans(told && told.not_drinking && told.not_drinking.spans), eyes = spans(told && told.eyes && told.eyes.drowsy);
-  const eyesJudge = Boolean(told && told.eyes && told.eyes.judging && basis !== null);
+  const until = toldUntil(now), dry = spans(told && told.not_drinking && told.not_drinking.spans, until), eyes = eyesOf(now);
   const pieces = [];
   const add = (from, to, key, why) => {
     const before = last(pieces);
     if (before && before.key === key && String(before.why) === String(why)) before.to = to; else pieces.push({from, to, key, why});
   };
   for (const run of raw) {
-    if (run.told) { add(run.from, run.to, name(run.on) || "calm", run.why); continue; }
+    if (run.told) { add(run.from, run.to, name(run.on) || "calm", [0, 0, 0, 0]); continue; }
     const down = run.why.every((w) => w === NO_DATA);  // our program was: "not drinking" rests on its licks
     const cuts = [run.from, run.to];
-    for (const s of [...dry, ...eyes]) for (const at of [s.from, s.to]) if (at > run.from && at < run.to) cuts.push(at);
+    for (const at of [until, ...[...dry, ...eyes.drowsy, ...eyes.judging].flatMap((s) => [s.from, s.to])]) if (at > run.from && at < run.to) cuts.push(at);
     cuts.sort((a, b) => a - b);
     for (let i = 0; i + 1 < cuts.length; ++i) {
-      const holds = (list) => list.some((s) => s.from <= cuts[i] && cuts[i] < s.to), on = [...run.on];
-      if (!down && holds(dry)) on.push("not_drinking");
-      if (holds(eyes) && !on.includes("drowsy")) on.push("drowsy");
-      const unknown = [eyesJudge ? 0 : run.why[0], run.why[1]];
-      add(cuts[i], cuts[i + 1], name(on) || (unknown.some(Boolean) ? "not_measured" : "calm"), unknown);
+      const at = cuts[i], on = [...run.on];
+      if (!down && within(dry, at)) on.push("not_drinking");
+      if (within(eyes.drowsy, at) && !on.includes("drowsy")) on.push("drowsy");
+      const unknown = [within(eyes.judging, at) ? 0 : run.why[0], run.why[1], awayWhy(run.why[2]), down ? NO_DATA : dryWhy(at, now)];
+      add(at, cuts[i + 1], name(on) || (unknown.some(Boolean) ? "not_measured" : "calm"), unknown);
     }
   }
   return settled(pieces, (p) => p.key === "not_measured", (p, before) => ({...p, key: before.key, short: true}));
@@ -402,10 +421,10 @@ function draw() {
   const at = now === null ? 0 : now;
   const from = at - MINUTE;
   shownFrom = from; shownNow = at;
-  const pieces = now === null ? [{from: from, to: at, key: "not_measured", why: [NO_DATA, NO_DATA]}] : combined(now);
+  const pieces = now === null ? [{from: from, to: at, key: "not_measured", why: [NO_DATA]}] : combined(now);
   sessionStretches = pieces;
   stateStretches = pieces.filter((p) => p.to > from);
-  if (stateStretches.length && stateStretches[0].from > from) stateStretches.unshift({from, to: stateStretches[0].from, key: "not_measured", why: [NO_DATA, NO_DATA]});
+  if (stateStretches.length && stateStretches[0].from > from) stateStretches.unshift({from, to: stateStretches[0].from, key: "not_measured", why: [NO_DATA]});
   sessionFrom = pieces.length ? pieces[0].from : from;
   strip($("session"), pieces, sessionFrom, at);
   const axis = $("session-axis").children;
@@ -477,6 +496,31 @@ function restlessWords(sources) {
   return words.join("; ") || "more than its usual";
 }
 
+/** The newest steps held, over the time a gap may last: what is said of them does not flicker with one step. */
+function lately() {
+  const held = [];
+  for (let k = newest.step; k > newest.step - gapUs() / STEP; --k) if (steps.has(k)) held.push(steps.get(k));
+  return held;
+}
+
+/** What one of the three is judged without, all of `lately`: "judged without body left (no picture from the camera)". */
+function judgedWithout(i) {
+  if (!newest || newest.states[i].state === UNKNOWN) return "";
+  const by = new Map(), held = lately();
+  for (const {source, why} of newest.states[i].out) {
+    if (held.every((s) => s.states[i].out.some((o) => o.source === source))) by.set(why, [...(by.get(why) || []), source.replaceAll("_", " ")]);
+  }
+  const and = (names) => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${last(names)}`;
+  return by.size ? `judged without ${[...by].map(([why, names]) => `${and(names)} (${WHY[why]})`).join(", ")}` : "";
+}
+
+/** Which usual restless is judged against. */
+function usualWords() {
+  const judged = lately().map((s) => s.states[1]).find((s) => s.usual.length);
+  if (!judged) return newest.states[1].why === LEARNING ? "learning" : "not in use";
+  return !judged.usual.includes("past") ? "not enough history" : judged.usual.includes("today") ? "past days and today" : "past days";
+}
+
 /** Why one of the three has not been judged for longer than the setting: its why, or 0. */
 function longUnknown(i, now) {
   if (!runs.length) return NO_DATA;
@@ -496,30 +540,39 @@ function sayStates(piece, pieces, now) {
     return toLab(from);
   };
   const said = (i) => newest && newest.states[i].state === ON ? newest.states[i] : null;
+  const without = (i) => { const words = judgedWithout(i); return words && `, ${words}`; };
   const silent = !newest || now - (newest.step + 1) * STEP >= gapUs();
   if (silent) parts.push(["", newest && basis !== null ? `Nothing received from the camera computer since ${clock(toLab((newest.step + 1) * STEP), false)}`
     : "Nothing received from the camera computer"]);
   if (held.includes("drowsy")) {
-    const faces = said(0), eyes = spans(told && told.eyes && told.eyes.drowsy).some((s) => s.from <= now && now < s.to);
+    const faces = said(0), eyes = within(eyesOf(now).drowsy, now);
     const by = [faces && "the face cameras", eyes && "the eye tracker"].filter(Boolean).join(" and ") || "the face cameras";
-    parts.push(["Drowsy", `lids low, seen by ${by}${since(faces && faces.since_lab_us || startOf("drowsy"))}`]);
+    parts.push(["Drowsy", `lids low, seen by ${by}${since(faces && faces.since_lab_us || startOf("drowsy"))}${without(0)}`]);
   }
   if (held.includes("restless")) {
     const state = said(1);
-    parts.push(["Restless", `${state ? restlessWords(state.from) : "until a moment ago"}${since(state && state.since_lab_us || startOf("restless"))}`]);
+    parts.push(["Restless", `${state ? restlessWords(state.from) : "until a moment ago"}${since(state && state.since_lab_us || startOf("restless"))}${without(1)}`]);
   }
   if (held.includes("not_drinking")) parts.push(["Not drinking", `no licks after its rewards${since(startOf("not_drinking"))}`]);
   if (held.includes("looking_away")) parts.push(["Looking away", `head turned from the screen${since((said(2) || {}).since_lab_us || startOf("looking_away"))}`]);
   if (key === "calm") parts.push(["", "No state holds"]);
   if (!silent) {
-    const eyesJudge = Boolean(told && told.eyes && told.eyes.judging && basis !== null);
+    const eyesJudge = within(eyesOf(now).judging, now), from = told && told.not_drinking && told.not_drinking.judged_from_us;
+    const dry = dryWhy(now, now), waiting = !dry && (!from || from > toLab(now)), off = [];
+    const whys = JUDGED.map((_, i) => longUnknown(i, now));
+    if (!whys[0] || eyesJudge) off.push("not drowsy");
+    if (!whys[1]) off.push("not restless");
+    if (!whys[2]) off.push("not looking away");
+    // Something is not known, so "No state holds" cannot be said: what is known is.
+    if (key === "not_measured" && off.length) parts.push(["", off.join(", ").replace(/^./, (c) => c.toUpperCase())]);
     JUDGED.forEach((state, i) => {
-      const why = longUnknown(i, now);
+      const why = whys[i];
+      if (!why && !held.includes(state) && judgedWithout(i)) parts.push([`${NAME[state]}:`, judgedWithout(i)]);
       if (why && !held.includes(state)) parts.push([`${NAME[state]}:`, i === 0 && eyesJudge ? `${WHY[why]}, judged by the eye tracker alone`
         : i === 2 && (why === 5 || why === 6) ? "not set up yet" : `not measured, ${WHY[why]}`]);
     });
-    const from = told && told.not_drinking && told.not_drinking.judged_from_us;
-    if (told && basis !== null && (!from || from > toLab(now))) parts.push(["Not drinking:", "no reward yet"]);
+    if (dry) parts.push(["Not drinking:", `not known, ${WHY[dry]}`]);
+    if (waiting) parts.push(["Not drinking:", "no reward yet"]);
   }
   phrases($("words"), parts);
 
@@ -529,9 +582,11 @@ function sayStates(piece, pieces, now) {
   warn($("age"), silent ? newest && present() !== null ? ago(now - (newest.step + 1) * STEP).replace(" ago", " old") : "none" : known ? `${known.points_age_ms} ms old` : "not known", silent || !known);
   warn($("recorded"), known ? known.cameras === 4 ? "all four" : `${known.cameras} of 4` : "not known", !known || known.cameras !== 4);
   $("recorded").classList.toggle("fine", Boolean(known) && known.cameras === 4);
-  const usual = {both: "past days and today", today: "not enough history", none: "learning"}[told && told.usual] || "not known";
-  warn($("usual"), usual, usual !== "past days and today");
-  $("model").hidden = !told || told.own_model !== false;
+  const usual = silent ? "not known" : usualWords();
+  warn($("usual"), usual, !usual.startsWith("past days"));
+  const own = told && fresh(toldAt) ? told.own_model : null;
+  $("model").hidden = own === true;
+  say($("model"), own === false ? "Not this animal’s own model" : "This animal’s own model: not known");
   warn($("hours"), known ? `${known.hours_left} h` : "not known", !known);
   warn($("files"), known ? String(known.files_waiting) : "not known", !known);
   page.signals.forEach((signal, i) => {
@@ -695,15 +750,16 @@ class Camera {
     for (const view of this.views()) view.none(...this.lostWords);
   }
 
-  showPast(found) {  // {blob, notice}, or null: nothing kept
-    this.past = {found};
+  /** {blob, notice}; null: none kept; undefined: no answer. With nothing given, it is still being looked for. */
+  showPast(...found) {
+    this.past = found.length ? {found: found[0]} : null;
     for (const view of [this.main, this.big].filter(Boolean)) this.pastIn(view);
   }
 
   pastIn(view) {
     if (!this.past) view.none("Looking");
     else if (this.past.found) view.show(this.past.found.blob, this.past.found.notice, true);
-    else view.none("No pictures kept");
+    else view.none(this.past.found === null ? "No pictures kept" : "No answer");
   }
 
   liveIn(view) {
@@ -724,29 +780,47 @@ function layCameras() {
   $("faces").replaceChildren(...cameras.filter((c) => c.side).map((c) => c.side.box));
 }
 
+/** The pictures nearest to a lab time, one a camera, as Camera.showPast takes them. */
+async function pastPictures(lab) {
+  const signal = AbortSignal.timeout(ANSWER_MS);
+  let found;
+  try {
+    const got = await fetch(`${SERVER}/past?lab_us=${Math.max(0, Math.round(lab))}`, {signal});
+    if (!got.ok) return cameras.map(() => undefined);
+    found = await got.json();
+  } catch { return cameras.map(() => undefined); }
+  return Promise.all(cameras.map(async (_, slot) => {
+    const notice = found[slot];
+    if (!notice) return null;
+    try {
+      const got = await fetch(`${SERVER}/picture/${slot}/${notice.set}.jpg`, {signal});
+      return got.ok ? {blob: await got.blob(), notice} : got.status === 404 ? null : undefined;  // 404: it has just gone
+    } catch { return undefined; }
+  }));
+}
+
 let looking = 0;
 async function lookBack(at) {
   if (!page) return;
   const now = present(), token = ++looking;
+  // From live, the live pictures go at once: none may stand under "Not live".
+  if (!back) for (const camera of cameras) camera.showPast();
   back = {at: Math.min(at, now === null ? at : now), until: performance.now() + page.live_after_s * 1000};
   $("cameras").classList.add("past");
   $("live-hint").hidden = true;
   $("back-row").hidden = false;
   sayCameras(now ?? back.at);
-  let found = null;
   const lab = toLab(back.at);
-  if (lab !== null) {
-    try {
-      const got = await fetch(`${SERVER}/past?lab_us=${Math.max(0, Math.round(lab))}`);
-      if (got.ok) found = await got.json();
-    } catch { /* nothing found, and it says so */ }
-  }
-  const got = await Promise.all(cameras.map(async (_, slot) => {
-    const notice = found && found[slot], blob = notice && await picture(notice);
-    return blob ? {blob, notice} : null;
-  }));
+  const got = lab === null ? cameras.map(() => null) : await pastPictures(lab);  // of an unknown lab time none is kept
   if (token === looking && back) got.forEach((g, slot) => cameras[slot] && cameras[slot].showPast(g));
 }
+
+/** Earlier stops at what is kept. A click on the chart may ask for more, and is told that nothing is kept. */
+const keptFrom = () => (present() ?? 0) - page.keep_s * 1e6;
+const move = (seconds) => {
+  const at = back.at + seconds * 1e6;
+  lookBack(seconds < 0 ? Math.max(at, Math.min(back.at, keptFrom())) : at);
+};
 
 function goLive() {
   ++looking;
@@ -762,6 +836,7 @@ function goLive() {
 function sayCameras(now) {
   const words = back ? ago(now - back.at) : "live";
   say($("cameras-title"), `Cameras, ${words}`);
+  for (const id of ["earlier", "far-earlier"]) $(id).disabled = Boolean(back) && back.at <= keptFrom();
   const open = cameras.find((c) => c.big);
   if (open) say($("big-title"), `${title(page.table.cameras[open.slot].role)}, ${words}${back ? ", not live" : ""}`);
 }
@@ -819,7 +894,7 @@ function pointed(event) {
     const slack = (shownNow - from) / box.width * 2;  // a stretch drawn wider than it lasted
     const list = canvas.id === "session" ? sessionStretches : stateStretches;
     const p = list.find((q) => q.key !== "calm" && q.from <= at && at < Math.max(q.to, q.from + slack)) || list.find((q) => q.from <= at && at < q.to);
-    return p && p.key.split("+").map((s) => NAME[s]).join(" and ") + (p.key === "not_measured" ? `: ${WHY[Math.min(...p.why.filter(Boolean), 9)]}` : "") + times(p);
+    return p && p.key.split("+").map((s) => NAME[s]).join(" and ") + (p.key === "not_measured" ? `: ${WHY[Math.min(...p.why.filter(Boolean))]}` : "") + times(p);
   }
   const y = event.clientY - box.top, i = rowTops.findIndex((top) => y >= top && y < top + ROW);
   const p = i >= 0 && signalStretches[i] && signalStretches[i].find((q) => q.from <= at && at < q.to);
@@ -842,8 +917,9 @@ for (const id of ["state", "rows"]) $(id).addEventListener("click", (e) => {
   const box = e.currentTarget.getBoundingClientRect();
   lookBack(shownFrom + (e.clientX - box.left) / box.width * MINUTE);
 });
-$("earlier").addEventListener("click", () => lookBack(back.at - MOVE_S * 1e6));
-$("later").addEventListener("click", () => lookBack(back.at + MOVE_S * 1e6));
+for (const [id, seconds] of [["far-earlier", -FAR_S], ["earlier", -MOVE_S], ["later", MOVE_S], ["far-later", FAR_S]]) {
+  $(id).addEventListener("click", () => move(seconds));
+}
 $("to-live").addEventListener("click", goLive);
 $("big-close").addEventListener("click", () => $("big").close());
 $("big").addEventListener("close", () => { for (const camera of cameras) camera.big = null; $("big-view").replaceChildren(); });

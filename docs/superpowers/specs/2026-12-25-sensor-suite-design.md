@@ -57,6 +57,9 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
   signals. The recording card stays the PXIe-6353 with room for a second.
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).
+  **Its place, as the PI proposed (2026-12-25): right above the front face camera,** about 60 cm away (ASSUMED), 25 degrees up, aimed at the same point. With the 18 degree lens it sees 19 x 12.6 cm at
+  0.49 mm a pixel (COMPUTED), beside the front camera's 20 x 17 cm. The front camera's nose point then says where the nose is in the heat picture. From above the nostrils are seen poorly, so this place is for nose
+  temperature; breath stays with the probe. The cardboard mock-up checks the place.
 - **Finding beats and breaths** runs on the camera computer, in C++. It sends the time of each, or "not measured" with the reason. To follow a beat closely a task
   needs a prediction of the next one; its error is measured before use.
 - **A missing sensor warns and the session goes on.** Its data say "not measured", never a number.

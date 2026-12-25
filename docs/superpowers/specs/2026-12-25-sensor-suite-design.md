@@ -1,0 +1,101 @@
+# The sensor suite: what is measured, with what, and by which route
+
+**Status: DRAFT for the PI, 2026-12-25.** It holds the PI's answers of that day ([decisions.md](../../decisions.md)). **Nothing is ordered or
+measured, and nothing goes on an animal before the PI approves §5 as built.** Parts and prices were read on 2026-12-25 at sellers' and makers' pages;
+single pieces, before tax. **[call]** marks this document's own choice, **UNVERIFIED** what was not read at its source.
+
+![Wiring](2026-12-25-sensor-suite-wiring.svg)
+
+## 1. What is new
+
+| Signal | For | Live | Sensor |
+|---|---|---|---|
+| Each heartbeat | stimuli timed to a part of the beat; a covariate for neurons | yes | pulse clip on the ear |
+| Each breath | the same | yes | thin temperature probe at the nostril |
+| Lever force | effort and vigor | no | load cell in the lever |
+| Weight, restlessness | motivation, state; perhaps breath | restlessness | load cells under the chair |
+| Raw chair motion | posture, perhaps breath | no | accelerometer, three directions |
+| Nose temperature | arousal over 10 to 30 s; perhaps breath | no | heat camera |
+| Heart and breath rate without contact | to replace the clip one day | when proven | radar, face cameras |
+| Face, ears, hands, grooming, movement in every image | state and covariates | drowsy, restless | the five cameras |
+| Booth climate and door | conditions | no | the multitap's small board |
+| Handler (code), time in the chair, days since the last session, lights on | covariates | no | the session form |
+
+Already saved by others: the eye tracker's unsmoothed 1000/s (wl-xgaze) and the trial events (wl-xcon).
+
+## 2. Devices, at three price levels
+
+| Sensor | Cheap | Middle | Best | Recommended |
+|---|---|---|---|---|
+| Pulse | **PulseSensor 11574, $31.88** | ADInstruments MLT1060EC, $380 | chip ADPD4101 ($20.08) or AFE4490 ($25.28) and a clip | **cheap**: steady green light, nearly blind to infrared (1 % at 850 to 940 nm, by the detector's graph), used on awake macaques' ears beside neural recording ([Maeda 2018](https://doi.org/10.1371/journal.pbio.2005339)) |
+| Breath | Omega 5TC-TT-T-40-36, $149.02 for five | **Physitemp IT-18, $137** | Sensirion SDP816-125PA and a tube, $30.85 | **middle**, used in awake head-fixed macaques ([Kunimatsu 2022](https://doi.org/10.1523/ENEURO.0352-22.2022)); the third beside it as a trial |
+| Lever force | Interlink FSR 402, €6.54 | **TE FX293X-100A-0025-L, €23.73** | Omega LC103B-25, €321.21 | **middle**: 125 N, 0.5 to 4.5 V out, about 1 %; it feels push only |
+| Chair force | four TE FX292X-100A-0100-L, €22.95 each | **four Seeed 114990100, €9.14 each** | four Omega LC103B-100, €321.21 each | **middle**, with a stiff plate to be made |
+| Chair motion | | ADXL354BEZ, $70.28 | | a trial first, §4 |
+| Heat camera | FLIR Lepton 3.5 and USB board, €268 | **Optris Xi 410 LT, €2,450** | FLIR A700, about €14,650 | **middle**: 384 x 240, 25/s, Ethernet, 2.5 W from a battery |
+| Radar | **RFbeam K-LC5, €35.59** | Infineon BGT60TR13C board, €144.14, no stock | TI IWR6843ISK-ODS and DCA1000EVM, €1,107 | **cheap**, for the empty-booth test only |
+
+**Recommended set for rig 1: about $270 and €2,800** (ARITHMETIC): the four recommended or trial sensors priced in dollars, and in euros the force cells and their
+amplifiers, the heat camera with two network converters, and the radar. The add-on board, the thermocouple amplifier and the mechanical parts are not in it.
+
+**What the search changed**
+- **The clip's delay is not constant.** From its 2012 schematic it moves by about 50 ms between 120 and 180 beats a minute (COMPUTED), all of the error
+  allowed. The software undoes it, or our own amplifier replaces it. Its true value is measured first, with a flashing test light.
+- **The breath probe worked 5 mm inside the nostril, not in front.** In front, its signal came later. See §5.
+- **Radar gave rates over 8 s, not single beats** ([Zhang 2024](https://doi.org/10.1038/s41598-024-63994-w)). No method without contact is known to time single beats of a
+  macaque. So "the clip until something better is proven" may mean the clip for a long time.
+- **Load cells under a chair show weight and restlessness; breath perhaps; heartbeat probably not.**
+- **Do not use 77 GHz radar:** the EU rules that were read do not cover this use.
+
+## 3. Routes
+- **One add-on board on the multitap** (wl-xmultitap designs it): lever force, chair X, Y, Z, pulse, breath, chair force. These are the last **seven** places of its
+  link. The board has more inputs than seven, and a setting says which seven are sent **[call]**: on rig 1 the second breath sensor or the radar can take
+  another's place for a trial. The chair's four cells are added into one signal.
+- **All seven are saved as numbers** by the sync box's computer, about 500 a second, each with its lab time.
+- **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
+  signals. The recording card stays the PXIe-6353 with room for a second.
+- **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
+  stereoscope. About 17 GB an hour before lossless compression (COMPUTED).
+- **Finding beats and breaths** runs on the camera computer, in C++. It sends the time of each, or "not measured" with the reason. To follow a beat closely a task
+  needs a prediction of the next one; its error is measured before use.
+- **A missing sensor warns and the session goes on.** Its data say "not measured", never a number.
+- **Labeled from the first pictures on:** three points on each ear; inner and outer brow; both lids and corners of each eye; both nostrils and the nose tip; lip corners and middles; jaw
+  tip; tongue tip; throat; shoulders, elbows, wrists, fingertips; knees and feet. Lab members mark them in the lab's tool.
+
+## 4. Order of work
+1. **On the bench, no animal:** the clip's delay with a test light; each sensor's noise in a headstage in saline, on and off; the lamps' effect on the clip; clip, breath sensors and heat camera on a person.
+2. **In the empty booth:** the radar test. It passes with no new line in the spectrum and under 5 % more noise, limits set now **[call]**.
+3. **On the empty chair, then with an animal in its normal session:** an accelerometer's evaluation board, before any board is made for it. Nobody has shown that breath reaches the chair. If
+   it does, a small separate board is made (wl-xtilt's advice), so that its signed board stays as it is.
+4. **The add-on board**, once 1 to 3 say what it must carry.
+5. **The animal**, after §5 is approved as built.
+Software for beats and breaths starts at once, on simulated signals.
+
+## 5. WELFARE: on or near the animal
+**The clip**
+- On the ear, not the finger, since a macaque's hands are free and strong. Insulated: no bare metal or circuit touches the skin.
+- The multitap runs on batteries, but a USB cable in it is only warned about, not prevented, and it can be strapped to the booth's ground. So the clip's insulation must be
+  enough by itself, it is never worn with a USB cable or charger connected, and **a qualified person judges the electrical safety before use.**
+- The ear is looked at before and after each session, and the ears take turns by day. A veterinarian sets the longest wear and the clip's force. **No paper found says how macaques take hours of daily wear.**
+- Getting used to it comes first, in short steps. A clip that comes off is put back once; then the session goes on without it.
+
+**When the clip can go [call, the PI's to change].** For one animal, over 10 sessions in a row, the other method finds at least 95 % of the clip's beats within 50 ms, with under 2 % false ones, and
+says "not measured" for less than 20 % of the working time. After that the clip is worn once a month as a check.
+
+**If daily wear goes badly**, the clip is worn only in the sessions that need it. Signs: red or sore skin, repeated removal, or fewer trials on clip days.
+
+**Breath.** The PI chose a sensor that touches nothing. The published probe does that, but sits 5 mm inside the nostril of a fixed head. Order of trial: in front of the nostril first; inside only
+if the PI approves it separately. It hangs on a soft arm that gives way, and only in head-fixed sessions.
+
+**Light and radio.** The heat camera adds no light. The clip's green light is weak and covered. The radar points at the chest, never at an open chamber.
+
+## 6. Still open
+- The strongest pull of our animals and the weight of the chair. Both can be measured here.
+- **Health and medication were not chosen for the day notes.** A drug given the day before would then not be in the session's data. A link to the place where the lab keeps
+  it anyway would be enough.
+- The heat camera's shutter clicks and stops the picture; how loud and how long is not published. Whether an EU export rule applies is UNVERIFIED.
+- An amplifier for the breath probe that is in stock.
+- **The recording card has no speed to spare:** 20 inputs at 50 kS/s are exactly its 1.000 MS/s. wl-sync checks whether the card and SpikeGLX allow it, and has to bring a fallback if not.
+- Whether the recording computer's chassis has a free slot, and whether the camera computer has room for the heat camera's network port.
+
+**Out, by the PI's choice:** sleep, saliva, ultrasound, carbon dioxide, light color, the other day notes.

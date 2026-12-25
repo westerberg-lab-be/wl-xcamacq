@@ -71,6 +71,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-25 | The head's stated error is the total one, with the fixed offset in it, and the noise part is sent beside it (closes XA-025) | "Total, with noise apart" |
 | 2026-12-25 | Drowsiness is checked against people scoring video first and brain signals later, before a task may rely on it. Lab members mark the pose pictures in the lab's own tool | "Both"; "Lab members, in our tool" |
 | 2026-12-25 | Order of work on the sensors: find the devices first, then the add-on board | "find devices first, so that the board can be designed" |
+| 2026-12-25 | Pulse and breath also leave the sync box as two analog signals with a fixed delay, beside the digital copy of all seven new ones; the recording card stays the PXIe-6353, with a slot and an opening kept for a second | "2, is there an alt ni card that gives us more for future dev?"; "Same card, room for two" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

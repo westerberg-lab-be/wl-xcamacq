@@ -11,8 +11,12 @@ board is printed and no camera is bought.** Every number in `board/example.toml`
 2. `python tools/calibrate.py --draw <board.toml> --out board.png`, and print it, not scaled to fit. Glue it on something flat and
    stiff. It must be matte.
 3. **Look at it through a camera under the infrared lamps first.** Some black inks are pale in infrared; the squares must be black.
-4. Measure across all the squares with calipers, divide by their number, and write that in `square_mm`. The same for `marker_mm`.
-   Every length in the file rests on this one, and the stated errors do not include it.
+4. **Measure the print, after it is glued.** With calipers, from the outer edge of the first square to the outer edge of the last, along
+   a row of all `squares_x` squares and then along a column of all `squares_y`. Divide each by its number of squares. The two must agree
+   to 0.5 %; if not, the printer stretched one direction: print again. Write their mean in `square_mm`, and measure `marker_mm` the
+   same way on a few markers. Never write what the drawing should have been: "fit to page" is a few percent, and the usual mistake.
+   **Every length in the file rests on this one, and the stated errors take it as right.** Calipers good to 0.1 mm over 180 mm give
+   0.06 % (ARITHMETIC): 0.3 mm for a camera 600 mm away.
 
 ## 2. The marks: where the rig's frame comes from
 The frame: the origin at the usual place between the eyes, **x to the animal's left, y up, z from the animal to the screen**. *Left* is
@@ -58,9 +62,18 @@ together; the check needs it. Neither is ever written over.
 - **a mirrored or turned frame:** marks that do not stand as the file says (left and right, up and down, or ahead and back
   swapped, or a board held upside down), a left camera that comes out on the right, a front camera behind the animal, or a screen whose
   corners do not run as the animal sees them. It says where the board stood. It never puts such a thing right itself;
+- **a print that is not the size `square_mm` says.** The marked places were measured on the rig in true mm, so they tell the size too,
+  as well as the board was held: `held_mm` over how far the marks lie from their middle, all taken together (the root of the sum of the
+  squares). In `board/example.toml` that is 1 mm over 81 mm, 1.2 %. It refuses beyond three times that, 3.7 %, and says what a square
+  measures by the marks (ARITHMETIC; the three was set before any result);
 - a screen whose two measurements differ.
 
-**What it cannot see:** a `square_mm` that is wrong, and a middle that is not at the usual place between the eyes.
+**What it cannot see:**
+- **a smaller error of `square_mm`.** With those marks one of 3 % mostly passes, one of 3.7 % every second time, and one of 6 % still in
+  3 of 100. A 3 % error puts a camera 600 mm away 18 mm off, and no stated error says so. **So the calipers of step 1 are what
+  counts.** Marks twice as far apart, or held twice as well, halve these numbers. The tool prints what a square measures by the marks:
+  look at it, also when nothing was refused;
+- a middle that is not at the usual place between the eyes.
 
 ## 5. Check it, each session
 

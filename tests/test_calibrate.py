@@ -348,6 +348,49 @@ def test_two_cameras_folders_swapped_are_refused(board):
             "face_left: comes out on the animal's right", "swapped")
 
 
+def printed(board, times: float):
+    """The same board, printed so many times as large as its file says."""
+    return replace(board, square_mm=board.square_mm * times, marker_mm=board.marker_mm * times)
+
+
+def test_how_far_off_the_scale_may_be_follows_from_the_marks(board):
+    """Marks at 0, 60 left, 40 up and 60 ahead lie 81 mm from their middle, all taken together, so 1 mm at each is 1.23 % of the
+    scale, and three times that 3.7 %."""
+    apart_mm = math.sqrt(60**2 + 40**2 + 60**2 - 4 * (15**2 + 10**2 + 15**2))
+    assert c.scale_error(board) == pytest.approx(1.0 / apart_mm) == pytest.approx(0.0123, abs=1e-4)
+    assert c.SCALE_ERRORS == 3
+    assert c.scale_error(replace(board, held_mm=0.25)) == pytest.approx(0.25 / apart_mm)
+    assert c.scale_error(with_marks(board, lambda at: tuple(2 * v for v in at))) == pytest.approx(0.5 / apart_mm)
+
+
+@pytest.mark.parametrize("times", [0.8, 0.92, 1.08, 1.25])
+@pytest.mark.parametrize("seed", [1, 2])
+def test_a_print_of_the_wrong_size_is_refused(board, times, seed):
+    """The marks were measured by hand in true mm, so they say how large a square really is."""
+    board = replace(board, least_cover=0.5)  # a smaller print reaches less of a picture, which is refused for itself
+    rng = np.random.default_rng(seed)
+    where = places(board, rng)
+    views = corners_seen(example(), printed(board, times), where, rng)
+    refused(views, board, "the print's squares are not 20 mm", "square_mm", "more than the marks' own uncertainty", "3.7 %")
+    with pytest.raises(c.CalibrateError) as no:
+        c.solve(views, board, RIG, MADE)
+    said = float(str(no.value).split("measures ")[1].split(" mm")[0])
+    assert said == pytest.approx(20 * times, rel=4 * c.scale_error(board)), "it says how large they are"
+
+
+def test_better_marks_find_a_smaller_error_of_the_print(board):
+    """Held to 0.2 mm, the marks tell 3 %, which passes at 1 mm; and the right size is taken with both."""
+    fine = replace(board, held_mm=0.2, held_deg=0.2, least_cover=0.5)
+    for times, wrong in ((1.0, False), (0.97, True), (1.03, True)):
+        rng = np.random.default_rng(4)
+        views = corners_seen(example(), printed(board, times), places(fine, rng), rng)
+        if wrong:
+            refused(views, fine, "the print's squares are not 20 mm")
+        else:
+            made = c.solve(views, fine, RIG, MADE)
+            assert abs(made.scale - 1) < 3 * c.scale_error(fine)
+
+
 def test_a_front_camera_behind_the_animal_is_refused():
     now = c.Rigging(np.zeros((1, 9)), np.eye(3)[None], np.array([[0.0, 100.0, -500.0]]), np.zeros((0, 3, 3)), np.zeros((0, 3)))
     with pytest.raises(c.CalibrateError, match="face_front: comes out behind the animal"):
@@ -543,6 +586,7 @@ def test_the_tool_writes_a_calibration_and_never_over_one(session, monkeypatch, 
     asked = [str(folder / "pictures"), str(BOARD_FILE), "rig.toml", "--out", str(out)]
     assert tool.main(asked) == 0
     said = capsys.readouterr().out
+    assert "a square of the print measures " in said and " +- 0.25 mm; the board's file says 20" in said
     assert cal.Calibration.load(out, RIG).id in said and all(f"{role}: 0." in said for role in ROLES) and "+-" in said
     before = out.read_bytes()
     assert tool.main(asked) == 2

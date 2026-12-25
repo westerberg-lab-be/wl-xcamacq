@@ -37,6 +37,7 @@ ROUNDS = 60  # of the solve, at most, for one set of weights
 SETTLED = 1e-4  # of the solve: what is still to be gained, in squared errors: a hundredth of an error
 FLOOR_PX = 0.01  # no corner is believed better than this
 DRAWN_PX = 160  # a square of the board drawn for printing
+SCALE_ERRORS = 3  # the print is refused when the marks say its size is off by more than this many of their own errors
 
 
 class CalibrateError(ValueError):
@@ -470,6 +471,8 @@ class Made(NamedTuple):
     pictures: tuple[int, ...]  # that count, for each camera
     corners: tuple[int, ...]
     far: tuple[int, ...]  # corners that count less than fully
+    scale: float  # how many times as large as the board's file says the print is, by the marked places
+    scale_error: float  # of that, one standard deviation, from `held_mm`
 
 
 def _tilt(turns) -> float:
@@ -591,6 +594,26 @@ def _scatter(off, seen) -> list[float]:
     return [out[v[0]] for v in seen]
 
 
+def scale_error(board: Board) -> float:
+    """How well the marks tell the size of the print, one standard deviation as a share: `held_mm` at each of them, against how
+    far they lie from their middle, all taken together."""
+    at = np.array([m.at for m in board.marks])
+    return board.held_mm / float(np.linalg.norm(at - at.mean(axis=0)))
+
+
+def _scale(now: Rigging, board: Board, pictures) -> tuple[float, bool]:
+    """How many times as large as the board's file says the print is: the marked places were measured in true mm, and the
+    solve's mm come from `square_mm`. And whether the marks fit together at that size."""
+    at = np.array([m.at for m in board.marks])
+    there = now.b[[pictures.index(m.picture) for m in board.marks]]
+    at, there = at - at.mean(axis=0), there - there.mean(axis=0)
+    U, held, V = np.linalg.svd(at.T @ there)
+    proper = np.array([1.0, 1.0, np.sign(np.linalg.det(U @ V))])  # never a mirror image
+    times = float(held @ proper / np.sum(there**2))
+    off = np.linalg.norm(at - times * there @ (U * proper @ V).T, axis=1)
+    return times, bool(times > 0 and off.max() <= board.most_off_mm)
+
+
 def _at_marks(now: Rigging, board: Board, pictures) -> Rigging:
     """In the rig's frame, by the marked boards; refused when they do not stand as the board's file says."""
     marks = [(m, pictures.index(m.picture)) for m in board.marks]
@@ -676,7 +699,16 @@ def solve(views: list[View], board: Board, rig: Rig, made: str) -> Made:
         raise CalibrateError(f"{cameras[slot][0]}: picture {picture} is left {most:.1f} px off, and at most {board.most_left_px:g} is taken: "
                              "the board moved between the cameras' pictures, or was bent, or a camera was moved. Leave "
                              "that picture out of every folder, or take them again")
-    now = _at_marks(now, board, pictures)
+    scale, together = _scale(now, board, pictures)
+    wrong, most = abs(scale - 1), SCALE_ERRORS * scale_error(board)
+    if not (wrong > most and together):  # marks swapped or turned over are named first
+        now = _at_marks(now, board, pictures)
+    if wrong > most:
+        raise CalibrateError(
+            f"the print's squares are not {board.square_mm:g} mm: by the marked places a square measures {board.square_mm * scale:.1f} mm, "
+            f"{100 * wrong:.1f} % {'more' if scale > 1 else 'less'} than square_mm says. That is more than the marks' own uncertainty "
+            f"(held_mm = {board.held_mm:g}) explains, {100 * most:.1f} %. Measure the print again with calipers, across all its "
+            "squares, and correct square_mm and marker_mm; or the marked places were measured wrong")
     held = [Held(pictures.index(m.picture), np.array(m.at), board.held_mm, math.radians(board.held_deg)) for m in board.marks]
     now = settled(_between_marks(now, held), held, 2)
     _sides(now, cameras)
@@ -704,7 +736,8 @@ def solve(views: list[View], board: Board, rig: Rig, made: str) -> Made:
     except cal.CalibrationError as no:
         raise CalibrateError(f"what the pictures and the board's file give is no calibration: {no}") from None
     return Made(calibration, errors, tuple(per[s] for s in range(SLOTS)),
-                tuple(sum(len(v.ids) for v in views if v.slot == s) for s in range(SLOTS)), tuple(far))
+                tuple(sum(len(v.ids) for v in views if v.slot == s) for s in range(SLOTS)), tuple(far), scale,
+                scale_error(board))
 
 
 # ---- The files -------------------------------------------------------------------------------------------------------

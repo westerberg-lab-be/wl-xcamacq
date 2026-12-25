@@ -1,8 +1,9 @@
 # The sensor suite: what is measured, with what, and by which route
 
-**Status: DRAFT for the PI, 2026-12-25.** It holds the PI's answers of that day ([decisions.md](../../decisions.md)). **Nothing is ordered or
-measured, and nothing goes on an animal before the PI approves §5 as built.** Parts and prices were read on 2026-12-25 at sellers' and makers' pages;
-single pieces, before tax. **[call]** marks this document's own choice, **UNVERIFIED** what was not read at its source.
+**Status: APPROVED by the PI as a design, 2026-12-25**, with three answers worked in: when the clip can go, where the breath sensor sits, and no
+medication note ([decisions.md](../../decisions.md)). **Nothing is ordered or measured, and nothing goes on an animal before the PI approves §5 as
+built.** Parts and prices were read on 2026-12-25 at sellers' and makers' pages; single pieces, before tax. **[call]** marks this document's own choice,
+**UNVERIFIED** what was not read at its source.
 
 ![Wiring](2026-12-25-sensor-suite-wiring.svg)
 
@@ -11,7 +12,7 @@ single pieces, before tax. **[call]** marks this document's own choice, **UNVERI
 | Signal | For | Live | Sensor |
 |---|---|---|---|
 | Each heartbeat | stimuli timed to a part of the beat; a covariate for neurons | yes | pulse clip on the ear |
-| Each breath | the same | yes | thin temperature probe at the nostril |
+| Each breath | the same | yes | thin temperature probe in front of the nostril, on the juice tube |
 | Lever force | effort and vigor | no | load cell in the lever |
 | Weight, restlessness | motivation, state; perhaps breath | restlessness | load cells under the chair |
 | Raw chair motion | posture, perhaps breath | no | accelerometer, three directions |
@@ -41,7 +42,7 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 **What the search changed**
 - **The clip's delay is not constant.** From its 2012 schematic it moves by about 50 ms between 120 and 180 beats a minute (COMPUTED), all of the error
   allowed. The software undoes it, or our own amplifier replaces it. Its true value is measured first, with a flashing test light.
-- **The breath probe worked 5 mm inside the nostril, not in front.** In front, its signal came later. See §5.
+- **The breath probe worked 5 mm inside the nostril, not in front.** In front, where ours will sit, its signal came later. See §5.
 - **Radar gave rates over 8 s, not single beats** ([Zhang 2024](https://doi.org/10.1038/s41598-024-63994-w)). No method without contact is known to time single beats of a
   macaque. So "the clip until something better is proven" may mean the clip for a long time.
 - **Load cells under a chair show weight and restlessness; breath perhaps; heartbeat probably not.**
@@ -79,23 +80,21 @@ Software for beats and breaths starts at once, on simulated signals.
 - The ear is looked at before and after each session, and the ears take turns by day. A veterinarian sets the longest wear and the clip's force. **No paper found says how macaques take hours of daily wear.**
 - Getting used to it comes first, in short steps. A clip that comes off is put back once; then the session goes on without it.
 
-**When the clip can go [call, the PI's to change].** For one animal, over 10 sessions in a row, the other method finds at least 95 % of the clip's beats within 50 ms, with under 2 % false ones, and
-says "not measured" for less than 20 % of the working time. After that the clip is worn once a month as a check.
+**When the clip can go (the PI: "Easier test").** Heart rate over a few seconds is enough to leave it off in ordinary sessions; it is then worn only when stimuli follow
+single beats. The numbers are this document's **[call]**: for one animal, over 10 sessions in a row, the other method's rate over 10 s is within 5 beats a minute of the clip's in at least
+95 % of the windows, and it says "not measured" for less than 20 % of the working time. Until then the clip is worn in every session, unless the veterinarian stops it.
 
-**If daily wear goes badly**, the clip is worn only in the sessions that need it. Signs: red or sore skin, repeated removal, or fewer trials on clip days.
-
-**Breath.** The PI chose a sensor that touches nothing. The published probe does that, but sits 5 mm inside the nostril of a fixed head. Order of trial: in front of the nostril first; inside only
-if the PI approves it separately. It hangs on a soft arm that gives way, and only in head-fixed sessions.
+**Breath: in front of the nostril only, on top of the juice tube** (the PI). One shaped piece holds the juice tube and, above it, the probe, so that the animal gets one thing in front of its face and
+the probe always sits in the same place. It gives way when pushed and is used only in head-fixed sessions. If the signal there is not good enough, the data go to the PI before anything else is tried; nothing goes
+inside the nostril. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
 
 **Light and radio.** The heat camera adds no light. The clip's green light is weak and covered. The radar points at the chest, never at an open chamber.
 
 ## 6. Still open
 - The strongest pull of our animals and the weight of the chair. Both can be measured here.
-- **Health and medication were not chosen for the day notes.** A drug given the day before would then not be in the session's data. A link to the place where the lab keeps
-  it anyway would be enough.
 - The heat camera's shutter clicks and stops the picture; how loud and how long is not published. Whether an EU export rule applies is UNVERIFIED.
 - An amplifier for the breath probe that is in stock.
 - **The recording card has no speed to spare:** 20 inputs at 50 kS/s are exactly its 1.000 MS/s. wl-sync checks whether the card and SpikeGLX allow it, and has to bring a fallback if not.
 - Whether the recording computer's chassis has a free slot, and whether the camera computer has room for the heat camera's network port.
 
-**Out, by the PI's choice:** sleep, saliva, ultrasound, carbon dioxide, light color, the other day notes.
+**Out, by the PI's choice:** sleep, saliva, ultrasound, carbon dioxide, light color, the other day notes, health and medication among them (asked twice).

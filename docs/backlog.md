@@ -23,9 +23,11 @@ Closing one removes its line in the commit that does the work.
 - **XA-020** Design heart rate and breathing: the face skin's brightness saved live with each picture, before compression, and the chest's movement. Untested at 940 nm, in flash light, and through our video's compression; heart rate was read from infrared video of awake macaques in doi 10.1038/s41598-020-74954-5. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
 - **XA-021** Look into a radar for heart rate and breathing (macaques: doi 10.1038/s41598-024-63994-w): first whether a radio transmitter in the booth disturbs the neural recordings. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
 - **XA-022** Add the points and signals for scratching, grooming, repeated movements and facial expressions (ears, brow, nostrils, lips, jaw and tongue; the throat for swallowing), movement in every image and a drowsiness score, before the first pictures are labeled in wl-xeval. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
-- **XA-023** Look into parts, cost and fit, ordering nothing: a heat camera for the nose (one to borrow first), force in the lever or joystick, and force under the chair after a look at what the chair's accelerometer shows. — 2026-12-25, [the literature](research/2026-12-25-what-to-measure-body.md) — waits on: nothing
+- **XA-027** Find each heartbeat and breath in C++, on simulated signals first: the clip's delay undone, the time of each on the lab clock, "not measured" with its reason, a prediction of the next and its error. — 2026-12-25, [the plan](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
+- **XA-028** Write the bench tests of the sensor plan's §4 and the order list for them, for the PI to order. — 2026-12-25, [the plan](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
+- **XA-029** The shaped piece that holds the juice tube and the breath probe above it: a drawing with the owner of the juice tube, then to the PI. WELFARE. — 2026-12-25, [the plan's §5](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: nothing
 
-**Next free ID: XA-025.**
+**Next free ID: XA-030.**
 
 ## Waiting on the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)

@@ -72,6 +72,10 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-25 | Drowsiness is checked against people scoring video first and brain signals later, before a task may rely on it. Lab members mark the pose pictures in the lab's own tool | "Both"; "Lab members, in our tool" |
 | 2026-12-25 | Order of work on the sensors: find the devices first, then the add-on board | "find devices first, so that the board can be designed" |
 | 2026-12-25 | Pulse and breath also leave the sync box as two analog signals with a fixed delay, beside the digital copy of all seven new ones; the recording card stays the PXIe-6353, with a slot and an opening kept for a second | "2, is there an alt ni card that gives us more for future dev?"; "Same card, room for two" |
+| 2026-12-25 | The sensor suite is approved as a design ([the plan](superpowers/specs/2026-12-25-sensor-suite-design.md)): software on simulated signals and the add-on board's detailed design may start; nothing is ordered, nothing goes on an animal | "Approve" |
+| 2026-12-25 | WELFARE, as a design: the clip can be left off in ordinary sessions once a method without contact gives the heart rate over a few seconds; it is then worn only when stimuli follow single beats | "Easier test" |
+| 2026-12-25 | WELFARE, as a design: the breath sensor sits in front of the nostril only, on top of the juice tube, in one shaped piece | "1, on the top of the juice tube structured tube" |
+| 2026-12-25 | Health and medication stay out of the session's record, asked a second time | "Leave it out" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

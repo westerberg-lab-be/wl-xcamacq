@@ -28,7 +28,7 @@ before any result is seen; those marked **[call]** are this document's. Each tes
 
 | | Test | Passes when |
 |---|---|---|
-| **A** | **The pulse sensor's delay.** A green diode flickers at 0.5 to 25 Hz, driven by the generator; its light and the sensor's output are recorded together. Then a made-up pulse wave at 60, 120, 180 and 240 a minute | after the software undoes the circuit, the foot of each wave is found within 10 ms at every rate **[call]** |
+| **A** | **The pulse sensor's delay.** A green diode flickers at 0.5 to 25 Hz, driven by the generator; its light and the sensor's output are recorded together. Then a made-up pulse wave at 60, 120, 180 and 240 a minute. All of it at 5 V and at 3.1 to 3.3 V, which is what the add-on board will feed it | after the software undoes the circuit, the foot of each wave is found within 10 ms at every rate **[call]** |
 | **B** | **Noise in the neural recording.** A headstage in saline, 10 min for each sensor, off and on, in shuffled order, all other devices running | no new line in the spectrum from 0.1 Hz to 10 kHz and under 5 % more noise in the spike band **[call]** |
 | **C** | **Our lamps on the pulse sensor and the breath probe.** Sensor covered on a person's ear, then 850 nm steady light and 940 nm flashes, at what the plan allows for the eyes | the same beats are found with the lamps on and off; the probe's reading shifts by less than a tenth of a breath's swing **[call]** |
 | **D** | **The clip on a person, for an hour.** Skin looked at before and after, temperature under the clip, force of the clip. The leakage and insulation test is done by a qualified person first | under 1 °C warmer than the other ear **[call]**; no mark after ten minutes |

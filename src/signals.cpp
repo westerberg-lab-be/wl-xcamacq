@@ -81,6 +81,12 @@ double side_mm(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d) noexc
 
 std::uint8_t lower(std::uint8_t a, std::uint8_t b) noexcept { return a == 0 ? b : b == 0 ? a : std::min(a, b); }
 
+/// Puts `now` in the ring and forgets every set after it: one that jumped back begins again.
+void keep(auto& ring, const auto& now) noexcept {
+  for (auto& seen : ring) seen.used = seen.used && seen.set < now.set;
+  ring[static_cast<std::size_t>(now.set % ring.size())] = now;
+}
+
 }  // namespace
 
 void check_every(const std::array<std::uint32_t, message::kSlots>& every) {
@@ -123,6 +129,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig
       features_(signals.features) {
   if (!(std::isfinite(rate_hz) && rate_hz > 0)) throw std::invalid_argument("Signals: rate_hz is not above 0");
   check_every(rig.every);
+  every_ = rig.every;
   faces_ = face_slots(signals.table);
   if (rig.calibration) {
     calibration_ = *rig.calibration;
@@ -166,7 +173,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig
   for (std::size_t r = 0; r < rules_.size(); ++r) {
     if (!reads_head(rules_[r].kind) || !looks_back(rules_[r].kind)) continue;
     heads_[r].back = sets_of(time_back(rules_[r]), rate_hz_);
-    // A head at rest is told from one at or before `for_ms` ago, which may lie one more gap back.
+    // A head at rest is told from a picture at or before `for_ms` ago, which may lie one more `every` back.
     if (rules_[r].kind == RuleKind::head_still) heads_[r].ring.resize(static_cast<std::size_t>(2 * heads_[r].back + 1));
     if (rules_[r].kind == RuleKind::head_turning) heads_[r].ring.resize(static_cast<std::size_t>(heads_[r].back + 1));
   }
@@ -209,6 +216,13 @@ void Signals::step(std::uint64_t set, std::span<const Keypoint> keypoints, std::
     };
     kept_[r] = kept(r, keypoints, status) ? 1 : 0;
     if (kept_[r]) {
+      if (rules_[r].kind == RuleKind::head_still) {  // a set that is no gap in its time
+        Seen idle;
+        idle.set = set;
+        idle.used = true;
+        idle.due = false;
+        keep(heads_[r].ring, idle);
+      }
       say();
       continue;
     }
@@ -387,7 +401,7 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
   } else {
     now.why = error_of(rule, now) <= rule.error_most ? 0 : 11;
   }
-  if (rule.kind == RuleKind::head_still) return still(r, now);
+  if (rule.kind == RuleKind::head_still) return still(r, now, status);
   if (rule.kind == RuleKind::head_turning) return turning(r, now);
   if (rule.kind == RuleKind::turned && lost) return face_lost(r, set, keypoints, status, now.why);
   if (now.why) return {false, now.why};
@@ -426,13 +440,7 @@ double Signals::error_of(const Rule& rule, const Seen& now) const noexcept {
 
 namespace {
 
-/// Puts `now` in the ring and forgets every set after it: one that jumped back begins again.
-void keep(auto& ring, const auto& now) noexcept {
-  for (auto& seen : ring) seen.used = seen.used && seen.set < now.set;
-  ring[static_cast<std::size_t>(now.set % ring.size())] = now;
-}
-
-/// Why the time looked back over is not known: the lowest reason in it, or the camera's, with no picture yet.
+/// Why no head of the window is known: the lowest reason in it, or the camera's, with no picture yet.
 std::uint8_t gap_why(const auto& ring, std::uint64_t set, std::uint64_t back) noexcept {
   std::uint8_t why = 0;
   for (const auto& seen : ring)
@@ -442,42 +450,49 @@ std::uint8_t gap_why(const auto& ring, std::uint64_t set, std::uint64_t back) no
 
 }  // namespace
 
-Signals::Raw Signals::still(std::size_t r, const Seen& now) noexcept {
+/// Whether a face camera takes a picture in a set of this number: for the sets that never came.
+bool Signals::face_due(std::uint64_t set, std::span<const std::uint8_t, message::kSlots> status) const noexcept {
+  return std::any_of(faces_.begin(), faces_.end(), [&](std::size_t slot) {
+    return status[slot] != static_cast<std::uint8_t>(message::Status::blocked) && set % every_[slot] == 0;
+  });
+}
+
+Signals::Raw Signals::still(std::size_t r, const Seen& now, std::span<const std::uint8_t, message::kSlots> status) noexcept {
   const Rule& rule = rules_[r];
   auto& ring = heads_[r].ring;
   const std::uint64_t back = heads_[r].back;
   keep(ring, now);
   if (now.why) return {false, now.why};
-  const Seen* start = nullptr;  // the last head at or before `for_ms` ago
-  std::uint64_t oldest = now.set;
-  for (const Seen& seen : ring) {
-    if (!seen.used || seen.why || now.set - seen.set > 2 * back) continue;
-    if (now.set - seen.set < back)
-      oldest = std::min(oldest, seen.set);
-    else if (!start || seen.set > start->set)
-      start = &seen;
-  }
-  if (start && oldest - start->set > back) start = nullptr;
-  bool moved = false, unsure = false;
-  for (std::size_t i = 0; i < 6; ++i) {
-    double low = 0, high = 0, error = now.error[i];  // from now's
-    const auto take = [&](const Seen& seen) {
+  // Back over every set a face camera was due in, to the first at or before `for_ms` ago.
+  std::array<double, 6> low{}, high{}, error = now.error;  // from now's
+  std::uint8_t gap = 0;
+  bool whole = false;
+  for (std::uint64_t ago = 1; ago < ring.size() && ago <= now.set && !whole; ++ago) {
+    const std::uint64_t set = now.set - ago;
+    const Seen& seen = ring[static_cast<std::size_t>(set % ring.size())];
+    const bool came = seen.used && seen.set == set;
+    if (came ? !seen.due : !face_due(set, status)) continue;
+    whole = ago >= back;
+    if (!came || seen.why) {
+      gap = lower(gap, came ? seen.why : std::uint8_t{1});
+      continue;
+    }
+    for (std::size_t i = 0; i < 6; ++i) {
       const double off = i < 3 ? seen.at[i] - now.at[i] : short_way(seen.at[i] - now.at[i]);
-      low = std::min(low, off);
-      high = std::max(high, off);
-      error = std::max(error, seen.error[i]);
-    };
-    for (const Seen& seen : ring)
-      if (seen.used && !seen.why && now.set - seen.set < back) take(seen);
-    if (start) take(*start);
-    const double within = i < 3 ? rule.within_mm : rule.within_deg, apart = high - low;
-    moved = moved || apart > within + kBeyondNoise * std::sqrt(2.0) * error;
+      low[i] = std::min(low[i], off);
+      high[i] = std::max(high[i], off);
+      error[i] = std::max(error[i], seen.error[i]);
+    }
+  }
+  if (!whole) gap = lower(gap, 1);  // the run is not that old
+  bool unsure = false;
+  for (std::size_t i = 0; i < 6; ++i) {
+    const double within = i < 3 ? rule.within_mm : rule.within_deg, apart = high[i] - low[i];
+    if (apart > within + kBeyondNoise * std::sqrt(2.0) * error[i]) return {false, 0};  // it moved, whatever the gaps hide
     unsure = unsure || apart > within;
   }
-  if (moved) return {false, 0};
-  if (unsure) return {false, 11};
-  if (!start) return {false, gap_why(ring, now.set, back)};
-  return {true, 0};
+  const std::uint8_t why = lower(gap, unsure ? std::uint8_t{11} : std::uint8_t{0});
+  return {why == 0, why};
 }
 
 Signals::Raw Signals::turning(std::size_t r, const Seen& now) noexcept {

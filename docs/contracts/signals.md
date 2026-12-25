@@ -115,15 +115,21 @@ movement: a difference of two heads is one only from 5 of its own standard devia
 - **`head_in`.** On inside the box, its faces included. Its error is the largest of the three of the place.
 - **`head_still`.** Over the last `for_ms`, each of x, y, z, turn, nod and tilt (the angles the short way round) stayed within
   its `within`, from lowest to highest. **Off** as soon as one moved by more than that and by 5 errors of a difference more (`5
-  × √2 × ` its largest error in that time). In between it cannot be told: not measured (11). It is on only when heads are known
-  over the whole time; before that it is not measured, with the lowest reason of the time, or 1 when there is none.
+  × √2 × ` its largest error in that time). In between it cannot be told: not measured (11).
+  - **It is on only when the head was measured, and well enough, in every set of the time that a face camera was due in,** back
+    to the first such set at or before `for_ms` ago. **No other gap is allowed, not one set:** what the head did there is not
+    known. A single set without a head so takes "still" away until it is older than `for_ms`.
+  - **A set no face camera was due in is no gap:** one in which every face camera not blocked has status 5, or, for a set that
+    never came, one whose number no such camera's `every` divides.
+  - **With a gap it is not measured,** with the lowest reason in the time: a head's own, too rough (11), and 1 for a set that never
+    came or lies before the run. A movement that is seen across a gap is still one: off.
 - **`head_turning`.** The turn now against the oldest head of the last `window_ms`: `any` takes how far apart they are, the
   short way round; `toward` and `away` how much nearer to, or farther from, the direction of the screen's center the turn is,
   both seen from where the head is now. **On** when that is more than `faster_deg_s` times the time between them and 5 errors
   of the difference more; not measured (11) between the two; else off. So a short window needs a faster turn: at 0.8 degrees of
   error, 200 ms adds 28 degrees a second. A nod is no turn. With no earlier head in the window it is not measured, with the
   lowest reason of the window, or 1.
-- **Neither is judged over a gap** longer than its time: what is on the other side of one is not compared.
+- **`head_turning` is not judged over a gap** longer than its window: what is on the other side of one is not compared.
 - **`turned`.** While the head is measured, on when its turn is `from_deg` or more to `side`, and off otherwise. **When no head
   is found,** it is told from what is left, and both of these must hold:
   - the last head measured well enough was turned by `from_deg` or more, at most `last_ms` ago;

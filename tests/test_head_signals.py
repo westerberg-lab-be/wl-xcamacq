@@ -180,15 +180,53 @@ def test_a_slow_drift_is_seen_over_the_whole_time(tmp_path):
     assert set(said[25:]) == {(OFF, 0)}, "20 mm in 200 ms, though 1 mm a set"
 
 
-def test_still_is_not_judged_over_a_gap_longer_than_its_time(tmp_path):
+def test_still_needs_the_head_in_every_set_of_its_time(tmp_path):
+    """One set lost, never come, or too rough is enough: what the head did then is not known. Its reason stays until that set is
+    older than for_ms."""
     rest = script([head()] * 100)
-    said = judge(tmp_path, rest.without(slice(40, 59)))["still"]  # 40 comes 20 sets after 39: just within
-    assert set(said[20:]) == {(ON, 0)}
-    said = judge(tmp_path, rest.without(slice(40, 60)))["still"]
-    assert said[39:61] == [(ON, 0)] + [(NM, 1)] * 20 + [(ON, 0)]
-    lost = script([none() if 40 <= s < 60 else head() for s in range(100)], seen=[0.0] * 100)
-    said = judge(tmp_path, lost)["still"]
-    assert said[40:81] == [(NM, 7)] * 40 + [(ON, 0)], "the reason it was lost, until it is known for its time again"
+    said = judge(tmp_path, rest.without([40]))["still"]
+    assert said[39:61] == [(ON, 0)] + [(NM, 1)] * 20 + [(ON, 0)], "a set that never came: no picture"
+    for gone, why in ((none(), 7), (none(Why.LAMP), 2), (head(deg_error=2.01), 11)):
+        for lost in (range(40, 41), range(40, 60)):
+            heads = [gone if s in lost else head() for s in range(100)]
+            said = judge(tmp_path, script(heads, seen=[0.0] * 100))["still"]
+            until = lost[-1] + 21
+            assert said[39:until + 1] == [(ON, 0)] + [(NM, why)] * (until - 40) + [(ON, 0)], (why, lost)
+
+
+def test_a_glimpse_now_and_then_is_not_still(tmp_path):
+    """Two glimpses 200 ms apart, or one set in every twenty, say nothing of the time between; two far apart do say that it moved."""
+    heads = [head() if s <= 20 or s == 40 else none() for s in range(41)]
+    assert judge(tmp_path, script(heads, seen=[0.0] * 41))["still"][40] == (NM, 7)
+    heads = [head() if s % 20 == 0 else none() for s in range(101)]
+    assert set(judge(tmp_path, script(heads, seen=[0.0] * 101))["still"]) == {(NM, 1), (NM, 7)}
+    heads = [head(x=50.0) if s >= 30 else head() if s < 25 else none() for s in range(60)]
+    assert judge(tmp_path, script(heads, seen=[0.0] * 60))["still"][30] == (OFF, 0)
+
+
+def test_the_sets_no_face_camera_was_due_in_are_no_gap(tmp_path):
+    """The left camera in each third set, the others in each second: 1, 5, 7, 11, ... are nobody's, whether their record came
+    or not. A due one that never came is a gap. A camera that the stereoscope blocks is due in none."""
+    every = (3, 2, 1, 1, 2)
+    due = [s % 2 == 0 or s % 3 == 0 for s in range(100)]
+    s = script([head() if d else none(Why.CAMERA) for d in due], seen=[0.0] * 100)
+    for slot in hr.FACES:
+        s.status[np.arange(100) % every[slot] > 0, slot] = Status.NOT_DUE
+    assert set(judge(tmp_path, s, every=every)["still"][20:]) == {(ON, 0)}
+    came = s.without([k for k in range(100) if not due[k]])
+    assert set(judge(tmp_path, came, every=every)["still"][14:]) == {(ON, 0)}
+    said = judge(tmp_path, came.without([26]), every=every)["still"]  # set 39, a multiple of 3 alone
+    assert came.sets[26] == 39 and said[25] == (ON, 0) and said[26] == (NM, 1) and said[-1] == (ON, 0)
+    blocked = s.without([k for k in range(100) if k % 2])
+    blocked.status[:, LEFT] = Status.BLOCKED
+    assert set(judge(tmp_path, blocked, every=every)["still"][10:]) == {(ON, 0)}
+
+
+def test_a_time_between_two_pictures_starts_at_the_picture_before_it(tmp_path):
+    """200 ms are 20 sets; with a picture in each third, the head must be known from the one 21 sets back."""
+    every = (3, 3, 1, 1, 3)
+    s = script([head()] * 60).without([k for k in range(60) if k % 3])
+    assert judge(tmp_path, s, every=every)["still"] == [(NM, 1)] * 7 + [(ON, 0)] * 13
 
 
 # ---- head_turning ---------------------------------------------------------------------------------------------------
@@ -373,7 +411,7 @@ def test_a_set_number_that_jumps_back_begins_again(tmp_path):
     s = script([head(x=50.0)] * 30 + [head()] * 60)
     s.sets = np.concatenate([np.arange(100, 130), np.arange(80, 140)])
     said = judge(tmp_path, s.without(slice(50, 55)))["still"]
-    assert set(said[50:]) == {(ON, 0)}
+    assert said[50:71] == [(NM, 1)] * 20 + [(ON, 0)], "a gap, and never the heads 50 mm away"
 
 
 def test_the_signals_get_the_head_that_the_fit_finds(tmp_path):

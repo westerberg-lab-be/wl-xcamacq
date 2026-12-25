@@ -157,6 +157,7 @@ class Signals {
   struct Seen {
     std::uint64_t set = 0;
     bool used = false;
+    bool due = true;  // whether a face camera was: `head_still` keeps the others too, which are no gap
     std::uint8_t why = 0;
     std::array<double, 6> at{}, error{};  // x, y, z, mm; turn, nod, tilt, degrees
   };
@@ -173,7 +174,8 @@ class Signals {
   Raw of_head(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
               std::span<const std::uint8_t, message::kSlots> status, const message::Head& head) noexcept;
   double error_of(const Rule& rule, const Seen& now) const noexcept;
-  Raw still(std::size_t r, const Seen& now) noexcept;
+  bool face_due(std::uint64_t set, std::span<const std::uint8_t, message::kSlots> status) const noexcept;
+  Raw still(std::size_t r, const Seen& now, std::span<const std::uint8_t, message::kSlots> status) noexcept;
   Raw turning(std::size_t r, const Seen& now) noexcept;
   Raw face_lost(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
                 std::span<const std::uint8_t, message::kSlots> status, std::uint8_t why) const noexcept;
@@ -189,6 +191,7 @@ class Signals {
   std::vector<History> history_;
   std::vector<double> scratch_;  // the speeds whose median `moving` takes
   std::vector<std::size_t> faces_;
+  std::array<std::uint32_t, message::kSlots> every_{};
   std::array<SideCamera, 2> sides_;  // left, right
   std::optional<Calibration> calibration_;
   std::optional<Shape> shape_;

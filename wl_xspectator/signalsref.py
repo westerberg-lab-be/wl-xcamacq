@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from wl_xspectator.message import MAX_KEYPOINTS, SLOTS, CameraEntry, Head, PairEntry, SignalState, State, Status, Table
+from wl_xspectator.message import MAX_KEYPOINTS, SLOTS, CameraEntry, Head, PairEntry, SignalState, State, Status, Table, Why
 
 if TYPE_CHECKING:  # both read a signal file's settings themselves
     from wl_xspectator.calibration import Calibration
@@ -527,6 +527,7 @@ class _Seen:
     why: int
     at: tuple[float, ...] = ()  # x, y, z, mm; turn, nod, tilt, degrees
     error: tuple[float, ...] = ()
+    due: bool = True  # False: no face camera was; kept for `head_still` alone
 
 
 def _short_way(degrees: float) -> float:
@@ -590,6 +591,8 @@ class Signals:
         for r in self.set.order:
             kept[r] = self._kept(r, keypoints, status, kept)
             if kept[r]:
+                if self.set.rules[r].kind == "head_still":
+                    self._keep(r, set_, _Seen(0, due=False), 2 * holds(self.set.rules[r].for_ms, self.rate_hz))
                 out[r] = self._said(r)
                 continue
             on, why = self._raw(r, set_, keypoints, status, head, features, out)
@@ -719,7 +722,7 @@ class Signals:
         else:
             why = 0 if self._error(rule, at, error) <= rule.error_most else 11
         if rule.kind == "head_still":
-            return self._still(r, set_, _Seen(why, at, error))
+            return self._still(r, set_, _Seen(why, at, error), status)
         if rule.kind == "head_turning":
             return self._turning(r, set_, _Seen(why, at, error))
         if rule.kind == "turned" and lost:
@@ -759,35 +762,34 @@ class Signals:
 
     @staticmethod
     def _gap_why(before: dict[int, _Seen], set_: int, back: int) -> int:
-        """Why the time looked back over is not known: the lowest reason in it, or the camera's, with no picture yet."""
+        """Why no head of the window is known: the lowest reason in it, or the camera's, with no picture yet."""
         return min((h.why for s, h in before.items() if h.why and set_ - s <= back), default=1)
 
-    def _still(self, r: int, set_: int, now: _Seen) -> tuple[bool, int]:
+    def _still(self, r: int, set_: int, now: _Seen, status) -> tuple[bool, int]:
+        """Over the sets a face camera was due in, from now to the first at or before `for_ms` ago: a set that never came was
+        one if its number says so for a camera that is not blocked."""
         rule = self.set.rules[r]
         back = holds(rule.for_ms, self.rate_hz)
         before = self._keep(r, set_, now, 2 * back)
         if now.why:
             return False, now.why
-        good = {s: h for s, h in before.items() if not h.why}
-        inside = {s: h for s, h in good.items() if set_ - s < back} | {set_: now}
-        start = max((s for s in good if set_ - s >= back), default=None)  # the last head at or before `for_ms` ago
-        if start is not None and min(inside) - start <= back:
-            inside[start] = good[start]
-        else:
-            start = None
-        moved = unsure = False
+        every = [self.every[k] for k in self.faces if int(status[k]) != Status.BLOCKED]
+        never_came = _Seen(int(Why.CAMERA))
+        due = {s: before.get(s, never_came) for s in range(max(0, set_ - 2 * back), set_)
+               if (before[s].due if s in before else any(s % e == 0 for e in every))}
+        start = max((s for s in due if set_ - s >= back), default=None)
+        looked = [h for s, h in due.items() if start is None or s >= start]
+        whys = [h.why for h in looked if h.why] + ([int(Why.CAMERA)] if start is None else [])
+        known = [now] + [h for h in looked if not h.why]
         for i in range(6):
             within = rule.within_mm if i < 3 else rule.within_deg
-            values = [h.at[i] - now.at[i] if i < 3 else _short_way(h.at[i] - now.at[i]) for h in inside.values()]
+            values = [h.at[i] - now.at[i] if i < 3 else _short_way(h.at[i] - now.at[i]) for h in known]
             apart = max(values) - min(values)
-            noise = BEYOND_NOISE * math.sqrt(2) * max(h.error[i] for h in inside.values())
-            moved |= apart > within + noise
-            unsure |= apart > within
-        if moved:
-            return False, 0
-        if unsure:
-            return False, 11
-        return (True, 0) if start is not None else (False, self._gap_why(before, set_, back))
+            if apart > within + BEYOND_NOISE * math.sqrt(2) * max(h.error[i] for h in known):
+                return False, 0  # it moved, whatever the gaps hide
+            if apart > within:
+                whys.append(int(Why.TOO_ROUGH))
+        return (False, min(whys)) if whys else (True, 0)
 
     def _turning(self, r: int, set_: int, now: _Seen) -> tuple[bool, int]:
         rule = self.set.rules[r]

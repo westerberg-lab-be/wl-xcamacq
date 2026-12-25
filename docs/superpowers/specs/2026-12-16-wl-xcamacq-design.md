@@ -272,15 +272,20 @@ It is started and stopped with the session from wl-xcon's console. The camera PC
 1. Copy to lab storage, in wl-xpreproc's format.
 2. Read back and compare, then remove from the camera PC.
 3. **The full video is kept forever as recorded, on two tapes; there is no smaller re-encode** (PI, 2026-12-25).
-4. **A lab switch can turn that off for a session.** Its full video is then deleted after two weeks, and only once the
-   offline pass has finished and everything to be kept is verified on both tapes; else it stays, with a warning.
-   Afterwards no better pose model can be run on it. A missing or unreadable switch means "keep".
+4. **A session's setting `behavior_video` can turn that off** (`original`, the usual, or `minimal`; fixed by wl-xcon when
+   the session opens). At `minimal` the full video is deleted after two weeks, and only once the offline pass has finished
+   and all its products are verified on both tapes; else it stays, with a warning. Afterwards no better pose model can be
+   run on it. With the setting missing or unreadable, nothing is deleted. Sessions recorded before an animal has its own
+   pose model keep their video whatever the setting: the model is trained on them.
 5. **Kept forever either way:** live and offline keypoints, 3D points, the head's place and angles with their errors,
    named signals, sound features, raw sound, each picture's own record (set number, times, barcode state), settings and
    events, the models, the calibration and the head shape used; and, made offline from the full video, a tiny video of
    each camera, one full-size image a camera every 10 s, and how much each region moved in each image.
 
-wl-xsavefile owns the switch, the deletion and the tapes. This program records the full video either way.
+The rules are wl-xsavefile's, in its storage design of 2026-12-25 (`docs/superpowers/specs/2026-12-25-storage-and-tape-design.md`
+there, §4, §7, §9; approved by the PI, as its session reports). At `original` the video leaves the storage server after a
+month, once both tapes are good, without waiting for the offline pass; it is restored if the pass comes later. The offline
+pass is wl-xeval's (to be renamed wl-xgameover). This program records the full video either way.
 
 **What each neighbor must change**
 

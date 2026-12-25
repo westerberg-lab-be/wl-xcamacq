@@ -91,7 +91,7 @@ def test_the_total_errors_hold(cv2, tmp_path, made_from):  # noqa: F811
 def test_a_head_at_rest_is_never_said_to_move(request, which):
     """Also when the points' errors wander, and with the front camera in every second set: "still" is never off, "turning" never on.
     What cannot be told is not measured. With a scan's shape the head jumps a little when a camera comes or goes: other points, whose
-    fixed errors are others."""
+    fixed errors are others. This rig's jumps are too small to matter; in a few rigs a tight "still" is then falsely off (XA-031)."""
     rig = request.getfixturevalue(which)
     for (wander_s, half), (off, states, _) in mh.at_rest(rig, 1, np.random.default_rng(73), (0.0, 1.0)).items():
         assert len(states) == 500 and len(off.noise) > 500, (wander_s, half)

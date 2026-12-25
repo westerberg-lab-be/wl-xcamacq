@@ -23,10 +23,11 @@ Closing one removes its line in the commit that does the work.
 - **XA-022** Add the points and signals for scratching, grooming, repeated movements and facial expressions (ears, brow, nostrils, lips, jaw and tongue; the throat for swallowing), movement in every image and a drowsiness score, before the first pictures are labeled in wl-xeval. — 2026-12-25, [decisions.md](decisions.md) — waits on: nothing
 - **XA-023** Look into parts, cost and fit, ordering nothing: a heat camera for the nose (one to borrow first), force in the lever or joystick, and force under the chair after a look at what the chair's accelerometer shows. — 2026-12-25, [the literature](research/2026-12-25-what-to-measure-body.md) — waits on: nothing
 
-**Next free ID: XA-025.**
+**Next free ID: XA-026.**
 
 ## Waiting on the PI
 - **XA-024** Day notes with each session (medication, health, implant, handler code, cage mates, time in chair, food, cycle day), sleep the night before, saliva cortisol: asked on 2026-12-25, not answered. — 2026-12-25, [the literature](research/2026-12-25-what-to-measure-context.md) — waits on: the PI
+- **XA-025** Should the head's errors in the message hold the calibration's and the zero's fixed offset too, or name it apart? They are of chance alone, so with all three cameras the true head is outside twice them more often than not, and `head_in` does not allow for it. — 2026-12-25, [the record](measurements/simulation/2026-12-25-head.md) — waits on: the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI
 

@@ -1,5 +1,5 @@
-// xspectator_calibration_replay: the C++ half of tests/test_calibration.py. It asks a calibration what the test asks
-// wl_xspectator/calibration.py, and the two must answer alike.
+// xspectator_calibration_replay: the C++ half of tests/test_calibration.py and tests/test_head_shape.py. It asks a
+// calibration what the tests ask wl_xspectator/calibration.py, and the two must answer alike.
 //
 //   xspectator_calibration_replay ASKED.json ANSWERS.json
 //
@@ -7,6 +7,7 @@
 //   "ray": [[slot, x, y], ...], "triangulate": [[[slot, x, y, sigma_px], ...], ...], "meet_screen": [[from, to], ...],
 //   "pairs": {"table": path of a table message, "calibrated": bool, "floor": number or null, "far_off": number or null,
 //             "records": [{"status": [...], "keypoints": [[[x, y, likelihood], ...] x 5]}, ...]} (optional)}
+//   "shapes": [path, ...] (optional): each is answered with what the head shape's file holds, or {"refused": key}
 // ANSWERS: the id, and a list for each question, null where C++ said false; a pair's point is [x, y, z] or null. A
 // calibration, table or setting that is refused exits 2 with the key on stderr's first line and the words after it.
 // A null among the numbers asked is a NaN. A test tool, never in a session.
@@ -24,6 +25,7 @@
 #include <nlohmann/json.hpp>
 
 #include "xspectator/calibration.hpp"
+#include "xspectator/head_shape.hpp"
 #include "xspectator/message.hpp"
 
 using namespace xspectator;
@@ -68,6 +70,18 @@ Json pairs(const Json& asked, const Calibration& calibration) {
   return out;
 }
 
+Json shape(const std::string& path) {
+  try {
+    const Shape found = Shape::load(path);
+    Json points = Json::array();
+    for (const HeadPoint& p : found.points())
+      points.push_back({{"name", p.name}, {"mm", p.mm}, {"error_mm", p.error_mm}});
+    return {{"label", found.label()}, {"provisional", found.provisional()}, {"points", std::move(points)}};
+  } catch (const HeadShapeError& e) {
+    return {{"refused", e.key()}};
+  }
+}
+
 Json answers(const Json& asked) {
   RigCameras rig;
   for (std::size_t k = 0; k < rig.size(); ++k) {
@@ -102,6 +116,8 @@ Json answers(const Json& asked) {
     out["meet_screen"].push_back(ok ? Json(mm) : Json());
   }
   if (asked.contains("pairs")) out["pairs"] = pairs(asked.at("pairs"), calibration);
+  if (asked.contains("shapes"))
+    for (const Json& path : asked.at("shapes")) out["shapes"].push_back(shape(path.get<std::string>()));
   return out;
 }
 

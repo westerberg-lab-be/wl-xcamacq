@@ -125,6 +125,22 @@ class Camera:
         f = np.array([self.fx, self.fy])
         return f * place + np.array([self.cx, self.cy]), f[:, None] * (by @ flat)
 
+    def sees_all(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """`sees` for (n, 3) points at once: (n, 2) pixels and (n, 2, 3) derivatives, NaN where `sees` has no answer."""
+        R = self.matrix()
+        x, y, z = R @ points.T + np.array(self.t, float)[:, None]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            u, v = x / z, y / z
+        good = (z > 0) & (u * u + v * v < self.fold())
+        u, v, z = (np.where(good, value, np.nan) for value in (u, v, z))
+        place, by = self.bent(u, v)
+        turns = by[0, 0] * by[1, 1] - by[0, 1] * by[1, 0]
+        flat = np.stack([R[0] - u[:, None] * R[2], R[1] - v[:, None] * R[2]], axis=1) / z[:, None, None]
+        f = np.array([self.fx, self.fy])
+        pixels = f * place.T + np.array([self.cx, self.cy])
+        pixels[~(turns > 0)] = np.nan
+        return pixels, f[:, None] * (np.moveaxis(by, 2, 0) @ flat)
+
     def direction(self, x: float, y: float) -> np.ndarray | None:
         """The unit direction, in the rig's frame, of what is seen at pixel (x, y)."""
         if not (math.isfinite(x) and math.isfinite(y)):
@@ -250,7 +266,7 @@ class Calibration:
         """The calibration in the file, if it is `rig`'s: each slot's role, serial and picture size."""
         try:
             found = _parsed(Path(path))
-            _check_rig(found, rig)
+            check_rig(found, rig)
         except CalibrationError as e:
             raise CalibrationError(f"{path}: {e}", e.key) from None
         return found
@@ -437,7 +453,8 @@ def _parsed(path: Path) -> Calibration:
     return found
 
 
-def _check_rig(found: Calibration, rig: Rig) -> None:
+def check_rig(found: Calibration, rig: Rig) -> None:
+    """Refuses a calibration that is not `rig`'s."""
     for k, (camera, slot) in enumerate(zip(found.cameras, rig.slots, strict=True)):
         for key, here in (("role", slot.role), ("serial", slot.serial), ("width_px", slot.camera.width_px),
                           ("height_px", slot.camera.height_px)):

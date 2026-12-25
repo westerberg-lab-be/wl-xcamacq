@@ -128,13 +128,16 @@ def keypoints_json(heatmaps: np.ndarray, locrefs: np.ndarray) -> bytes:
 
 
 def small_truth() -> truth.Truth:
-    """Three sets of the fixture's keypoints, one hidden: what `pose_test.cpp` reads with TruthPose."""
+    """Three sets of the fixture's keypoints, one hidden, and a head in all but the second: what `pose_test.cpp` reads
+    with TruthPose."""
     n = sum(len(names) for _, names in SLOTS)
     x = (np.arange(3 * n, dtype=np.float32).reshape(3, n) * np.float32(1.5)) + np.float32(10.25)
     y = (np.arange(3 * n, dtype=np.float32).reshape(3, n) * np.float32(-0.75)) + np.float32(100.5)
     visible = np.ones((3, n), bool)
     visible[1, 2] = False
-    return truth.Truth(first_trigger=7, slots=SLOTS, x=x, y=y, visible=visible)
+    head = np.arange(18, dtype=np.float32).reshape(3, 6) * np.float32(2.5) - np.float32(10)
+    head[1] = np.nan
+    return truth.Truth(first_trigger=7, slots=SLOTS, x=x, y=y, visible=visible, head=head)
 
 
 def judged(heatmaps: np.ndarray, locrefs: np.ndarray) -> dict[str, bytes]:

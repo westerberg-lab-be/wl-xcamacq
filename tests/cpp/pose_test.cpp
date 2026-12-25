@@ -102,17 +102,24 @@ void write_truth(const fs::path& path, std::uint64_t first_trigger, const std::a
   const std::string text = header.dump();
   std::ofstream out(path, std::ios::binary);
   const std::uint32_t length = static_cast<std::uint32_t>(text.size());
-  const std::uint16_t version = 1, reserved = 0;
+  const std::uint16_t version = 2, reserved = 0;
   out.write("XSTR", 4);
   out.write(reinterpret_cast<const char*>(&version), 2);
   out.write(reinterpret_cast<const char*>(&reserved), 2);
   out.write(reinterpret_cast<const char*>(&length), 4);
   out.write(text.data(), static_cast<std::streamsize>(text.size()));
+  const std::array<float, 6> no_head = [] {
+    std::array<float, 6> head{};
+    head.fill(std::numeric_limits<float>::quiet_NaN());
+    return head;
+  }();
+  std::size_t written = 0;
   for (const auto& r : records) {
     const std::uint8_t tail[4] = {static_cast<std::uint8_t>(r[2] > 0 ? 1 : 0), 0, 0, 0};
     out.write(reinterpret_cast<const char*>(&r[0]), 4);
     out.write(reinterpret_cast<const char*>(&r[1]), 4);
     out.write(reinterpret_cast<const char*>(tail), 4);
+    if (++written % k == 0) out.write(reinterpret_cast<const char*>(no_head.data()), sizeof no_head);
   }
 }
 
@@ -440,12 +447,16 @@ TEST(TruthPose, ADamagedTruthFileIsRefusedByName) {
   magic[0] = 'Y';
   refused(magic, "magic");
   auto version = bytes;
-  version[4] = 2;
+  version[4] = 1;  // the version before
   refused(version, "version");
   refused(std::vector<char>(bytes.begin(), bytes.end() - 1), "records");
   auto visible = bytes;
-  visible.at(visible.size() - 4) = 2;  // the last keypoint's visible byte
+  visible.at(visible.size() - 28) = 2;  // the last keypoint's visible byte, before the set's head
   refused(visible, "record 2");
+  auto head = bytes;
+  const float nan = std::numeric_limits<float>::quiet_NaN();
+  std::memcpy(&head.at(head.size() - 4), &nan, 4);  // a tilt not known beside five numbers that are
+  refused(head, "head");
   fs::remove(path);
 }
 

@@ -114,6 +114,7 @@ PACKAGE = "wl_xspectator"
 RETURNS: dict[str, str] = {
     "calibration": "None",
     "frames": "None",
+    "headshape": "None",
     "linesref": "None",
     "message": "None",
     "page/__init__": "None",
@@ -125,6 +126,7 @@ RETURNS: dict[str, str] = {
     "poseref": "None",
     "rig": "None",
     "signalsref": "None",
+    "simhead": "None",
     "simrig": "None",
     "simsound": "None",
     "statesref": "None",

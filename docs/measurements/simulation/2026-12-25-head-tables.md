@@ -1,6 +1,6 @@
 # Simulation: the head's errors against the truth, the tables (2026-12-25)
 
-**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 124d9f31d341. What it means is in the record beside it. No time was measured.
+**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 375ca696f160. What it means is in the record beside it. No time was measured.
 
 40 rigs, 1000 heads each, turned up to 120 degrees, nodded up to 40, tilted up to 30, up to 60 mm from the usual place along each axis. Points placed with 2 px of noise, x and y each, as the setting says.
 

@@ -156,7 +156,9 @@ class States {
     Window window;
     Places places;
     std::vector<double> minutes;
-    std::size_t today_count = 0;
+    std::uint64_t start_minute = 0;  // the number of its first kept minute
+    std::int64_t start_lab_us = 0;   // and when that began; 0 unknown
+    bool today_made = false;
     std::optional<Limit> sessions, today;
   };
   struct Run {
@@ -167,8 +169,10 @@ class States {
                    const std::array<std::size_t, 2>& reference, double floor) const noexcept;
   Value movement(Source& source, const message::RecordView& record) noexcept;
   Value shaking(const message::RecordView& record) const noexcept;
-  std::optional<Limit> limit(std::span<const double> minutes);
+  std::optional<Limit> limit(std::span<const double> minutes) noexcept;
   void keep_minutes_before(std::uint64_t set) noexcept;
+  void place_minute(std::int64_t lab_us) noexcept;
+  void make_today() noexcept;
   void judge_drowsy(const message::RecordView& record, std::int64_t lab_us) noexcept;
   void judge_restless(std::int64_t lab_us) noexcept;
 
@@ -182,7 +186,8 @@ class States {
   std::optional<std::uint64_t> first_;
   std::uint64_t last_ = 0;
   std::uint64_t closed_minutes_ = 0;
-  bool today_done_ = false;
+  std::optional<std::uint64_t> minute_;  // the last set's
+  std::int64_t minute_lab_us_ = 0;       // when it began; 0 unknown
   bool drowsy_ = false;
   std::optional<Run> run_;
   std::optional<std::uint64_t> last_eye_;

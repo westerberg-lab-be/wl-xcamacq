@@ -101,11 +101,11 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
     places.set.assign(places.sets + 1, 0);
     places.used.assign(places.sets + 1, 0);
     places.xy.assign((places.sets + 1) * m.keypoints.size() * 2, 0.0);
-    sources_.push_back({m.name, m.settings, i, Window(hold_), std::move(places), {}, 0, {}, {}});
+    sources_.push_back({m.name, m.settings, i, Window(hold_), std::move(places), {}, 0, 0, false, {}, {}});
     most = std::max(most, m.keypoints.size());
   }
   if (set_.shaking)
-    sources_.push_back({"shaking", set_.shaking_settings, std::nullopt, Window(hold_), {}, {}, 0, {}, {}});
+    sources_.push_back({"shaking", set_.shaking_settings, std::nullopt, Window(hold_), {}, {}, 0, 0, false, {}, {}});
   scratch_.reserve(most);
 
   const std::size_t from = usual_.sessions.size() - std::min(usual_.sessions.size(), set_.sessions);
@@ -133,7 +133,7 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
 }
 
 /// `scratch_` must have room for `minutes`. None for a median of 0: neither a limit nor a factor can be made of it.
-std::optional<States::Limit> States::limit(std::span<const double> minutes) {
+std::optional<States::Limit> States::limit(std::span<const double> minutes) noexcept {
   auto& sorted = scratch_;
   sorted.assign(minutes.begin(), minutes.end());
   std::sort(sorted.begin(), sorted.end());
@@ -164,20 +164,38 @@ void States::step(const message::RecordView& record) noexcept {
     return;
   keep_minutes_before(set);
   last_ = set;
+  const std::int64_t lab_us = std::max<std::int64_t>(record.mid_lab_ns, 0) / 1000;
+  place_minute(lab_us);
   for (Source& source : sources_) {
     if (set >= hold_) source.window.forget_through(set - hold_);
     source.window.put(set, source.movement ? movement(source, record) : shaking(record));
   }
   keep_minutes_before(set + 1);
-  if (!today_done_ && set - *first_ + 1 >= today_sets_) {
-    today_done_ = true;
-    for (Source& source : sources_)
-      if (source.today_count * 2 >= today_minutes_)
-        source.today = limit(std::span(source.minutes).first(source.today_count));
-  }
-  const std::int64_t lab_us = std::max<std::int64_t>(record.mid_lab_ns, 0) / 1000;
+  make_today();
   judge_drowsy(record, lab_us);
   judge_restless(lab_us);
+}
+
+/// When the last set's minute began, told by its first set that knows lab time.
+void States::place_minute(std::int64_t lab_us) noexcept {
+  const std::uint64_t minute = (last_ - *first_) / hold_, into = (last_ - *first_) % hold_;
+  if (minute_ != minute) {
+    minute_ = minute;
+    minute_lab_us_ = 0;
+  }
+  if (minute_lab_us_ || !lab_us) return;
+  const double before = std::floor(static_cast<double>(into) * 1e6 / rate_hz_);
+  minute_lab_us_ = std::max<std::int64_t>(lab_us - static_cast<std::int64_t>(before), 0);
+}
+
+/// Of each source's first kept minutes, once there are enough; made once.
+void States::make_today() noexcept {
+  if (last_ - *first_ + 1 < today_sets_) return;
+  for (Source& source : sources_) {
+    if (source.today_made || source.minutes.size() < today_minutes_) continue;
+    source.today_made = true;
+    source.today = limit(std::span(source.minutes).first(static_cast<std::size_t>(today_minutes_)));
+  }
 }
 
 /// Keeps every minute value whose last set is before `set`. The windows hold no set past the first of those ends.
@@ -190,8 +208,11 @@ void States::keep_minutes_before(std::uint64_t set) noexcept {
       if (end >= hold_) source.window.forget_through(end - hold_);
       any = any || !source.window.empty();
       if (source.window.measured() * 2 < hold_ || source.minutes.size() >= most_minutes_) continue;
+      if (source.minutes.empty()) {  // a kept minute has sets, so it is the last set's
+        source.start_minute = closed_minutes_;
+        source.start_lab_us = minute_lab_us_;
+      }
       source.minutes.push_back(source.window.median());
-      if (closed_minutes_ < today_minutes_) ++source.today_count;
     }
     // After a long gap every window is empty, and so is each minute up to `set`: pass them at once.
     closed_minutes_ += any ? 1 : std::max<std::uint64_t>((set - *first_) / hold_ - closed_minutes_, 1);
@@ -320,6 +341,8 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
   now.sources.clear();
   now.out.clear();
   now.usual_past = now.usual_today = false;
+  now.today_from_us.reset();
+  const Source* latest = nullptr;  // of those judged by a today, the one that began last
   const std::uint64_t elapsed = std::min(last_ - *first_ + 1, hold_);
   bool any_in = false, any_usual = false;
   std::uint8_t lowest = 0;  // of the sources lost
@@ -339,6 +362,7 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
     }
     now.usual_past = now.usual_past || source.sessions;
     now.usual_today = now.usual_today || source.today;
+    if (source.today && (!latest || source.start_minute > latest->start_minute)) latest = &source;
     const double value = source.window.median();
     const auto against = [&](const std::optional<Limit>& usual, page::Against which) {
       if (!usual || !(value > usual->limit)) return;
@@ -348,6 +372,7 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
     against(source.sessions, page::Against::sessions);
     against(source.today, page::Against::today);
   }
+  if (latest && latest->start_lab_us) now.today_from_us = latest->start_lab_us;
   const bool on = !now.sources.empty(), judged = now.usual_past || now.usual_today;
   if (on && !restless_) restless_since_ = lab_us;
   restless_ = on;

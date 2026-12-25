@@ -97,6 +97,24 @@ TEST(States, NameWhatIsOutWithNothingAsked) {
   EXPECT_FALSE(now[1].usual_past);
 }
 
+TEST(States, TodayStartsWhenItsSourceDoesWithNothingAsked) {
+  const StateSet set = fixture_set();
+  constexpr std::int64_t kLabNs = 1'766'102'400'000'000'000, kSetNs = 100'000'000;
+  States states(set, {}, 10);
+  Animal animal(set);
+  CountAllocations counted;
+  for (std::uint64_t n = 0; n < 7 * 600 + 6000 + 10; ++n) {
+    animal.view.status[set.movement[0].slot] = n < 7 * 600 ? 1 : 0;  // out for the first seven minutes
+    message::RecordView record = animal.at(n, 0);
+    record.mid_lab_ns = kLabNs + static_cast<std::int64_t>(n) * kSetNs;
+    states.step(record);
+    if (n == 6000) EXPECT_EQ(states.now()[1].today_from_us, kLabNs / 1000);
+  }
+  EXPECT_EQ(counted.count(), 0U);
+  EXPECT_TRUE(states.now()[1].out.empty());
+  EXPECT_EQ(states.now()[1].today_from_us, kLabNs / 1000 + 7 * 60'000'000LL);
+}
+
 TEST(States, MinutesStopAtADaysWorth) {
   StateSet set = fixture_set();
   set.restless_hold_s = 1;

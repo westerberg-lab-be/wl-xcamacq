@@ -168,13 +168,14 @@ class Stage:
         self.feeder = None
 
     def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3),
-              kept=None, table=None, usual=("past", "today"), out=lambda t: ((), ()), **console):
+              kept=None, table=None, usual=("past", "today"), out=lambda t: ((), ()), today_from=None,
+              **console):
         """Times `t` are seconds from now, the past below 0.
 
         `states(t)` gives a step's three states; `signals(t)` {name: (state, why, value)}; `missing(t)` leaves a step out;
         `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at;
         `usual` is what restless is judged against while it is; `out(t)` is what drowsy and restless are judged
-        without. The rest is wl-xcon's answer."""
+        without; `today_from` when its today began, the session's start if not given. The rest is wl-xcon's answer."""
         self.end()
         # Not on the second, and a step's number says nothing about lab time.
         self.zero = time.time_ns() // 1000
@@ -197,7 +198,8 @@ class Stage:
             at = self.zero + k * 50_000 if lab else 0
             judged = [replace(s, out=o) for s, o in zip(states(t) if states else calm, (*out(t), ()))]
             if judged[1].state != 2:
-                judged[1] = replace(judged[1], usual=usual)
+                since = self.zero - 90 * 60 * 10**6 if today_from is None else self.at(today_from)
+                judged[1] = replace(judged[1], usual=usual, today_from_us=since if lab and "today" in usual else None)
             store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows), tuple(judged))))
 
         store.add_message(m.pack_table(self.table))
@@ -419,6 +421,11 @@ def some_out(stage):
                        not_drinking={"judged_from_us": 0, "spans": []}, own_model=False)
 
 
+def late_today(stage):
+    """The body cameras came late, so today's part of the usual did too: the side column's longest."""
+    return stage.begin(usual=("today",), today_from=-40 * 60.0, own_model=False)
+
+
 def simulated(stage):
     """The made-up session itself, at a lost camera and a dead microphone."""
     stage.end()
@@ -444,7 +451,8 @@ SCENES = {
     "camera": (lost_camera, None), "gap": (three_s_gap, None), "back": (two_states, look_back),
     "none-kept": (two_states, none_kept), "silence": (silence, None), "lab-unknown": (lab_unknown, None),
     "learning": (learning, None), "no-answer": (no_answer, None), "no-answer-back": (no_answer, look_back),
-    "body-out": (body_out, None), "some-out": (some_out, None), "simulated": (simulated, None),
+    "body-out": (body_out, None), "some-out": (some_out, None),
+    "late-today": (late_today, None), "simulated": (simulated, None),
 }
 
 
@@ -516,7 +524,7 @@ def test_the_page_is_plain_and_takes_no_markup_from_data():
 
 
 def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show):
-    for scene in (two_states, lost_camera, no_answer, body_out):
+    for scene in (two_states, lost_camera, no_answer, body_out, some_out):
         scene(stage)
         page = show()
         if scene is two_states:
@@ -813,6 +821,27 @@ def test_it_says_which_usual_judges(stage, show, usual, why, words):
     stage.begin(states=lambda t: (off(), off(why), off(5)), usual=usual)
     page = show()
     until(page, "(want) => document.getElementById('usual').textContent === want", words)
+
+
+def test_it_says_from_when_today_counts_when_that_was_late(stage, show):
+    late_today(stage)
+    page = show()
+    want = time.strftime("today counted from %H:%M", time.localtime(stage.at(-40 * 60) / 1e6))
+    until(page, "(want) => document.getElementById('today-from').textContent === want", want)
+    assert page.locator("#today-from").is_visible() and text(page, "#usual") == "not enough history"
+    # On time, within the session's first minute, or not in use, or of an unknown lab time: nothing is said.
+    for how in (dict(), dict(today_from=-90 * 60 + 59.0), dict(usual=("past",)), dict(lab=False)):
+        stage.begin(**how)
+        page = show()
+        until(page, "document.getElementById('usual').textContent.startsWith('past days')")
+        assert page.locator("#today-from").is_hidden(), how
+    stage.begin(today_from=-89 * 60.0)
+    page = show()
+    until(page, "!document.getElementById('today-from').hidden")
+    # The camera computer falls silent: its usual is not known, and nothing is said of today.
+    stage.end()
+    until(page, "document.getElementById('usual').textContent === 'not known'")
+    assert page.locator("#today-from").is_hidden()
 
 
 def test_with_no_server_or_no_table_nothing_is_calm(browser, stage):

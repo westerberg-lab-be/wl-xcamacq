@@ -68,6 +68,7 @@ struct PageState {
   std::vector<PageSource> sources{};  // the key "from"
   std::vector<PageOut> out{};         // the sources that are not measured
   bool usual_past = false, usual_today = false;  // the key "usual": which it is judged against
+  std::optional<std::int64_t> today_from_us{};   // lab time from which its "today" counts; none: not in use, or unknown
 };
 
 struct PageStep {

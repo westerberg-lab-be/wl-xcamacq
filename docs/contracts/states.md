@@ -29,7 +29,7 @@ TOML; every key is required, and one not listed is refused, by name.
 | `[restless]` | `hold_s` | the length of a "minute"; above 0, at most 3600 |
 | | `k` | above 0: how many spreads above the median the limit is |
 | | `spread_least` | above 0: the least spread, as a share of the median |
-| | `today_min` | minutes, at least one `hold_s`, at most 1440 |
+| | `today_min` | minutes, at least one `hold_s`, at most 1440: how many kept ones make `today` |
 | | `sessions` | a whole number, 1 to 1000 |
 | | `shaking` | `true` or `false`: whether the sound feature `shaking` is a source; `true` needs it in the table |
 | | `[[restless.movement]]` | one a camera, at least one, no camera twice |
@@ -90,6 +90,9 @@ usual.
   not measured exactly when every source is out.
 - **`usual`:** `"past"` when a source that is judged has its `sessions` usual, `"today"` when one has its `today`. Where
   one source has both and another only today's, both are named: `out` and `usual` do not say which source has which.
+- **`today_from_us`:** of the sources that are judged and have a `today`, the one whose first kept minute is the latest:
+  the lab time that minute began. It is told by the minute's first set that knows lab time, less that set's distance
+  from the minute's start at the cameras' set rate, in whole µs; `null` when none of its sets knew it.
 
 ## Looking away
 
@@ -107,8 +110,10 @@ A session's **minute values** do not overlap: the first is of the session's firs
 with under half its sets measured is not kept. Each source has two usuals:
 - **`sessions`:** all its minute values in the last `sessions` sessions. Used only when each of that many sessions has
   values of this source under the same settings.
-- **`today`:** those of this session's first `today_min` minutes. Used once those have passed, and only when at least
-  half of them were kept.
+- **`today`:** the first `today_min` minutes **kept** of this source in this session, whenever they come (the PI,
+  2026-12-24): `floor(today_min / hold_s)` minute values. Made when the last of them is kept, and not before the session
+  is `today_min` old; then it never changes. Until then the source is judged without it. Each source has its own, so a
+  camera that was out at the start gets a later one.
 
 **The file, `usual.json`,** one an animal, is JSON with these keys and no others:
 

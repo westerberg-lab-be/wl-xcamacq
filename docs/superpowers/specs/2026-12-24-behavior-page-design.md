@@ -119,8 +119,8 @@ share of the session it was not measured.
 | The one combined state shown | wl-xcon | all of these |
 
 - **No state ever acts** on a task, a reward or a lamp. Each start and end is written down by the program that judged it.
-- **Usual means both (PI):** the animal's last sessions (ASSUMED 5, median and spread) and the start of today (ASSUMED
-  the first 10 minutes). The page says which was passed. With too few
+- **Usual means both (PI):** the animal's last sessions (ASSUMED 5, median and spread) and the start of today (the
+  first 10 minutes really measured, whenever they come (PI); the page says from when, if that was late). The page says which was passed. With too few
   sessions, today's start is used alone and the page says "not enough history"; before either exists, restless is not
   measured.
 - **Restless (PI)** holds when the animal is outside its own normal range for 1 minute (ASSUMED), and ends when it has

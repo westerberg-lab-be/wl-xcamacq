@@ -344,7 +344,8 @@ class _Source:
         self.window: dict[int, tuple[float | None, int]] = {}
         self.places: dict[int, tuple] = {}  # a movement's keypoints, at each measured set
         self.minutes: list[float] = []
-        self.today_count = 0
+        self.start = 0, 0  # its first kept minute's number and lab time (us, 0 unknown)
+        self.today_made = False
         self.usuals: dict[str, tuple[float, float]] = {}  # "sessions", "today" -> (median, limit)
 
     def over(self, first: int, last: int) -> tuple[list[float], list[int]]:
@@ -378,7 +379,7 @@ class States:
         self.first: int | None = None
         self.last = 0
         self.closed_minutes = 0
-        self.today_done = False
+        self.minute, self.minute_lab_us = -1, 0  # the last set's minute, and when it began (0 unknown)
         # Drowsy: the held state, the set its run began and how many of its kind it has, the last set with an eye.
         self.drowsy, self.run, self.last_eye, self.drowsy_since = False, None, None, 0
         self.restless, self.restless_since = False, 0
@@ -407,16 +408,26 @@ class States:
         self._minutes_before(s)
         self.last = s
         lab_us = max(record.mid_lab_ns // 1000, 0)
+        minute, into = divmod(s - self.first, self.hold)
+        if minute != self.minute:
+            self.minute, self.minute_lab_us = minute, 0
+        if not self.minute_lab_us and lab_us:  # told by its first set that knows lab time
+            self.minute_lab_us = max(lab_us - math.floor(into * 1e6 / self.rate_hz), 0)
         for source in self.sources:
             source.window = {t: v for t, v in source.window.items() if t > s - self.hold}
             source.window[s] = self._movement(source, record) if source.movement else self._shaking(record)
         self._minutes_before(s + 1)
-        if not self.today_done and s - self.first + 1 >= self.today_sets:
-            self.today_done = True
-            for source in self.sources:
-                if source.today_count * 2 >= self.today_minutes:
-                    self._limit(source, "today", source.minutes[: source.today_count])
+        self._make_today()
         self.states = (self._judge_drowsy(record, lab_us), self._judge_restless(lab_us), self.states[2])
+
+    def _make_today(self) -> None:
+        """Of each source's first kept minutes, once there are enough; made once."""
+        if self.last - self.first + 1 < self.today_sets:
+            return
+        for source in self.sources:
+            if not source.today_made and len(source.minutes) >= self.today_minutes:
+                source.today_made = True
+                self._limit(source, "today", source.minutes[: self.today_minutes])
 
     def _minutes_before(self, s: int) -> None:
         """Keeps every minute value whose last set is before `s`."""
@@ -424,8 +435,10 @@ class States:
             for source in self.sources:
                 values, _ = source.over(end - self.hold + 1, end)
                 if len(values) * 2 >= self.hold and len(source.minutes) < self.most_minutes:
+                    if not source.minutes:
+                        # A kept minute has sets, so it is the last set's.
+                        source.start = self.closed_minutes, self.minute_lab_us
                     source.minutes.append(_median(values))
-                    source.today_count += self.closed_minutes < self.today_minutes
             self.closed_minutes += 1
 
     def _limit(self, source: _Source, which: str, minutes: list[float]) -> None:
@@ -512,7 +525,7 @@ class States:
     def _judge_restless(self, lab_us: int) -> PageState:
         elapsed = self.last - self.first + 1
         passed, out, whys, known = [], [], [], []  # whys: of the sources lost; known: whether each other has a usual
-        used = set()
+        used, start = set(), (0, 0)  # start: of those judged by a today, the one that began latest
         for source in self.sources:
             first = max(self.first, self.last - self.hold + 1)
             values, missing = source.over(first, self.last)
@@ -525,6 +538,8 @@ class States:
                 out.append(PageOut(source.name, 8 if source.usuals else 9))
                 continue
             used |= set(source.usuals)
+            if "today" in source.usuals:
+                start = max(start, source.start)
             value = _median(values)
             for against in ("sessions", "today"):
                 if against in source.usuals:
@@ -537,4 +552,5 @@ class States:
         if not used:
             return PageState(NOT_MEASURED, min(whys) if not known else 8 if any(known) else 9, 0, (), tuple(out))
         usual = tuple(said for against, said in (("sessions", "past"), ("today", "today")) if against in used)
-        return PageState(ON if passed else OFF, 0, self.restless_since, tuple(passed), tuple(out), usual)
+        return PageState(ON if passed else OFF, 0, self.restless_since, tuple(passed), tuple(out), usual,
+                         start[1] or None)

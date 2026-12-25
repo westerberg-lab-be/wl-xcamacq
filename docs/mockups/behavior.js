@@ -478,7 +478,16 @@ function phrases(box, parts) {
     if (strong) part.append(make("b", "", strong), ` ${words}`); else part.append(words);
     return part;
   }));
+  tighten();
 }
+
+/** Words of two lines take their room from the spaces around them, so that the cameras stay in the window. */
+function tighten() {
+  const panel = $("words").parentElement;
+  panel.classList.remove("tight");
+  panel.classList.toggle("tight", $("words").clientHeight > 20);
+}
+window.addEventListener("resize", tighten);
 
 function restlessWords(sources) {
   const most = {};
@@ -514,9 +523,18 @@ function judgedWithout(i) {
   return by.size ? `judged without ${[...by].map(([why, names]) => `${and(names)} (${WHY[why]})`).join(", ")}` : "";
 }
 
+/** Restless as last judged, of `lately`. */
+const lastJudged = () => lately().map((s) => s.states[1]).find((s) => s.usual.length);
+
+/** From when its "today" counts, if that was after the session's first minute; else "". */
+function todayFrom() {
+  const from = (lastJudged() || {}).today_from_us, start = told && told.session_start_us;
+  return from && start && from - start >= MINUTE ? `today counted from ${clock(from)}` : "";
+}
+
 /** Which usual restless is judged against. */
 function usualWords() {
-  const judged = lately().map((s) => s.states[1]).find((s) => s.usual.length);
+  const judged = lastJudged();
   if (!judged) return newest.states[1].why === LEARNING ? "learning" : "not in use";
   return !judged.usual.includes("past") ? "not enough history" : judged.usual.includes("today") ? "past days and today" : "past days";
 }
@@ -584,6 +602,9 @@ function sayStates(piece, pieces, now) {
   $("recorded").classList.toggle("fine", Boolean(known) && known.cameras === 4);
   const usual = silent ? "not known" : usualWords();
   warn($("usual"), usual, !usual.startsWith("past days"));
+  const today = silent ? "" : todayFrom();
+  say($("today-from"), today);
+  $("today-from").hidden = !today;
   const own = told && fresh(toldAt) ? told.own_model : null;
   $("model").hidden = own === true;
   say($("model"), own === false ? "Not this animal’s own model" : "This animal’s own model: not known");

@@ -103,7 +103,7 @@ PageStep two_states() {
                          {{"face_l", std::nullopt, std::nullopt}, {"face_r", std::nullopt, std::nullopt}}};
   const PageState restless{kOn, kNone, kLabUs - 2'000'000,
                            {{"body_l", Against::sessions, 2.4}, {"shaking", Against::today, 10.0 / 3.0}},
-                           {}, true, true};
+                           {}, true, true, kLabUs - 3'600'000'000};
   return step_of(example_table(), rows(), {drowsy, restless, looking_away()});
 }
 
@@ -233,6 +233,13 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
   EXPECT_TRUE(refused_out(kOff, {}, many));
   EXPECT_TRUE(refused_step([](PageStep& s) { s.states[2].usual_past = true; }));  // not measured
   EXPECT_FALSE(refused_step([](PageStep& s) { s.states[0].usual_today = true; }));
+  EXPECT_TRUE(refused_step([](PageStep& s) { s.states[0].today_from_us = 5; }));  // no "today" in use
+  for (const std::int64_t from : {std::int64_t{0}, std::int64_t{-1}, std::int64_t{1}, kMaxInteger, kMaxInteger + 1})
+    EXPECT_EQ(refused_step([from](PageStep& s) {
+                s.states[0].usual_today = true;
+                s.states[0].today_from_us = from;
+              }),
+              from < 1 || from > kMaxInteger);
 
   const auto refused_table = [](auto&& change) {
     PageTable t = example_table();

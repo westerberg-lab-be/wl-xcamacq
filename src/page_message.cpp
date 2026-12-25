@@ -213,9 +213,16 @@ std::string pack(const PageStep& s) {
       w.raw("}");
     });
     w.require(state.state != kNotMeasured || !(state.usual_past || state.usual_today));
-    w.raw(state.usual_past ? state.usual_today ? ",\"usual\":[\"past\",\"today\"]}" : ",\"usual\":[\"past\"]}"
-          : state.usual_today ? ",\"usual\":[\"today\"]}"
-                              : ",\"usual\":[]}");
+    w.raw(state.usual_past ? state.usual_today ? ",\"usual\":[\"past\",\"today\"]" : ",\"usual\":[\"past\"]"
+          : state.usual_today ? ",\"usual\":[\"today\"]"
+                              : ",\"usual\":[]");
+    w.require(!state.today_from_us || state.usual_today);
+    w.raw(",\"today_from_us\":");
+    if (state.today_from_us)
+      w.integer(*state.today_from_us, 1);
+    else
+      w.raw("null");
+    w.raw("}");
   });
   w.raw("}");
   return w.ok ? std::move(w.out) : std::string{};

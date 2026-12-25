@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -96,6 +97,34 @@ def _usual_file(tmp_path: Path, state_set, sessions=5, shaking=(1.0,), movement=
     return path
 
 
+def _messages(run, inputs, signal_set, table, judge, lab, said=None) -> list[bytes]:
+    """The table and each step's message but the last, all of it Python; its signals are those `said`, or off."""
+    page_table = linesref.page_table(signal_set, table, rp.STEPS_RUN)
+    lines, steps = linesref.Lines(signal_set), linesref.Steps(len(signal_set.rules), STEP_NS)
+    cuts = np.cumsum([0] + [len(n) for n in run.names])
+    out = [pagemsg.pack_table(page_table)]
+    for i, number in enumerate(inputs.sets):
+        signals = tuple(message.SignalState(int(a), int(b), 0) for a, b in zip(said.state[i], said.why[i])) if said \
+            else (message.SignalState(0, 0, 0),) * len(signal_set.rules)
+        slots = tuple(inputs.keypoints[i, a:b] for a, b in zip(cuts, cuts[1:]))
+        mid = int(inputs.start_ns[i] + (inputs.end_ns[i] - inputs.start_ns[i]) // 2)
+        record = message.Record(int(number), mid, 0, int(lab[i]), 0, 0, 0, 15, tuple(inputs.status[i]), slots, (),
+                                signals, tuple(inputs.features[i]))
+        step = steps.add(record, lines.step(inputs.keypoints[i], inputs.status[i], inputs.features[i]))
+        if step is not None:
+            out.append(pagemsg.pack_step(rp.filled(step, page_table, judge.now())))
+        judge.step(record)
+    return out
+
+
+def _python(run, inputs, states_file: Path, lab, kind=statesref.States) -> list:
+    """Each set's three states but the last set's, as this Python judge of an animal with no usual says them."""
+    table = _table(run)
+    signal_set = signalsref.load(rp.SIGNALS, table)
+    judge = kind(statesref.load_states(states_file, table, signal_set.sound), statesref.Usual(), run.rate_hz)
+    return [pagemsg.unpack(m).states for m in _messages(run, inputs, signal_set, table, judge, lab)[1:]]
+
+
 def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | None = None, day=None, lab_ns=None,
           signal_file: Path = rp.SIGNALS):
     """What C++ and Python both say: each set's three states but the last set's, and what C++ wrote on stderr."""
@@ -113,20 +142,7 @@ def _both(tmp_path: Path, run, inputs, states_file: Path, usual_file: Path | Non
     said = rp.cpp(tmp_path, signal_file, table, run.rate_hz, inputs, steps_file=steps_file, lab_ns=lab,
                   states_file=states_file, usual_file=usual_file, day=day)
 
-    page_table = linesref.page_table(signal_set, table, rp.STEPS_RUN)
-    lines, steps = linesref.Lines(signal_set), linesref.Steps(len(signal_set.rules), STEP_NS)
-    cuts = np.cumsum([0] + [len(n) for n in run.names])
-    expected = [pagemsg.pack_table(page_table)]
-    for i, number in enumerate(inputs.sets):
-        signals = tuple(message.SignalState(int(a), int(b), 0) for a, b in zip(said.state[i], said.why[i]))
-        slots = tuple(inputs.keypoints[i, a:b] for a, b in zip(cuts, cuts[1:]))
-        mid = int(inputs.start_ns[i] + (inputs.end_ns[i] - inputs.start_ns[i]) // 2)
-        record = message.Record(int(number), mid, 0, int(lab[i]), 0, 0, 0, 15, tuple(inputs.status[i]), slots, (),
-                                signals, tuple(inputs.features[i]))
-        step = steps.add(record, lines.step(inputs.keypoints[i], inputs.status[i], inputs.features[i]))
-        if step is not None:
-            expected.append(pagemsg.pack_step(rp.filled(step, page_table, judge.now())))
-        judge.step(record)
+    expected = _messages(run, inputs, signal_set, table, judge, lab, said)
     got = steps_file.read_bytes().splitlines()
     assert len(got) == len(expected), f"C++ wrote {len(got)} messages, Python {len(expected)}"
     for n, (a, b) in enumerate(zip(got, expected)):
@@ -390,15 +406,146 @@ def test_a_new_animal_is_learning_then_judged_by_today(tmp_path):
     assert [s["day"] for s in kept] == [DAY] and len(kept[0]["sources"]["shaking"]["minutes"]) == 10
 
 
-def test_today_needs_half_of_its_minutes(tmp_path):
-    run = _run(seconds=10.0)
-    path = _states_file(tmp_path, {"shaking = true": "shaking = false"})
-    for kept, expected in ((3, {(OFF, 0)}), (2, {(NM, 9)})):
-        inputs = _inputs(run)
-        for slot in (BODY_L, BODY_R):
-            _hide(inputs, slot, slice(kept * HOLD, TODAY))
-        states, _ = _both(tmp_path, run, inputs, path)
-        assert _of(states, 1, slice(TODAY + HOLD, None)) == expected, kept
+LATE = {"today_min = 0.1": "today_min = 0.17", "shaking = true": "shaking = false"}  # ten minutes of HOLD sets and a bit
+
+
+def _lab(inputs) -> np.ndarray:
+    """Lab time as the cameras keep it, a set each 10 ms."""
+    return LAB + inputs.sets.astype(np.int64) * 10_000_000
+
+
+def _froms(states, sets=slice(None)) -> set:
+    return {s[1].today_from_us for s in states[sets]}
+
+
+def _start(minute: int) -> int:
+    """The lab time at which a minute starts, us."""
+    return LAB // 1000 + minute * HOLD * 10_000
+
+
+def test_today_starts_when_the_cameras_do(tmp_path):
+    """Both body cameras out for the first seven minutes: today is the ten after them, and then restless is judged."""
+    run = _run(simrig.Event("move", 18.5, 21.0), seconds=21.0)
+    inputs = _inputs(run)
+    for slot in (BODY_L, BODY_R):
+        _hide(inputs, slot, slice(0, 7 * HOLD))
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path, LATE), lab_ns=_lab(inputs))
+    made = 17 * HOLD - 1
+    assert _of(states, 1, slice(0, 7 * HOLD)) == {(NM, 1)}
+    assert _of(states, 1, slice(8 * HOLD, made)) == {(NM, 9)} and _froms(states, slice(0, made)) == {None}
+    assert _of(states, 1, slice(made, 18 * HOLD)) == {(OFF, 0)}
+    assert _froms(states, slice(made, None)) == {_start(7)} and _usuals(states, slice(made, None)) == {("today",)}
+    assert states[2050][1].state == ON, "and what passes it is restless"
+    assert {s[i].today_from_us for s in states for i in (0, 2)} == {None}
+
+
+def test_today_is_of_the_kept_minutes_alone_and_never_moves(tmp_path):
+    """Every second minute is lost, and those kept differ: today is the first ten kept, whatever comes after."""
+    run = _run(seconds=26.0)
+    path = _states_file(tmp_path, {"today_min = 0.1": "today_min = 0.17"})
+    inputs = _inputs(run)
+    for slot in (BODY_L, BODY_R):
+        _hide(inputs, slot, slice(None))
+    for minute in range(26):
+        inputs.features[minute * HOLD:(minute + 1) * HOLD, FEATURE] = _db(1 + minute / 100) if minute % 2 == 0 else math.nan
+    inputs.features[20 * HOLD:, FEATURE] = _db(3.0)
+    states, _ = _both(tmp_path, run, inputs, path, lab_ns=_lab(inputs))
+    made = 19 * HOLD - 1  # minutes 0, 2, ... 18
+    assert _usuals(states, slice(0, made)) == {()} and states[made][1].usual == ("today",)
+    judged = [s[1] for s in states[made:] if s[1].usual]
+    assert {s.today_from_us for s in judged} == {_start(0)}
+    (passed,), = {s[1].sources for s in states[21 * HOLD:]}
+    assert passed.against == "today" and passed.factor == pytest.approx(3.0 / 1.09, abs=1e-4)
+
+
+def test_a_source_that_never_has_enough_has_no_today(tmp_path):
+    run = _run(seconds=26.0)
+    inputs = _inputs(run)
+    for slot in (BODY_L, BODY_R):
+        for minute in range(9, 26):  # nine kept; of each later one 40 sets
+            _hide(inputs, slot, slice(minute * HOLD, minute * HOLD + 60))
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path, LATE), lab_ns=_lab(inputs))
+    assert _of(states, 1, slice(1, 9 * HOLD)) == {(NM, 9)} and _of(states, 1, slice(9 * HOLD, None)) <= {(NM, 9), (NM, 1)}
+    assert _usuals(states) == {()} and _froms(states) == {None}
+
+
+def test_each_source_has_its_own_start(tmp_path):
+    run = _run(seconds=16.0)
+    inputs = _inputs(run)
+    _hide(inputs, BODY_L, slice(0, 3 * HOLD))
+    _hide(inputs, BODY_L, slice(14 * HOLD, None))
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path, LATE), lab_ns=_lab(inputs))
+    assert states[1018][1].usual == () and states[1019][1].usual == ("today",), "the one on time: 10.2 minutes"
+    assert _froms(states, slice(1019, 13 * HOLD - 1)) == {_start(0)}
+    assert _out(states, 1, slice(1019, 13 * HOLD - 1)) == {frozenset({("body_left", 9)})}
+    assert _froms(states, slice(13 * HOLD - 1, 14 * HOLD)) == {_start(3)}, "the latest of those judged"
+    assert _froms(states, slice(14 * HOLD + 60, None)) == {_start(0)}, "the late one is out: not judged"
+
+
+def test_a_start_at_an_unknown_lab_time_is_not_said(tmp_path):
+    run = _run(seconds=12.0)
+    inputs = _inputs(run)
+    path = _states_file(tmp_path, LATE)
+    for unknown, want in ((30, _start(0)), (HOLD, None), (1150, None)):  # sets of the session's first
+        lab = _lab(inputs)
+        lab[:unknown] = 0
+        states, _ = _both(tmp_path, run, inputs, path, lab_ns=lab)
+        assert _froms(states, slice(1019, None)) == {want}, unknown
+
+
+class _AsBefore(statesref.States):
+    """The rule until 2026-12-24: today is of the session's first minutes, made once they have passed."""
+
+    def _make_today(self) -> None:
+        if not self.today_done and self.last - self.first + 1 >= self.today_sets:
+            self.today_done = True
+            for source in self.sources:
+                assert len(source.minutes) == self.closed_minutes, "this run is to start well"
+                self._limit(source, "today", source.minutes[: self.today_minutes])
+
+    today_done = False
+
+
+@pytest.mark.parametrize("today", [0.1, 0.17])
+def test_a_session_that_starts_well_is_judged_as_before(tmp_path, today):
+    run = _run(simrig.Event("move", 13.0, 16.0), seconds=20.0)
+    inputs = _inputs(run, np.random.default_rng(3).normal(0.0, 0.5, run.sets))
+    inputs.features[1700:1900, FEATURE] = 12.0
+    _hide(inputs, BODY_L, slice(1200, 1450))
+    path = _states_file(tmp_path, {"today_min = 0.1": f"today_min = {today}"})
+    now, _ = _both(tmp_path, run, inputs, path, lab_ns=_lab(inputs))  # C++ says the same bytes
+    before = _python(run, inputs, path, _lab(inputs), _AsBefore)
+    assert _of(now, 1) >= {(ON, 0), (OFF, 0), (NM, 9)}
+    plain, before = ([tuple(replace(s, today_from_us=None) for s in states) for states in each] for each in (now, before))
+    assert plain == before
+    assert _froms(now, slice(round(today * 6000), None)) == {_start(0)}
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_random_outages_are_judged_alike(tmp_path, seed):
+    rng = np.random.default_rng(seed)
+    run = _run(simrig.Event("move", 15.0, 18.0), seconds=25.0)
+    inputs = _inputs(run, rng.normal(0.0, 0.5, run.sets))
+    inputs.sets += int(rng.integers(0, 1000))
+    lab = _lab(inputs)
+
+    def stretches(share):
+        lost, at = np.zeros(run.sets, bool), 0
+        while at < run.sets:
+            length = int(rng.integers(10, 400))
+            lost[at:at + length] = rng.random() < share
+            at += length
+        return lost
+
+    for slot in (BODY_L, BODY_R):
+        _hide(inputs, slot, stretches(0.4), int(rng.integers(1, 5)))
+    inputs.features[stretches(0.4), FEATURE] = math.nan
+    lab[stretches(0.4)] = 0
+    keep = ~stretches(0.1)
+    for name in ("sets", "start_ns", "end_ns", "status", "keypoints", "features"):
+        setattr(inputs, name, getattr(inputs, name)[keep])
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path), lab_ns=lab[keep])
+    assert ("today",) in _usuals(states)
 
 
 def test_four_sessions_are_not_enough_five_are(tmp_path):

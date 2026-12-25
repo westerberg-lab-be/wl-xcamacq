@@ -102,7 +102,7 @@ def _two_states() -> p.PageStep:
                          (p.PageSource("face_l", None, None), p.PageSource("face_r", None, None)))
     restless = p.PageState(p.State.ON, p.Why.NONE, LAB_US - 2_000_000, (
         p.PageSource("body_l", "sessions", 2.4), p.PageSource("shaking", "today", 10 / 3),
-    ), (), ("past", "today"))
+    ), (), ("past", "today"), LAB_US - 3_600_000_000)
     return _step(example_table(), _rows(), (drowsy, restless, _looking_away()))
 
 

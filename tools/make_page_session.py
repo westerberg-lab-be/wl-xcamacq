@@ -238,7 +238,9 @@ class Session:
             at = step.lab_us + STEP_US
             if step.step % 20 == 0:
                 yield at, packed
-            states = tuple(replace(s, since_lab_us=s.since_lab_us and s.since_lab_us + base_us) for s in step.states)
+            states = tuple(replace(s, since_lab_us=s.since_lab_us and s.since_lab_us + base_us,
+                                   today_from_us=None if s.today_from_us is None else s.today_from_us + base_us)
+                           for s in step.states)
             yield at, pagemsg.pack_step(replace(step, run=run, table_id=number, lab_us=step.lab_us + base_us,
                                                 states=states))
 
@@ -364,6 +366,8 @@ def _filled(step: pagemsg.PageStep, now) -> pagemsg.PageStep:
     """The step with the states it carries, its times counted from the session's start."""
     lab_us = step.lab_us - FOLDER_LAB_US
     drowsy, restless, _ = (replace(s, since_lab_us=s.since_lab_us and s.since_lab_us - FOLDER_LAB_US) for s in now)
+    if restless.today_from_us is not None:  # judged by these minutes' start, shown as the made-up session's
+        restless = replace(restless, today_from_us=round(-BEFORE_S * 1e6))
     away = pagemsg.PageState(0, 0, 0, ())
     for a, b in AWAY:
         if a <= lab_us / 1e6 < b:

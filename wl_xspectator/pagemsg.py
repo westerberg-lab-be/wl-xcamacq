@@ -98,6 +98,7 @@ class PageState:
     sources: tuple[PageSource, ...]  # the key "from"
     out: tuple[PageOut, ...] = ()  # the sources that are not measured
     usual: tuple[str, ...] = ()  # which of USUALS it is judged against
+    today_from_us: int | None = None  # lab time from which its "today" counts; None: not in use, or unknown
 
 
 @dataclass(frozen=True)
@@ -242,7 +243,13 @@ def _state_document(entry: PageState, name: str) -> dict:
     usual = [u for u in USUALS if u in entry.usual]
     if list(entry.usual) != usual or (usual and state == State.NOT_MEASURED):
         raise PageFormatError(f"{name}: usual is {entry.usual!r}; {', '.join(USUALS)}, in order, none when not measured")
-    return {"state": state, "why": why, "since_lab_us": since, "from": sources, "out": out, "usual": usual}
+    start = entry.today_from_us
+    if start is not None:
+        _integer(start, f"{name}: today_from_us", 1)
+        if "today" not in usual:
+            raise PageFormatError(f"{name}: today_from_us is {start}; none unless 'today' is in usual")
+    return {"state": state, "why": why, "since_lab_us": since, "from": sources, "out": out, "usual": usual,
+            "today_from_us": start}
 
 
 def pack_step(step: PageStep) -> bytes:
@@ -319,7 +326,7 @@ def _read_step(document: dict) -> PageStep:
         signals.append(PageSignal(*row))
     states = []
     for name, entry in zip(STATES, _list(document["states"], "states", len(STATES))):
-        state = _object(entry, ("state", "why", "since_lab_us", "from", "out", "usual"), name)
+        state = _object(entry, ("state", "why", "since_lab_us", "from", "out", "usual", "today_from_us"), name)
         sources = tuple(
             PageSource(**_object(s, ("source", "against", "factor"), f"{name}'s source"))
             for s in _list(state["from"], f"{name}: from")
@@ -329,7 +336,8 @@ def _read_step(document: dict) -> PageStep:
             for s in _list(state["out"], f"{name}: out")
         )
         usual = tuple(_list(state["usual"], f"{name}: usual"))
-        states.append(PageState(state["state"], state["why"], state["since_lab_us"], sources, out, usual))
+        states.append(PageState(state["state"], state["why"], state["since_lab_us"], sources, out, usual,
+                                state["today_from_us"]))
     return PageStep(
         document["run"], document["table_id"], document["step"], document["lab_us"], tuple(signals), tuple(states),
     )

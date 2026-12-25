@@ -98,15 +98,16 @@ def test_the_bytes_are_these():
     assert p.pack_table(table) == without.replace(b'"run":7,', b'"run":7,"table_id":%d,' % ident)
     step = p.PageStep(
         7, ident, 3, 150_000, (p.PageSignal(1, 0, 5, -0.00006),),
-        (p.PageState(1, 0, 100_000, (p.PageSource("left", "today", 2.4),), (p.PageOut("right", 1),), ("past", "today")),
+        (p.PageState(1, 0, 100_000, (p.PageSource("left", "today", 2.4),), (p.PageOut("right", 1),), ("past", "today"),
+                     90_000),
          p.PageState(2, 9, 0, (), (p.PageOut("left", 9),)), p.PageState(0, 0, 0, ())),
     )
     assert p.pack_step(step) == (
         b'{"v":1,"kind":"step","run":7,"table_id":%d,"step":3,"lab_us":150000,"signals":[[1,0,5.0,-0.0001]],'
         b'"states":[{"state":1,"why":0,"since_lab_us":100000,"from":[{"source":"left","against":"today",'
-        b'"factor":2.4}],"out":[{"source":"right","why":1}],"usual":["past","today"]},'
-        b'{"state":2,"why":9,"since_lab_us":0,"from":[],"out":[{"source":"left","why":9}],"usual":[]},'
-        b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[]}]}' % ident
+        b'"factor":2.4}],"out":[{"source":"right","why":1}],"usual":["past","today"],"today_from_us":90000},'
+        b'{"state":2,"why":9,"since_lab_us":0,"from":[],"out":[{"source":"left","why":9}],"usual":[],"today_from_us":null},'
+        b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[],"today_from_us":null}]}' % ident
     )
 
 
@@ -180,6 +181,11 @@ def test_a_state_or_a_why_out_of_range_is_refused(row):
     (p.PageState(0, 0, 0, (), (), ("past", "past")), "usual"),
     (p.PageState(0, 0, 0, (), (), ("sessions",)), "usual"),
     (p.PageState(2, 9, 0, (), (), ("past",)), "usual"),
+    (p.PageState(0, 0, 0, (), (), ("past",), 5), "today_from_us"),
+    (p.PageState(0, 0, 0, (), (), (), 5), "today_from_us"),
+    (p.PageState(0, 0, 0, (), (), ("today",), 0), "today_from_us"),
+    (p.PageState(0, 0, 0, (), (), ("today",), 2**53), "today_from_us"),
+    (p.PageState(0, 0, 0, (), (), ("today",), 1.5), "today_from_us"),
 ])
 def test_a_state_that_breaks_a_rule_is_refused(state, match):
     with pytest.raises(p.PageFormatError, match=match):

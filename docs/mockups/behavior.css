@@ -21,6 +21,8 @@ a.tab { cursor: default; }
 .ln { fill: none; stroke-width: 1.5; }
 .ln.conf { stroke: #faf8f3; } .ln.loud { stroke: #67b2ea; } .ln.thr { stroke: #8ea0bc; stroke-dasharray: 2 2; }
 .words { min-height: 18px; }
+.tight { gap: 5px; padding-bottom: 5px; }
+.tight .words { line-height: 16px; }
 .words b { color: var(--ink); font-weight: 600; }
 .words span:not(:last-child)::after, .gaps span:not(:last-child)::after { content: " · "; }
 .gaps { flex: 1 1 0; font-size: 12px; line-height: 14px; min-width: 0; color: var(--warn); }

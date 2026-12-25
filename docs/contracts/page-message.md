@@ -61,7 +61,8 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
     {"v":1,"kind":"step","run":R,"table_id":T,"step":N,"lab_us":U,
      "signals":[[state,why,value,threshold], ...],
      "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"shaking","against":"today","factor":2.4}],
-                "out":[{"source":"body_l","why":1}],"usual":["past","today"]}, ... ×3]}
+                "out":[{"source":"body_l","why":1}],"usual":["past","today"],
+                "today_from_us":U}, ... ×3]}
 
 | Key | Meaning |
 |---|---|
@@ -86,7 +87,10 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 - **`usual`** says which usuals the state is judged against now: `"past"` (the last sessions, `sessions` in `from`),
   `"today"`, both in that order, or none (`[]`). It is empty for a state that is not measured, or that has no usual.
   `["today"]` alone is a page's "not enough history".
-- `looking_away` has neither yet: both lists are empty.
+- **`today_from_us`** is the lab time, in µs, from which its `"today"` counts: the start of the first minute kept of the
+  source whose `today` began latest, of those judged. `null` when no `"today"` is in use, or when that lab time is
+  unknown; never 0. A page says it only when it was later than the session's first minute.
+- `looking_away` has none of these yet: both lists are empty, and `today_from_us` is `null`.
 - **How the states are judged,** and which set's state a step carries: `states.md`.
 
 **A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
@@ -120,8 +124,9 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 `Steps` gathers sets by `step = floor(mid_rig_ns / 50 000 000)` and gives a step once a set of a later one arrives, so
 the last step before the sets stop is not given. Its caller fills `run`, `table_id` and `states`.
 
-- **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8, with `out` and `usual` empty) for every
-  signal and state: a reader shows it so, and never carries the step before it across.
+- **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8,
+  with `out` and `usual` empty) for every signal and state: a reader shows it so, and never carries the step before it
+  across.
 - **A signal's state** is on if any of its sets was on; else not measured, with the lowest `why`, if any was; else off.
 - **`value`** is the step's lowest confidence or highest level, among the sets that have one, with that set's
   `threshold` (the first such set on a tie). With none, `value` is `null` and `threshold` the first set's that has one.

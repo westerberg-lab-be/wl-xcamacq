@@ -199,7 +199,7 @@ class Reader {
         for (const auto& c : table_.cameras)
           if (c.role == camera) r.slot = c.slot;
       } else if (key == "keypoint") {
-        r.keypoints = {keypoint(where, key_c, v, camera)};
+        r.keypoints.assign(1, keypoint(where, key_c, v, camera));  // g++ 13 misreads = {one} with the sanitizers on
       } else if (key == "keypoints") {
         r.keypoints = keypoint_list(where, key_c, values, camera, r.kind == RuleKind::apart ? 2 : 0);
       } else if (key == "reference") {

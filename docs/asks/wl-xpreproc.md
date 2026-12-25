@@ -1,12 +1,14 @@
-# What wl-xspectator asks of wl-xpreproc
+# What wl-xspectator asks of wl-xsavefile
 
-Nothing here is done in wl-xpreproc by us. Each part names what it rests on in the design
+(Called wl-xpreproc until 2026-12-24. This file keeps its name, since dated documents point to it.)
+
+Nothing here is done in wl-xsavefile by us. Each part names what it rests on in the design
 (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`). Later tasks of the plan add their parts to this file; what
-wl-xpreproc answers comes back here. Nothing in wl-xpreproc was opened to write it: its names below are the design's.
+wl-xsavefile answers comes back here. Nothing in wl-xsavefile was opened to write it: its names below are the design's.
 
 ## 1. What the design changes for you (the design's §3.3 and §5)
 
-**The behavior sidecar needs an amendment.** The design follows wl-xpreproc's `behavior_camera_sidecar.json`, with
+**The behavior sidecar needs an amendment.** The design follows wl-xsavefile's `behavior_camera_sidecar.json`, with
 three changes:
 - **`trigger_source` becomes `eyebox`**, where it now says `syncbox`. The eye box makes the behavior cameras' trigger
   in its own hardware, from its own pulses (every 10th at 1000/s, every 5th at 500/s), and keeps it running through an
@@ -25,7 +27,7 @@ the message arrives, which is after the frame. The exact frame time is in this s
 number (§5). **Do you want the delay in the code stream instead (an escape), or will you read the frame times from our
 file?**
 
-## 2. What wl-xpreproc answered, 2026-12-24
+## 2. What wl-xsavefile answered, 2026-12-24
 
 From its session, not yet from its own documents; what it says was decided there is its report.
 

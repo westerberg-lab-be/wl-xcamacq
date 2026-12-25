@@ -6,7 +6,7 @@ here.
 ## 1. A block of task-event codes for the named signals (XA-001; the design's §5)
 
 **What we ask:** reserve one contiguous block of task-event codes, inside the task events' range 256-4095, for the
-named signals of [the signals contract](../contracts/signals.md). wl-xtasks allocates those codes (wl-xpreproc's
+named signals of [the signals contract](../contracts/signals.md). wl-xtasks allocates those codes (wl-xsavefile's
 `contracts/events.py`, its ADR-0007), so the block is wl-xtasks' to give, and its size is wl-xtasks' and the PI's to
 set.
 

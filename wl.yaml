@@ -13,7 +13,7 @@ summary: >-
   The lab's behavior-sensing system. On the rig's camera PC it runs the
   behavior cameras, tracks face, hands and mouth live with trained pose models
   on the GPU, turns them into named signals for wl-xcon, and records the video
-  and measurements for wl-xpreproc. It is to share wl-xgaze's lower layer as a
+  and measurements for wl-xsavefile. It is to share wl-xgaze's lower layer as a
   library: planned, not built yet.
 
 status:
@@ -163,7 +163,7 @@ consumes:
   - name: barcode-codec
     why: >-
       Every frame carries the state of the sync box's barcode line, which is
-      how wl-xpreproc places the video on the session's clock, and a camera
+      how wl-xsavefile places the video on the session's clock, and a camera
       opened partway through a session places itself by it (design §3.3).
       This package records the line and decodes it only to check it.
 

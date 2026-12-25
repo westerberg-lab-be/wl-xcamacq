@@ -26,7 +26,7 @@ both again (below).
   copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files
   (`tests/golden/message-v1/`, `tools/make_golden.py`), the CRC-32 (`include/xspectator/crc32.hpp`) and the counting
-  `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xpreproc and wl-xgaze
+  `operator new` every test program links (`tests/cpp/allocations.*`). The asks to wl-xcon, wl-xsavefile and wl-xgaze
   are in `docs/asks/`; XA-002 is closed by them.
 - **Done on `build-1`: Task 4, pose.** One interface, `Pose` (`include/xspectator/pose.hpp`), turns four frames into
   keypoints in full-sensor pixels. `CpuPose` runs the model on ONNX Runtime 1.32.0 (the stand-in; the GPU's is Task

@@ -34,6 +34,7 @@ FACING = np.diag([1.0, -1.0, -1.0])
 SUFFIXES = (".png", ".pgm")
 RECORD_VERSION = 1
 ROUNDS = 60  # of the solve, at most, for one set of weights
+SETTLED = 1e-4  # of the solve: what is still to be gained, in squared errors: a hundredth of an error
 FLOOR_PX = 0.01  # no corner is believed better than this
 DRAWN_PX = 160  # a square of the board drawn for printing
 
@@ -424,7 +425,9 @@ def _normal(now, seen, corners, sigma, robust_at, usual_k, held):
 
 
 def _settle(now: Rigging, seen, corners, sigma, free, robust_at=math.inf, usual_k=0.0, held=()) -> Rigging:
-    """Least squares over the numbers that are `free`, each step damped (Levenberg and Marquardt)."""
+    """Least squares over the numbers that are `free`, each step damped (Levenberg and Marquardt). It ends when an undamped step has
+    next to nothing to gain, never because the last one gained little: a damped step hardly moves what the pictures do not
+    hold, the rig's frame, however far off that is."""
     args = (seen, corners, sigma, robust_at, usual_k, held)
     damp, cost = 1e-4, _cost(now, *args)
     if not math.isfinite(cost):
@@ -434,6 +437,8 @@ def _settle(now: Rigging, seen, corners, sigma, free, robust_at=math.inf, usual_
         N, toward = _normal(now, *args)
         N, toward = N[np.ix_(free, free)], toward[free]
         scale = np.diag(N) + 1e-12
+        if toward @ np.linalg.solve(N + np.diag(1e-12 * scale), toward) <= SETTLED:
+            return now
         while damp < 1e12:
             step = np.zeros(len(free))
             step[free] = np.linalg.solve(N + np.diag(damp * scale), toward)
@@ -444,10 +449,7 @@ def _settle(now: Rigging, seen, corners, sigma, free, robust_at=math.inf, usual_
             damp *= 10
         else:
             return now
-        settled = cost - then <= 1e-6 * cost
         now, cost, damp = tried, then, max(1e-12, damp / 10)
-        if settled:
-            return now
     raise CalibrateError("the solve does not settle: take more pictures, of more places and tilts")
 
 
@@ -619,6 +621,21 @@ def _at_marks(now: Rigging, board: Board, pictures) -> Rigging:
     return best[2]
 
 
+def _between_marks(now: Rigging, held) -> Rigging:
+    """The frame that fits all the marked boards best together, and changes nothing of what the pictures say."""
+    for _ in range(ROUNDS):
+        off, by = [], []
+        for h in held:
+            off += [(now.b[h.board] - h.at) / h.mm, _turned(now.B[h.board] @ FACING.T) / h.rad]
+            by.append(np.block([[-_cross(now.b[h.board]) / h.mm, np.eye(3) / h.mm], [np.eye(3) / h.rad, np.zeros((3, 3))]]))
+        step = -np.linalg.lstsq(np.concatenate(by), np.concatenate(off), rcond=None)[0]
+        F = _turn(step[:3])
+        now = now.framed(F, -F.T @ step[3:])
+        if np.abs(step).max() < 1e-9:  # rad and mm
+            break
+    return now
+
+
 def _sides(now: Rigging, cameras) -> None:
     """Whether every camera stands on the side its role says: a turned frame, or two folders swapped, does not."""
     for (role, _, _), at in zip(cameras, now.C):
@@ -661,7 +678,7 @@ def solve(views: list[View], board: Board, rig: Rig, made: str) -> Made:
                              "that picture out of every folder, or take them again")
     now = _at_marks(now, board, pictures)
     held = [Held(pictures.index(m.picture), np.array(m.at), board.held_mm, math.radians(board.held_deg)) for m in board.marks]
-    now = settled(now, held, 2)
+    now = settled(_between_marks(now, held), held, 2)
     _sides(now, cameras)
 
     off = _off(now, seen, corners)

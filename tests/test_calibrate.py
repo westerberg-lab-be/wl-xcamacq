@@ -226,6 +226,19 @@ def test_the_stated_errors_hold(board):
         assert 0.6 < math.sqrt(np.mean(part**2)) < 1.4, math.sqrt(np.mean(part**2))
 
 
+@pytest.mark.parametrize("seed", [101, 102, 103])
+def test_the_frame_is_where_all_the_marked_boards_put_it(board, seed):
+    """The pictures say nothing of the frame, and the sharper they are, the less a step toward the marks weighs beside them. The solve
+    must get there all the same: with corners found to 0.1 px and to 0.01 px the frame is the same, within a tenth of its error."""
+    at = []
+    for noise_px in (0.1, 0.01):
+        rng = np.random.default_rng(seed)
+        found = c.solve(corners_seen(example(), board, places(board, rng), rng, noise_px), board, RIG, MADE).calibration
+        seen = [[cal.Seen(k, *example().project(k, p), 1.0) for k in (LEFT, RIGHT, FRONT)] for p in np.diag([0, 60, 60, 60])[:, 1:]]
+        at.append([found.triangulate(s)[0] for s in seen])
+    assert np.abs(np.subtract(*at)).max() < 0.05, np.round(at, 2)
+
+
 def test_every_camera_shares_boards_with_the_placements_of_the_docs(board):
     views = sights(board)
     assert c._groups(views, range(SLOTS), board.least_shared) == [[0, 1, 2, 3, 4]]

@@ -77,5 +77,6 @@ Exit 0: it fits. 1: it does not, or a camera shared no board and was not checked
 ## How it works
 OpenCV finds the corners and solves each camera alone, to start from. Then all lenses, all places of cameras and all places of the board
 are solved at once by least squares (`wl_xspectator/calibrate.py`), each camera's corners weighed by their own scatter, and a corner far off
-counting less (Huber's weights). The marked boards are part of it with `held_mm` and `held_deg`. The errors come from the fit's own matrix.
+counting less (Huber's weights). The marked boards are part of it with `held_mm` and `held_deg`, and the frame is first laid where all of
+them fit best: the pictures say nothing of it. The solve ends when a full step would gain next to nothing. The errors come from the fit's own matrix.
 `k1`, `k2` and `k3` are held loosely near 0 (`usual_k`), since a narrow lens hardly shows its `k3`.

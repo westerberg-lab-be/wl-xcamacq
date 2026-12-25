@@ -65,7 +65,7 @@ TEST(States, KeepWhatTheySetAsideOverEightHours) {
   Animal animal(set);
   std::size_t asked = 0;
   {
-    CountAllocations counted;
+    CountAllocations counted(true);
     for (std::uint64_t n = 0; n < 8 * 3600 * 10; ++n) {
       states.step(animal.at(n, n % 36000 < 1200 && n > 36000 ? 20.0f : 0.0f));
       if (n == 5998) { EXPECT_EQ(states.now()[1].why, page::kWhyLearning); }
@@ -85,7 +85,7 @@ TEST(States, NameWhatIsOutWithNothingAsked) {
   States states(set, {}, 10);
   Animal animal(set);
   animal.view.status = {1, 1, 1, 0, 0};  // both side face cameras and a body camera lost, from the start
-  CountAllocations counted;
+  CountAllocations counted(true);
   for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
   EXPECT_EQ(counted.count(), 0U);
   const auto now = states.now();
@@ -102,7 +102,7 @@ TEST(States, TodayStartsWhenItsSourceDoesWithNothingAsked) {
   constexpr std::int64_t kLabNs = 1'766'102'400'000'000'000, kSetNs = 100'000'000;
   States states(set, {}, 10);
   Animal animal(set);
-  CountAllocations counted;
+  CountAllocations counted(true);
   for (std::uint64_t n = 0; n < 7 * 600 + 6000 + 10; ++n) {
     animal.view.status[set.movement[0].slot] = n < 7 * 600 ? 1 : 0;  // out for the first seven minutes
     message::RecordView record = animal.at(n, 0);
@@ -178,7 +178,7 @@ TEST(States, ACameraNeverDueIsNoData) {  // and no median is taken of nothing
   States states(set, {}, 10);
   Animal animal(set);
   animal.view.status = {5, 5, 5, 0, 0};
-  CountAllocations counted;
+  CountAllocations counted(true);
   for (std::uint64_t n = 0; n < 6100; ++n) states.step(animal.at(n, 0));
   EXPECT_EQ(counted.count(), 0U);
   const auto now = states.now();

@@ -90,6 +90,12 @@ inside the nostril. **The piece is stainless steel** (the PI: monkeys break plas
 designs all of it, the spout included. Steel at the mouth may join the animal electrically to the juice line and the holder, beside electrodes in the brain: how it is kept apart, or tied to one
 ground, is settled before anything is made. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
 
+**The steel spout, as proposed by wl-xreward for the PI's and the qualified person's judgment** (calculated, nothing measured): 316L, bore at least 2 mm, no weld or crevice in it, a rounded opening;
+insulated from its holder by a sleeve that also holds when wet, with no metal screw through it, and tied to nothing. Not wired to the recording's ground, which would add a low-resistance path through the
+mouth. Before any animal the noise is measured with a dummy load, insulated and, to compare, tied through about 1 megohm.
+**A point of its own for the qualified person:** in the recording booth the juice joins the mouth to earth at the wall's steel union through roughly 1 megohm, with a plastic spout too. If a fault elsewhere put 230 V on
+the animal, about 0.1 to 0.45 mA could flow there.
+
 **Light and radio.** The heat camera adds no light. The clip's green light is weak and covered. The radar points at the chest, never at an open chamber.
 
 ## 6. Still open

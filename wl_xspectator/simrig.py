@@ -15,6 +15,9 @@ image, so the small test camera and the example camera give the same run but for
 Times and sets: trigger t is taken at t / rate_hz s from the run's start, and the script's times are in those seconds.
 Set 0 is the first trigger at which any camera took a frame (the program's first frame, the plan's Call 8), so
 `first_trigger` is where the truth starts. Everything per set is indexed by set; the barcode, by trigger.
+
+A camera with `every` above 1 is triggered on each `every`-th set, set 0 included, and takes no frame between. One the
+stereoscope blocks still takes its frames, drawn as if nothing stood before it: only its status says "blocked".
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from wl_xspectator import frames, truth
-from wl_xspectator.message import SLOTS
+from wl_xspectator.message import SLOTS, Status
 from wl_xspectator.rig import Rig, load_rig
 
 KINDS = ("raise_hand", "mouth_open", "tongue", "move", "camera_off", "lamp_dim", "mic_off", "shake", "blink")
@@ -144,7 +147,9 @@ class Script:
 @dataclass
 class SimRun:
     """One drawn run. Per set: `x`, `y` (full-sensor pixels, float32) and `visible` (bool), (sets, keypoints) with the
-    keypoints slot after slot in table order; `present` (uint8, bit k for slot k); `states` (name -> bool per set).
+    keypoints slot after slot in table order; `present` (uint8, bit k for slot k: that camera took a frame, a blocked one
+    included); `status` (uint8, (sets, slots)): `Status` as grouping would say it, no lamp or model judged; `states`
+    (name -> bool per set).
     Per trigger: `barcode` (uint8). `channels`: the acquisition card's channels by name, which `simsound.draw` fills
     (the plan's Task 7); empty until then."""
 
@@ -161,6 +166,7 @@ class SimRun:
     y: np.ndarray
     visible: np.ndarray
     present: np.ndarray
+    status: np.ndarray
     states: dict[str, np.ndarray]
     barcode: np.ndarray
     lamp: np.ndarray  # (sets, slots): each camera's share of its light
@@ -215,21 +221,23 @@ class SimRun:
         return np.clip(np.floor(image * self.lamp[s, slot] + 0.5), 0, 255).astype(np.uint8)
 
     def record(self, slot: int, s: int) -> frames.Record | None:
-        """Camera `slot`'s `XSFR` record of set `s`, as a camera that counts every trigger would make it: its frame
-        number, pulse and trigger count are the trigger's, its clock starts at 0 with trigger 0's exposure, and it reads
-        the barcode on its camera file's line. Nothing if it took no frame."""
+        """Camera `slot`'s `XSFR` record of set `s`, as a camera that counts every trigger it is given would make it:
+        its frame number and trigger count are its own triggers' (one in `every`), `pulse` is the rig's trigger, its clock
+        starts at 0 with the rig's trigger 0, and it reads the barcode on its camera file's line. Nothing if it took no
+        frame."""
         image = self.image(slot, s)
         if image is None:
             return None
         camera = self.rig.slots[slot].camera
         trigger = self.first_trigger + s
+        own = trigger // self.rig.slots[slot].every  # its triggers before this one
         bit = int(self.barcode[trigger])
         line = 1 << camera.barcode_line
-        return frames.Record(slot=slot, barcode=frames.Barcode(bit), frame=trigger, pulse=trigger,
+        return frames.Record(slot=slot, barcode=frames.Barcode(bit), frame=own, pulse=trigger,
                              camera_ns=round(trigger * 1e9 / self.rate_hz),
                              exposure_ns=round(camera.exposure_ms * 1e6), width=camera.width_px,
                              height=camera.height_px, arrived_ns=0, pixels=image.tobytes(), lines=line * bit,
-                             lines_read=line, triggers=trigger)
+                             lines_read=line, triggers=own)
 
     def records(self, slot: int) -> Iterator[frames.Record]:
         """Every record camera `slot` took, in order."""
@@ -353,9 +361,12 @@ def draw(script: Script, rig: Rig | str | Path, seconds: float, seed: int) -> Si
             on = (times >= event.start_s) & (times < event.end_s)
             for slot in range(SLOTS) if event.slot is None else (event.slot,):
                 lamp[on, slot] *= LAMP_DIM_FACTOR if event.factor is None else event.factor
+    status = np.array([[rig.status_due(k, s) for k in range(SLOTS)] for s in range(len(times))], np.uint8)
+    took &= np.arange(len(times))[:, None] % [s.every for s in rig.slots] == 0
+    status[(status == Status.MEASURED) & ~took] = Status.NO_FRAME
     present = (took * (1 << np.arange(SLOTS))).sum(axis=1).astype(np.uint8)
     barcode = np.array([barcode_bit(seed, t) for t in range(triggers)], np.uint8)
     return SimRun(script=script, rig=rig, seconds=seconds, seed=seed, rate_hz=rate, triggers=triggers,
                   first_trigger=first, roles=tuple(s.role for s in rig.slots), names=tuple(names),
                   x=np.concatenate(xs, axis=1).astype(np.float32), y=np.concatenate(ys, axis=1).astype(np.float32),
-                  visible=np.concatenate(seen, axis=1), present=present, states=states, barcode=barcode, lamp=lamp)
+                  visible=np.concatenate(seen, axis=1), present=present, status=status, states=states, barcode=barcode, lamp=lamp)

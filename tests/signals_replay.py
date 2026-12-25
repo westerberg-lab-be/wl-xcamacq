@@ -24,6 +24,14 @@ REPLAY = BUILD / "xspectator_replay"
 FIXTURES = ROOT / "tests" / "fixtures"
 SIGNALS = FIXTURES / "signals" / "example.toml"
 SMALL_RIG = rig.load_rig(FIXTURES / "rig" / "small.toml")
+
+
+def rig_with(every: dict[int, int] | None = None, stereoscope: bool = False) -> rig.Rig:
+    """The small rig with these slots on each `every`-th set, and the stereoscope in or out."""
+    slots = tuple(replace(s, every=(every or {}).get(s.slot, 1)) for s in SMALL_RIG.slots)
+    return replace(SMALL_RIG, slots=slots, stereoscope=stereoscope)
+
+
 SMALL_DAQ = simsound.load_daq(FIXTURES / "daq" / "small.toml")
 ANIMAL = "animal 1"  # whose usual the replay asks for
 LIKELY, UNLIKELY = 1.0, 0.05  # TruthPose's likelihoods, visible and hidden: a simulation's numbers
@@ -93,7 +101,7 @@ def exposures(run: simrig.SimRun) -> tuple[np.ndarray, np.ndarray]:
 
 def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=None, features=None) -> Inputs:
     """The run's truth as pose would give it (TruthPose's rule: noise on x and y, likelihood 1 seen and 0.05 hidden),
-    each slot's status (1 where it took no frame, unless given), and its keypoints NaN, NaN, 0 where not measured."""
+    each slot's status (the run's, unless given), and its keypoints NaN, NaN, 0 where not measured."""
     rng = np.random.default_rng([seed, 11])
     n, k = run.x.shape
     keypoints = np.empty((n, k, 3), np.float32)
@@ -101,7 +109,7 @@ def inputs_of(run: simrig.SimRun, noise_px: float = 0.2, seed: int = 0, status=N
     keypoints[:, :, 1] = run.y + rng.normal(0, noise_px, (n, k))
     keypoints[:, :, 2] = np.where(run.visible, LIKELY, UNLIKELY)
     if status is None:
-        status = np.stack([np.where(run.present >> s & 1, 0, 1) for s in range(message.SLOTS)], axis=1)
+        status = run.status
     status = np.asarray(status, np.uint8)
     offsets = np.cumsum([0] + [len(names) for names in run.names])
     for s in range(message.SLOTS):
@@ -123,6 +131,17 @@ def _out_dtype(features: int, signals: int) -> np.dtype:
                      ("signals", [("state", "u1"), ("why", "u1"), ("changes", "<u2")], (signals,))])
 
 
+_HEAD = np.dtype([("bytes", "u1", (6,)), ("zero", "<u2"), ("numbers", "<f4", (12,))])  # as a pulse record's 56 bytes
+
+
+def head_bytes(heads: list[message.Head]) -> bytes:
+    out = np.zeros(len(heads), _HEAD)
+    for i, h in enumerate(heads):
+        out["bytes"][i] = (h.state, h.why, h.flags, h.cameras, h.used, h.left_out)
+        out["numbers"][i] = (*h.mm, *h.mm_error, *h.deg, *h.deg_error)
+    return out.tobytes()
+
+
 STEPS_RUN = 1  # the run the replay's page messages carry
 
 
@@ -140,10 +159,12 @@ def table_message(table: message.Table) -> bytes:
 
 def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, inputs: Inputs,
         daq_file: Path | None = None, lag_ms: float = 0.0, steps_file: Path | None = None, lab_ns=None,
-        states_file: Path | None = None, usual_file: Path | None = None, day: str | None = None) -> Said:
+        states_file: Path | None = None, usual_file: Path | None = None, day: str | None = None,
+        heads: list[message.Head] | None = None) -> Said:
     """What C++ says of `inputs`, by `xspectator_replay`. Raises `Refused` when it refuses the signal or states file.
     `steps_file` takes the page messages; `lab_ns` is each set's middle in lab time (0 unknown, and all 0 if left
-    out). `states_file` has the states judged against `usual_file`, which takes this session as `day`'s when given."""
+    out). `states_file` has the states judged against `usual_file`, which takes this session as `day`'s when given.
+    `heads` has each set's head, for the page messages; not measured, not calibrated, if left out."""
     assert REPLAY.exists(), f"{REPLAY} is not built: build the C++ first (CHECKPOINT.md)"
     folder.mkdir(parents=True, exist_ok=True)
     k, f = inputs.keypoints.shape[1], inputs.features.shape[1]
@@ -161,6 +182,10 @@ def cpp(folder: Path, signal_file: Path, table: message.Table, rate_hz: float, i
     if lab_ns is not None:
         (folder / "lab.bin").write_bytes(np.asarray(lab_ns, "<i8").tobytes())
         command += ["--lab", str(folder / "lab.bin")]
+    if heads is not None:
+        assert len(heads) == len(inputs.sets)
+        (folder / "heads.bin").write_bytes(head_bytes(heads))
+        command += ["--heads", str(folder / "heads.bin")]
     animal = ANIMAL if usual_file is not None else None
     for option, value in (("--states", states_file), ("--usual", usual_file), ("--animal", animal), ("--day", day)):
         if value is not None:

@@ -1,7 +1,7 @@
 """The page message: the reference for its readers. `docs/contracts/page-message.md` is the contract.
 
 The camera program writes it with `include/xspectator/page_message.hpp`; the page program and wl-xcon read it. Both
-languages are held to the golden files in `tests/golden/page-v1/`. Packing and reading keep the same rules.
+languages are held to the golden files in `tests/golden/page-v2/`. Packing and reading keep the same rules.
 """
 
 from __future__ import annotations
@@ -15,23 +15,26 @@ from enum import IntEnum
 
 from wl_xspectator.message import MAX_KEYPOINTS, MAX_NAME_BYTES, MAX_SIGNALS, SLOTS, State
 
-VERSION = 1
+VERSION = 2
 STEP_MS = 50
 STATES = ("drowsy", "restless", "looking_away")  # the order of a step's states
 LINES = ("confidence", "level", "none")
 AGAINST = ("sessions", "today")
+SIDES = ("left", "right")  # the animal's own, of a head turned away
 USUALS = ("past", "today")  # a state's `usual`, in this order: the last sessions' and today's start
 MAX_SOURCES = 16  # a state's `from`, and its `out`
 MAX_INTEGER = 2**53 - 1  # the largest a browser's number holds with no digit lost
 NUMBER_LIMIT = 1e11  # a number whose rounded size reaches this is refused
+LEAST_ERROR = 1e-4  # an angle's error that rounds to 0 is written as this: 0 would say "exact"
 _U32 = 2**32 - 1
 
 __all__ = ["State", "Why", "SignalEntry", "PageCamera", "PageTable", "PageSignal", "PageSource", "PageOut",
-           "PageState", "PageStep", "PageFormatError", "table_id", "pack_table", "pack_step", "unpack", "check_step"]
+           "PageState", "PageHead", "PageStep", "PageFormatError", "table_id", "pack_table", "pack_step", "unpack",
+           "check_step"]
 
 
 class Why(IntEnum):
-    """The signals contract's 0 to 7, and two of the page's own. Its 10 and 11 are not yet in this message."""
+    """The signals contract's, and two of the page's own: 8 and 9."""
 
     NONE = 0
     CAMERA = 1
@@ -43,6 +46,8 @@ class Why(IntEnum):
     LIKELIHOOD = 7
     NO_DATA = 8
     LEARNING = 9  # learning its usual
+    BLOCKED = 10  # something of the rig, the stereoscope, stands in the camera's view
+    TOO_ROUGH = 11  # measured, with too large an error to say
 
 
 class PageFormatError(ValueError):
@@ -102,6 +107,16 @@ class PageState:
 
 
 @dataclass(frozen=True)
+class PageHead:
+    state: int  # State.OFF for measured, or State.NOT_MEASURED: as the signals message's head_state
+    why: int  # Why; 0 exactly when measured
+    deg: tuple[float, float, float] | None  # turn, nod, tilt; None when not measured
+    deg_error: tuple[float, float, float] | None  # one standard deviation, each above 0; None when not measured
+    provisional: bool  # the head shape is
+    side: str | None  # one of SIDES for a head turned away, else None
+
+
+@dataclass(frozen=True)
 class PageStep:
     run: int
     table_id: int
@@ -109,6 +124,7 @@ class PageStep:
     lab_us: int
     signals: tuple[PageSignal, ...]  # the table's order
     states: tuple[PageState, ...]  # STATES' order
+    head: PageHead | None = None  # None only when the signals message's table names no head shape and no calibration
 
 
 # ---- Writing --------------------------------------------------------------------------------------------------
@@ -209,7 +225,7 @@ def pack_table(table: PageTable) -> bytes:
 
 def _state_and_why(state: object, why: object, what: str) -> list[int]:
     state = _integer(state, f"{what}: state", high=State.NOT_MEASURED)
-    why = _integer(why, f"{what}: why", high=Why.LEARNING)
+    why = _integer(why, f"{what}: why", high=max(Why))
     if (state == State.NOT_MEASURED) != (why != Why.NONE):
         raise PageFormatError(f"{what}: state {state} with why {why}; state 2 if and only if why is not 0")
     return [state, why]
@@ -236,7 +252,7 @@ def _state_document(entry: PageState, name: str) -> dict:
     out = []
     for source in entry.out:
         _name(source.source, f"{name}: a source")
-        out.append({"source": source.source, "why": _integer(source.why, f"{name}: a source's why", 1, Why.LEARNING)})
+        out.append({"source": source.source, "why": _integer(source.why, f"{name}: a source's why", 1, max(Why))})
     named = {s.source for s in entry.sources} | {s.source for s in entry.out}
     if len(named) != len({s.source for s in entry.sources}) + len(out):
         raise PageFormatError(f"{name}: a source that is out is named twice")
@@ -250,6 +266,34 @@ def _state_document(entry: PageState, name: str) -> dict:
             raise PageFormatError(f"{name}: today_from_us is {start}; none unless 'today' is in usual")
     return {"state": state, "why": why, "since_lab_us": since, "from": sources, "out": out, "usual": usual,
             "today_from_us": start}
+
+
+def _three(values: object, what: str) -> list[float]:
+    if not isinstance(values, (tuple, list)) or len(values) != 3 or None in values:
+        raise PageFormatError(f"{what} is {values!r}; three numbers when the head is measured")
+    return [_number(v, what) for v in values]
+
+
+def _head_document(head: PageHead) -> dict:
+    state, why = _state_and_why(head.state, head.why, "the head")
+    if state == State.ON:
+        raise PageFormatError("the head: state 1; 0 or 2")
+    if not isinstance(head.provisional, bool):
+        raise PageFormatError(f"the head: provisional is {head.provisional!r}; true or false")
+    if state == State.NOT_MEASURED:
+        for key in ("deg", "deg_error"):
+            if getattr(head, key) is not None:
+                raise PageFormatError(f"the head: {key} is {getattr(head, key)!r}; none when not measured")
+        deg = error = None
+    else:
+        deg, error = _three(head.deg, "the head: deg"), _three(head.deg_error, "the head: deg_error")
+        if not all(e > 0 for e in head.deg_error):
+            raise PageFormatError(f"the head: deg_error is {head.deg_error!r}; each above 0")
+        error = [max(e, LEAST_ERROR) for e in error]
+    if head.side is not None and head.side not in SIDES:
+        raise PageFormatError(f"the head: side {head.side!r}; {', '.join(SIDES)} or none")
+    return {"state": state, "why": why, "deg": deg, "deg_error": error, "provisional": head.provisional,
+            "side": head.side}
 
 
 def pack_step(step: PageStep) -> bytes:
@@ -270,6 +314,7 @@ def pack_step(step: PageStep) -> bytes:
             for i, row in enumerate(step.signals)
         ],
         "states": [_state_document(entry, name) for entry, name in zip(step.states, STATES)],
+        "head": None if step.head is None else _head_document(step.head),
     })
 
 
@@ -318,7 +363,7 @@ def _read_table(document: dict) -> PageTable:
 
 
 def _read_step(document: dict) -> PageStep:
-    _object(document, ("v", "kind", "run", "table_id", "step", "lab_us", "signals", "states"), "the step")
+    _object(document, ("v", "kind", "run", "table_id", "step", "lab_us", "signals", "states", "head"), "the step")
     signals = []
     for i, row in enumerate(_list(document["signals"], "signals")):
         if not isinstance(row, list) or len(row) != 4:
@@ -338,8 +383,15 @@ def _read_step(document: dict) -> PageStep:
         usual = tuple(_list(state["usual"], f"{name}: usual"))
         states.append(PageState(state["state"], state["why"], state["since_lab_us"], sources, out, usual,
                                 state["today_from_us"]))
+    head = document["head"]
+    if head is not None:
+        _object(head, ("state", "why", "deg", "deg_error", "provisional", "side"), "the head")
+        three = [None if head[key] is None else tuple(_list(head[key], f"the head: {key}", 3))
+                 for key in ("deg", "deg_error")]
+        head = PageHead(head["state"], head["why"], *three, head["provisional"], head["side"])
     return PageStep(
         document["run"], document["table_id"], document["step"], document["lab_us"], tuple(signals), tuple(states),
+        head,
     )
 
 

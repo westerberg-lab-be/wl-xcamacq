@@ -232,8 +232,6 @@ TEST(Signals, AHoldAGapAndTheLowestReason) {
   EXPECT_EQ(out[0].changes, 2);  // the "on" ended
   in.status[2] = 2;  // and the camera lost, at once
   EXPECT_EQ(step(5).why, 1);
-  in.status[2] = 5;  // not due: the camera has no picture of this set
-  EXPECT_EQ(step(5).why, 1);
   in.status[2] = 6;  // blocked: said as itself, though the keypoint is not measured
   EXPECT_EQ(step(5).state, 2);
   EXPECT_EQ(out[0].why, 10);
@@ -243,6 +241,36 @@ TEST(Signals, AHoldAGapAndTheLowestReason) {
   EXPECT_EQ(step(8).state, 0);
   EXPECT_EQ(step(9).state, 1);
   EXPECT_EQ(out[0].changes, 3);
+}
+
+TEST(Signals, ASetNotDueKeepsTheStateTheReasonAndTheHold) {
+  const auto table = fixture_table();
+  const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);
+  Signals signals(set, 100);  // hand_up_left: on after 30 ms (3 sets), off after 50 ms (5 sets)
+  Inputs in(table);
+  const std::size_t hand = set.rules[0].keypoints[0];
+  std::vector<SignalState> out(table.signals.size());
+  const auto step = [&](std::uint64_t s, std::uint8_t status) {
+    in.status[2] = status;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    in.keypoints[hand] = status == 0 ? Keypoint{40.0f, 10.0f, 1.0f} : Keypoint{nan, nan, 0.0f};
+    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), in.features, out);
+    return out[0];
+  };
+  const auto is = [](const SignalState& s, int state, int why, int changes) {
+    return s.state == state && s.why == why && s.changes == changes;
+  };
+  EXPECT_TRUE(is(step(1, 5), 2, 1, 0));  // no picture yet: never "off"
+  EXPECT_TRUE(is(step(2, 0), 0, 0, 0));
+  EXPECT_TRUE(is(step(3, 5), 0, 0, 0));
+  EXPECT_TRUE(is(step(4, 0), 0, 0, 0));
+  EXPECT_TRUE(is(step(5, 5), 0, 0, 0));  // 3 sets have passed, but nothing is judged in this one
+  EXPECT_TRUE(is(step(6, 0), 1, 0, 1));
+  EXPECT_TRUE(is(step(7, 5), 1, 0, 1));
+  EXPECT_TRUE(is(step(8, 1), 2, 1, 2));  // due and missing
+  EXPECT_TRUE(is(step(9, 5), 2, 1, 2));
+  signals.reset();
+  EXPECT_TRUE(is(step(1, 5), 2, 1, 0));
 }
 
 TEST(Signals, RefusesARateThatIsNotAboveZero) {

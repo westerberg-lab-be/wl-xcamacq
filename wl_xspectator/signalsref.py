@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from wl_xspectator.message import CameraEntry, PairEntry, SignalState, Table
+from wl_xspectator.message import CameraEntry, PairEntry, SignalState, Status, Table
 
 KINDS = ("inside", "apart", "seen", "present", "moving", "sound", "any", "all")
 #: The keys each kind requires, in the order they are checked; nothing else is taken (the contract's table).
@@ -47,7 +47,7 @@ OFF, ON, NOT_MEASURED = 0, 1, 2
 #: A slot's status to the reason a signal reading it is not measured: no frame and lost are the camera (1), a wrong
 #: lamp is the lamp (2), no model the model (3), blocked is blocked (10). Not due (5) is the camera (1) too: it has no
 #: picture of this set.
-_STATUS_WHY = {0: 0, 1: 1, 2: 1, 3: 2, 4: 3, 5: 1, 6: 10}
+_STATUS_WHY = {0: 0, 1: 1, 2: 1, 3: 2, 4: 3, 6: 10}  # not due (5) is never judged
 _POSITIONS = ("inside", "apart", "moving")  # the kinds that read a keypoint's place, and so its likelihood's floor
 
 
@@ -383,6 +383,7 @@ class _Held:
     pending: bool = False
     since: int = 0
     changes: int = 0
+    why: int = 1  # of the last set judged; before the first, its camera has given no picture yet
 
 
 @dataclass
@@ -410,18 +411,36 @@ class Signals:
         keypoints = np.asarray(keypoints, np.float32).reshape(-1, 3) if len(keypoints) else np.zeros((0, 3), np.float32)
         features = np.asarray(features, np.float32).reshape(-1)
         out: list[SignalState | None] = [None] * len(self.set.rules)
+        kept = [False] * len(self.set.rules)
         for r in self.set.order:
+            kept[r] = self._kept(r, keypoints, status, kept)
+            if kept[r]:
+                out[r] = self._said(r)
+                continue
             on, why = self._raw(r, set_, keypoints, status, features, out)
             out[r] = self._hold(r, set_, on, why)
         return out  # type: ignore[return-value]
 
+    def _kept(self, r: int, keypoints, status, kept) -> bool:
+        """Whether nothing it reads was due in this set."""
+        rule = self.set.rules[r]
+        if rule.kind in ("any", "all"):
+            return all(kept[i] for i in rule.of)
+        return (rule.kind != "sound" and not rule.pair and len(keypoints) == self.set.keypoints
+                and int(status[rule.slot]) == Status.NOT_DUE)
+
+    def _said(self, r: int) -> SignalState:
+        h = self.held[r]
+        return SignalState(NOT_MEASURED if h.why else ON if h.on else OFF, h.why, h.changes)
+
     def _hold(self, r: int, set_: int, on: bool, why: int) -> SignalState:
         rule, h = self.set.rules[r], self.held[r]
+        h.why = why
         if why:
             if h.on:
                 h.changes = (h.changes + 1) % 65536
             h.on = h.pending = False
-            return SignalState(NOT_MEASURED, why, h.changes)
+            return self._said(r)
         if on == h.on:
             h.pending = False
         else:
@@ -430,7 +449,7 @@ class Signals:
             if set_ - h.since >= holds(rule.on_after_ms if on else rule.off_after_ms, self.rate_hz):
                 h.on, h.pending = on, False
                 h.changes = (h.changes + 1) % 65536
-        return SignalState(ON if h.on else OFF, 0, h.changes)
+        return self._said(r)
 
     def _raw(self, r: int, set_: int, keypoints, status, features, out) -> tuple[bool, int]:
         rule = self.set.rules[r]

@@ -1,39 +1,55 @@
 # A TEST FIXTURE: rig/example.toml with the small camera (tests/fixtures/cameras/small.toml) in every slot.
 #
 # Five [[camera]], each slot 0 to 4 once and each role once: face_left, face_right, body_left, body_right, face_front.
-# `file` is the camera's file, relative to this file's folder; `serial` is "" until a camera is chosen. Each [[pair]]
-# names two different slots seen as one pair, at most 2 pairs. Every key is required, and a key not listed here is
-# refused by name. Read by `wl_xspectator/rig.py` and, with the plan's Task 3b, by `load_rig` in C++.
+# `file` is the camera's file, relative to this file's folder; `serial` is "" until a camera is chosen. `every`, a whole
+# number, 1 or more: the camera is triggered on each `every`-th set, set 0 included (2: half as often), and in the sets
+# between it is "not due". `blocked_by_stereoscope`: the stereoscope, when it is in, hides what this camera should see.
+# [session] says whether the stereoscope is in: those cameras are then "blocked" in every set. Each [[pair]] names two
+# different slots seen as one pair, at most 2 pairs. Every key is required, and a key not listed here is refused by
+# name. Read by `wl_xspectator/rig.py` and, with the plan's Task 3b, by `load_rig` in C++.
+
+[session]
+stereoscope = false
 
 [[camera]]
 slot = 0
 role = "face_left"
 file = "../cameras/small.toml"
 serial = ""
+every = 1
+blocked_by_stereoscope = true
 
 [[camera]]
 slot = 1
 role = "face_right"
 file = "../cameras/small.toml"
 serial = ""
+every = 1
+blocked_by_stereoscope = true
 
 [[camera]]
 slot = 2
 role = "body_left"
 file = "../cameras/small.toml"
 serial = ""
+every = 1
+blocked_by_stereoscope = false
 
 [[camera]]
 slot = 3
 role = "body_right"
 file = "../cameras/small.toml"
 serial = ""
+every = 1
+blocked_by_stereoscope = false
 
 [[camera]]
 slot = 4
 role = "face_front"
 file = "../cameras/small.toml"
 serial = ""
+every = 1
+blocked_by_stereoscope = true
 
 [[pair]]
 name = "face"

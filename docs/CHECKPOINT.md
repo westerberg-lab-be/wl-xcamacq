@@ -11,7 +11,7 @@ both again (below).
 (2026-12-23) is the Basler a2A2464-115g5mBAS, four a rig, on the network; what it changes in the design is a draft, `docs/superpowers/specs/2026-12-24-basler-changes.md` (XA-006).
 
 - **Done on `build-1`: the behavior page plan's Task 1, the page message** (`docs/contracts/page-message.md`,
-  `wl_xspectator/pagemsg.py`, `include/xspectator/page_message.hpp`, golden files in `tests/golden/page-v1/`).
+  `wl_xspectator/pagemsg.py`, `include/xspectator/page_message.hpp`, golden files in `tests/golden/page-v2/`).
 - **Done on `build-1`: the behavior page plan's Task 2, lines and steps** (`include/xspectator/lines.hpp`,
   `wl_xspectator/linesref.py`, `tests/test_lines.py`; `xspectator_replay --steps` writes the page's messages).
 - **Done on `build-1`: the behavior page plan's Task 3, drowsy, restless and the animal's usual**
@@ -66,6 +66,10 @@ both again (below).
   found on the GPU (XA-005).
 - **Done on `head-tracking-1`: the head tracking plan's Task 1.** The signals message is version 2: five cameras (slot 4 the
   front face camera), "not due" and "blocked", and the head's place and angles, not measured until the fit is built.
+- **Done on `head-tracking-1`: the head tracking plan's Task 3.** The page message is version 2: five cameras, "blocked"
+  and "too rough", and the head's angles. The page to click through shows four pictures and no head until Task 10.
+- **Done on `head-tracking-1`: the head tracking plan's Task 2.** The rig file says how often each camera is due (`every`) and
+  whether the stereoscope is in; "not due" keeps signals, lines and states as they were, "blocked" is said as itself.
 - **Done on `head-tracking-4`: its Task 4.** One calibration file puts all cameras in one frame (`docs/contracts/calibration.md`,
   `wl_xspectator/calibration.py`, `include/xspectator/calibration.hpp`); `PairPoints` gives the pairs' 3D points from it.
 - **Done on `head-tracking-4`: its Task 5.** An animal's head shape, from a scan's marks or from video,
@@ -85,8 +89,8 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 ## What is next
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
-- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1,
-  4 and 5 are built; the others up to 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
+- **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
+  to 5 are built; 6 to 9 are next, in simulation. Before Task 10's row, a sketch to the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).
 1. Task 1 (`xcore`) is built and reviewed; wl-xgaze's session merges it there. **Task 3b** waits for Task 1: the C++ half of Task 3

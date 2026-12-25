@@ -1,7 +1,7 @@
 #pragma once
 
 // The page message (docs/contracts/page-message.md): C++ writes it; wl_xspectator/pagemsg.py is the reference reading.
-// The golden files in tests/golden/page-v1/ hold the two to the same bytes. Off the path from image to signal: it
+// The golden files in tests/golden/page-v2/ hold the two to the same bytes. Off the path from image to signal: it
 // allocates.
 
 #include <array>
@@ -15,19 +15,22 @@
 
 namespace xspectator::page {
 
-inline constexpr int kVersion = 1;
+inline constexpr int kVersion = 2;
 inline constexpr int kStepMs = 50;
 inline constexpr std::array<const char*, 3> kStates{"drowsy", "restless", "looking_away"};  // a step's states' order
 inline constexpr std::size_t kMaxSources = 16;                      // a state's `from`, and its `out`
 inline constexpr std::int64_t kMaxInteger = (std::int64_t{1} << 53) - 1;  // a browser's number keeps every digit
 inline constexpr double kNumberLimit = 1e11;  // a number whose rounded size reaches this is refused
+inline constexpr double kLeastError = 1e-4;   // an angle's error that rounds to 0 is written as this: 0 would say "exact"
 
-// The whys past the signals contract's (message::Why, 0 to 7).
+// The page's own whys, beside the signals contract's (message::Why).
 inline constexpr std::uint8_t kWhyNoData = 8;
 inline constexpr std::uint8_t kWhyLearning = 9;  // learning its usual
+inline constexpr auto kWhyMost = static_cast<std::uint8_t>(message::Why::too_rough);  // the largest of all
 
 enum class LineKind : std::uint8_t { confidence = 0, level = 1, none = 2 };
 enum class Against : std::uint8_t { sessions = 0, today = 1 };
+enum class Side : std::uint8_t { left = 0, right = 1 };  // the animal's own
 
 struct SignalEntry {
   std::string name;
@@ -71,6 +74,16 @@ struct PageState {
   std::optional<std::int64_t> today_from_us{};   // lab time from which its "today" counts; none: not in use, or unknown
 };
 
+/// The head of a step, not measured as made here. Measured (state 0): both arrays, the errors above 0. Not measured
+/// (state 2): a why, and neither array. Either may have a side.
+struct PageHead {
+  std::uint8_t state = 2, why = 5;                 // message::State, never on; message::Why, kWhyNoData
+  std::optional<std::array<double, 3>> deg{};        // turn, nod, tilt
+  std::optional<std::array<double, 3>> deg_error{};  // one standard deviation
+  bool provisional = false;                          // the head shape is
+  std::optional<Side> side{};                        // of a head turned away
+};
+
 struct PageStep {
   std::uint32_t run = 0;
   std::uint32_t table_id = 0;
@@ -78,6 +91,7 @@ struct PageStep {
   std::int64_t lab_us = 0;
   std::vector<PageSignal> signals;  // the table's order
   std::vector<PageState> states;    // kStates' order: three, or `pack` refuses
+  std::optional<PageHead> head{};   // none only when the signals message's table names no head shape and no calibration
 };
 
 /// CRC-32 of the table's JSON with `table_id` absent, 1 where that is 0; 0 if the table breaks a rule.

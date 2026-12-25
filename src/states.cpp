@@ -28,7 +28,7 @@ std::uint8_t why_of_status(std::uint8_t status) noexcept {
     case 3: return 2;   // the lamp
     case 4: return 3;   // the model
     case 6: return 10;  // blocked
-    default: return 1;  // the camera: not due (5) too, which has no picture of this set
+    default: return 1;  // the camera
   }
 }
 
@@ -83,9 +83,9 @@ void States::Window::forget_through(std::uint64_t set) noexcept {
 double States::Window::median() const noexcept { return middle(sorted_); }
 
 std::uint8_t States::Window::lowest_why(std::size_t sets) const noexcept {
-  for (std::uint8_t why = 1; why < whys_.size(); ++why)
+  for (std::uint8_t why = 1; why < kNotDue; ++why)
     if (whys_[why] || (why == page::kWhyNoData && count_ < sets)) return why;
-  return 0;
+  return page::kWhyNoData;  // its camera was due in none of them
 }
 
 // ---- States ----
@@ -113,6 +113,7 @@ States::States(const StateSet& set, Usual usual, double rate_hz)
   if (set_.shaking)
     sources_.push_back({"shaking", set_.shaking_settings, std::nullopt, Window(hold_), {}, {}, 0, 0, false, {}, {}});
   scratch_.reserve(most);
+  eyes_.resize(set_.lids.size());
 
   const std::size_t from = usual_.sessions.size() - std::min(usual_.sessions.size(), set_.sessions);
   for (Source& source : sources_) {
@@ -213,7 +214,7 @@ void States::keep_minutes_before(std::uint64_t set) noexcept {
     for (Source& source : sources_) {
       if (end >= hold_) source.window.forget_through(end - hold_);
       any = any || !source.window.empty();
-      if (source.window.measured() * 2 < hold_ || source.minutes.size() >= most_minutes_) continue;
+      if (!source.window.half(hold_) || source.minutes.size() >= most_minutes_) continue;
       if (source.minutes.empty()) {  // a kept minute has sets, so it is the last set's
         source.start_minute = closed_minutes_;
         source.start_lab_us = minute_lab_us_;
@@ -223,6 +224,12 @@ void States::keep_minutes_before(std::uint64_t set) noexcept {
     // After a long gap every window is empty, and so is each minute up to `set`: pass them at once.
     closed_minutes_ += any ? 1 : std::max<std::uint64_t>((set - *first_) / hold_ - closed_minutes_, 1);
   }
+}
+
+/// Whether the camera, as the rig is set, took no picture in this set.
+bool States::not_due(const message::RecordView& record, std::size_t slot) const noexcept {
+  return record.keypoints[slot].size() == set_.keypoints[slot] &&
+         record.status[slot] == static_cast<std::uint8_t>(message::Status::not_due);
 }
 
 /// Why a camera's keypoints cannot be read; 0 when they can.
@@ -242,6 +249,7 @@ std::uint8_t States::why(const message::RecordView& record, std::size_t slot, st
 
 States::Value States::movement(Source& source, const message::RecordView& record) noexcept {
   const Movement& m = set_.movement[*source.movement];
+  if (not_due(record, m.slot)) return {0, kNotDue};
   if (const std::uint8_t w = why(record, m.slot, m.keypoints, m.reference, m.floor)) return {0, w};
   const auto all = record.keypoints[m.slot];
   const double reference = distance(all[m.reference[0]], all[m.reference[1]]);
@@ -285,18 +293,30 @@ States::Value States::shaking(const message::RecordView& record) const noexcept 
 }
 
 void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us) noexcept {
-  StateNow& now = now_[0];
-  now.sources.clear();
-  now.out.clear();
-  std::uint8_t lowest = 0;
-  bool any = false, closed = true;
-  for (const Lids& eye : set_.lids) {
+  bool due = false;
+  for (std::size_t i = 0; i < eyes_.size(); ++i) {
+    const Lids& eye = set_.lids[i];
+    if (not_due(record, eye.slot)) continue;
+    due = true;
     const std::array<std::size_t, 2> lids{eye.upper, eye.lower};
     const auto all = record.keypoints[eye.slot];
     std::uint8_t w = why(record, eye.slot, lids, eye.reference, eye.floor);
     const double reference = w ? 0 : distance(all[eye.reference[0]], all[eye.reference[1]]);
     if (!w && !(reference > 0)) w = kLikelihood;
-    if (w) {
+    eyes_[i] = {w, !w && distance(all[eye.upper], all[eye.lower]) / reference < set_.ratio};
+  }
+  if (!due) {  // nothing is judged; a run's share is of the sets that were due
+    if (run_) ++run_->not_due;
+    return;
+  }
+  StateNow& now = now_[0];
+  now.sources.clear();
+  now.out.clear();
+  std::uint8_t lowest = 0;
+  bool any = false, closed = true;
+  for (std::size_t i = 0; i < eyes_.size(); ++i) {
+    const Lids& eye = set_.lids[i];
+    if (const std::uint8_t w = eyes_[i].why) {
       lowest = lowest ? std::min(lowest, w) : w;
       const auto it = std::find_if(now.out.begin(), now.out.end(), [&](const auto& o) { return o.source == eye.camera; });
       if (it == now.out.end())
@@ -306,7 +326,7 @@ void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us
       continue;
     }
     any = true;
-    closed = closed && distance(all[eye.upper], all[eye.lower]) / reference < set_.ratio;
+    closed = closed && eyes_[i].closed;
     if (std::none_of(now.sources.begin(), now.sources.end(), [&](const auto& s) { return s.source == eye.camera; }))
       now.sources.push_back({eye.camera, std::nullopt, std::nullopt});
   }
@@ -324,12 +344,12 @@ void States::judge_drowsy(const message::RecordView& record, std::int64_t lab_us
   const bool turning = closed != drowsy_;
   if (!turning && !drowsy_) run_.reset();  // an open eye: the closed ones start over
   if (turning) {
-    if (!run_) run_ = Run{set, 0};
+    if (!run_) run_ = Run{set, 0, 0};
     ++run_->count;
   }
-  if (run_ && run_->count * 2 < set - run_->since + 1) {
+  if (run_ && run_->count * 2 < set - run_->since + 1 - run_->not_due) {
     run_.reset();
-    if (turning) run_ = Run{set, 1};
+    if (turning) run_ = Run{set, 1, 0};
   }
   if (turning && set - run_->since >= drowsy_hold_) {
     drowsy_ = closed;
@@ -353,7 +373,7 @@ void States::judge_restless(std::int64_t lab_us) noexcept {
   bool any_in = false, any_usual = false;
   std::uint8_t lowest = 0;  // of the sources lost
   for (const Source& source : sources_) {
-    if (source.window.measured() * 2 < elapsed) {
+    if (!source.window.half(elapsed)) {
       const std::uint8_t w = source.window.lowest_why(elapsed);
       lowest = lowest ? std::min(lowest, w) : w;
       now.out.push_back({source.name, w});

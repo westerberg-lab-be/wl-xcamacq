@@ -107,7 +107,7 @@ header's `bytes` is `records ×` that. Offsets below are from the record's start
 | 16 | `rig_error_ns` | u32 | its error, ± ns; 4294967295 unknown |
 | 20 | `lab_error_ns` | u32 | lab time's error, ± ns; 4294967295 unknown |
 | 24 | `mid_lab_ns` | i64 | middle of the exposure, lab time (ns since 1970 UTC); 0 unknown |
-| 32 | `skipped` | u16 | sets with no record since the record before (skipped by pose, or lost); stops at 65535 |
+| 32 | `skipped` | u16 | sets with no record since the record before (skipped by pose, or lost); stops at 65535. A set some cameras are not due in has a record |
 | 34 | `flags` | u8 | bit 0: the time is the arrival time; bit 1: sound placed by arrival. Other bits 0 |
 | 35 | `present` | u8 | cameras whose frame is in the set: bit k for slot k. Bits 5 to 7 are 0 |
 | 36 | `status` | 5 × u8 | each slot's status: 0 measured, 1 no frame, 2 camera lost, 3 lamp wrong, 4 no model, 5 not due, 6 blocked |
@@ -125,7 +125,8 @@ header's `bytes` is `records ×` that. Offsets below are from the record's start
 | 88 | `head_deg_error` | 3 × f32 | its error, one standard deviation, degrees; NaN when not measured |
 
 **A slot's status** when its camera gave no keypoints: *not due* (5), this camera takes no picture in this set, as the
-rig is set, and nothing is wrong; *blocked* (6), something of the rig stands in its view. With either, as with 1 and 2,
+rig is set, and nothing is wrong: its signals keep their state, reason and `changes`; *blocked* (6), something of the
+rig stands in its view, whatever its picture shows. With either, as with 1 and 2,
 the slot's `present` bit is 0.
 
 **The head.** One frame everywhere: origin at the usual place between the eyes, x to the animal's left, y up, z from

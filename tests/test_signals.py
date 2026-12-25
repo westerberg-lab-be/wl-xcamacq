@@ -21,11 +21,12 @@ RATE = 100.0
 ON, OFF, NM = 1, 0, 2
 
 
-def _run(*events, seconds=3.0, seed=7) -> simrig.SimRun:
-    return simrig.draw(simrig.Script(events), rp.SMALL_RIG, seconds, seed)
+def _run(*events, seconds=3.0, seed=7, rig=rp.SMALL_RIG) -> simrig.SimRun:
+    return simrig.draw(simrig.Script(events), rig, seconds, seed)
 
 
 def _file(tmp_path: Path, signals: dict, sound=None) -> Path:
+    tmp_path.mkdir(exist_ok=True)
     path = tmp_path / "signals.toml"
     path.write_text(rp.toml_text(rp.SOUND if sound is None else sound, signals))
     return path
@@ -151,7 +152,7 @@ def test_a_gap_is_never_on_or_off(tmp_path):
     assert (whys[states != NM] == 0).all()
 
 
-@pytest.mark.parametrize("status, why", [(2, 1), (1, 1), (3, 2), (4, 3), (5, 1)])
+@pytest.mark.parametrize("status, why", [(2, 1), (1, 1), (3, 2), (4, 3)])
 def test_the_lowest_reason_wins(tmp_path, status, why):
     """A camera lost (or no frame, a wrong lamp, no model) and a low likelihood at once give the camera's reason, never
     the likelihood's 7."""
@@ -176,6 +177,107 @@ def test_a_blocked_camera_is_said_as_itself(tmp_path):
     said, _, _ = _judge(tmp_path, {"hand": HAND, "tongue": TONGUE}, run, status=states)  # both languages
     assert (said.state[120:130, 0] == NM).all() and (said.why[120:130, 0] == 10).all()
     assert (said.why[:, 1] == 0).all(), "another camera's signal is judged as before"
+
+
+# A camera that is not due -------------------------------------------------------------------------------------------------
+
+HALF = rp.rig_with({2: 2, 3: 2})
+
+
+@pytest.mark.parametrize("start", [1.0, 1.01])
+def test_a_camera_not_due_keeps_its_signals(tmp_path, start):
+    """Body cameras on every second set: in a set they are due in, their signals are as at full rate, and in the set after
+    it they stay so; the holds are as long in ms, not twice as long, and a set between counts as no change."""
+    events = (simrig.Event("raise_hand", start, 2.0, side="left"), simrig.Event("move", 2.3, 2.7))
+    signals = {"hand": HAND, "moving": MOVING, "tongue": TONGUE}
+    full, _, _ = _judge(tmp_path / "full", signals, _run(*events, seconds=3.5), noise_px=0.05)
+    run = _run(*events, seconds=3.5, rig=HALF)
+    assert run.status[:4, 2].tolist() == [0, 5, 0, 5] and not run.status[:, 0].any()
+    half, _, table = _judge(tmp_path / "half", signals, run, noise_px=0.05)
+    for what in (half.state, half.why, half.changes):
+        assert np.array_equal(what[1::2, :2], what[0:-1:2, :2]), "a set between changed something"
+    assert not half.why.any(), "never lost"
+    assert half.changes[-1].tolist() == full.changes[-1].tolist() == [2, 2, 0]
+    k_on, k_off = _holds(HAND)
+    onset = round(start * RATE)
+    for states, late in ((full.state[:, 0], 0), (half.state[:, 0], 1)):  # late: up to one set to be seen, one to be said
+        on, off = _first(states, ON, 0), _first(states, OFF, onset + k_on + 3)
+        assert onset + k_on <= on <= onset + k_on + 2 * late and 200 + k_off <= off <= 200 + k_off + 2 * late, (on, off)
+    assert np.array_equal(half.state[:, 2], full.state[:, 2])
+
+    # Each set has a record, with the camera said as not due and nothing skipped: a reader misses none.
+    reader = message.Reader()
+    ident = message.table_id(table)
+    got = reader.accept(rp.table_message(table))
+    inputs = rp.inputs_of(run)
+    cuts = np.cumsum([0] + [len(n) for n in run.names])
+    for s in range(20):
+        status = tuple(run.status[s].tolist())
+        record = message.Record(
+            s, s * 10_000_000, 0, 0, message.UNKNOWN_ERROR, 0, 0, 0b10011 if s % 2 else 0b11111, status,
+            tuple(tuple(map(tuple, inputs.keypoints[s, a:b].tolist())) for a, b in zip(cuts, cuts[1:])),
+            tuple(((float("nan"),) * 3,) * len(p.points) for p in table.pairs), tuple(message.SignalState(*map(int, v)) for v in
+                                            zip(half.state[s], half.why[s], half.changes[s])),
+            tuple(map(float, half.features[s])))
+        header = message.Header(message.Kind.PULSES, 1, ident, 0)
+        got += reader.accept(message.pack_pulses(header, table, [record]))
+    assert [r.set for r in got] == list(range(20)) and (reader.lost, sum(r.skipped for r in got)) == (0, 0)
+
+
+def test_a_due_frame_that_is_missing_still_ends_its_signals(tmp_path):
+    """At half rate, a camera off for sets 120 to 129 has no frame in the even ones and is not due in the odd ones: its
+    signal is not measured, for the camera, from set 120 until the next frame, and its hold starts over."""
+    run = _run(simrig.Event("raise_hand", 0.5, 2.5, side="left"), simrig.Event("camera_off", 1.2, 1.3, slot=2), rig=HALF)
+    assert run.status[118:132, 2].tolist() == [0, 5] + [1, 5] * 5 + [0, 5]
+    said, _, _ = _judge(tmp_path, {"hand": HAND}, run)
+    states = said.state[:, 0]
+    assert (states[60:120] == ON).all()
+    assert (states[120:130] == NM).all() and (said.why[120:130, 0] == 1).all()
+    assert (states[130:134] == OFF).all() and (states[134:200] == ON).all(), "on_after_ms is 3 sets: the next due one"
+    assert said.changes[199, 0] == 3
+
+
+def test_a_signal_of_a_camera_that_gave_nothing_yet_is_not_measured(tmp_path):
+    """A run whose first set is one the camera is not due in: nothing is known yet, so it is not "off"."""
+    run = _run(simrig.Event("raise_hand", 0.0, 3.0, side="left"))
+    status = np.zeros((run.sets, SLOTS), np.uint8)
+    status[:4, 2] = 5
+    said, _, _ = _judge(tmp_path, {"hand": HAND}, run, status=status)
+    assert (said.state[:4, 0] == NM).all() and (said.why[:4, 0] == 1).all() and (said.state[4:7, 0] == OFF).all()
+
+
+def test_any_and_all_judge_when_one_of_theirs_was_due(tmp_path):
+    """A tongue seen at full rate turns an `any` on in a set the hand's camera is not due in; one of two hands keeps."""
+    run = _run(simrig.Event("tongue", 1.01, 1.02), simrig.Event("raise_hand", 1.5, 2.0, side="left"), rig=HALF)
+    at_once = dict(on_after_ms=0.0, off_after_ms=0.0)
+    hand, right = dict(HAND, **at_once), dict(RIGHT_HAND, **at_once)
+    said, _, _ = _judge(tmp_path, {"hand": hand, "right": right, "tongue": dict(TONGUE, **at_once),
+                                   "either": {"kind": "any", "of": ["hand", "tongue"], **at_once},
+                                   "hands": {"kind": "any", "of": ["hand", "right"], "on_after_ms": 0.0,
+                                             "off_after_ms": 10.0}}, run)
+    assert np.flatnonzero(said.state[:, 3] == ON).tolist() == [101, *range(150, 200)]
+    assert np.flatnonzero(said.state[:, 4] == ON).tolist() == list(range(150, 202)), "its hold ends in a set it is judged in"
+
+
+def test_blocked_is_said_as_blocked(tmp_path):
+    """The stereoscope in: the three face cameras are blocked in every set, though their pictures show the face, and each
+    signal that needs them is not measured, why 10; body and sound signals are as without it."""
+    events = (simrig.Event("raise_hand", 1.0, 2.0, side="left"), simrig.Event("tongue", 0.5, 2.5),
+              simrig.Event("camera_off", 2.0, 2.2, slot=0))
+    signals = {"tongue": TONGUE, "mouth": MOUTH, "eyes": EYES, "right_eye": dict(TONGUE, camera="face_right", keypoint="eye_r"),
+               "front_eye": dict(TONGUE, camera="face_front", keypoint="eye_l"), "hand": HAND, "heard": HEARD,
+               "either": {"kind": "all", "of": ["tongue", "heard"], "on_after_ms": 0.0, "off_after_ms": 0.0}}
+    without, _, _ = _judge(tmp_path / "out", signals, _run(*events), (LICK,))
+    run = _run(*events, rig=rp.rig_with(stereoscope=True))
+    assert (run.status[:, [0, 1, 4]] == 6).all() and not run.status[:, 2:4].any()
+    assert run.image(1, 0) is not None and run.record(4, 0) is not None, "its pictures are still taken"
+    said, _, _ = _judge(tmp_path / "in", signals, run, (LICK,))
+    assert (said.state[:, :5] == NM).all() and (said.why[:, :5] == 10).all() and not said.changes[:, :5].any()
+    for what in ("state", "why", "changes"):
+        assert np.array_equal(getattr(said, what)[:, 5:7], getattr(without, what)[:, 5:7]), what
+    assert (said.state[:, 5] == ON).any() and (said.state[:, 6] == ON).any()
+    # The lowest reason, as before: a sound not measured (4) comes before a face blocked (10).
+    assert said.state[0, 6] == NM and said.why[0, 7] == 4 and said.why[150, 7] == 10
 
 
 def test_every_change_is_counted(tmp_path):
@@ -239,7 +341,9 @@ def test_cpp_and_python_agree_on_every_record(tmp_path):
         status[run.states[f"lamp_dim_{s}"] & (status[:, s] == 0), s] = 3  # what the lamp check will say
     status[30_000:30_500, 1] = 2  # a camera lost
     status[40_000:40_300, 3] = 4  # no model
-    status[41_000:41_300, 2] = 5  # not due
+    odd = np.arange(run.sets) % 2 == 1
+    status[odd & (np.arange(run.sets) >= 41_000) & (np.arange(run.sets) < 50_000), 2:4] = 5  # the body at half rate
+    status[np.arange(run.sets) % 7 > 0, 1] = 5  # a face camera on each seventh set
     status[42_000:42_300, 0] = 6  # blocked
 
     def gaps(inputs):

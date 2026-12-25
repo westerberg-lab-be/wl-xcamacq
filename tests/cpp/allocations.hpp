@@ -30,6 +30,8 @@ void leave_this_thread_out() noexcept;
 class CountAllocations {
  public:
   CountAllocations() noexcept { arm_allocations(); }
+  /// Only what this thread asks for: a library's idle workers from an earlier test of the same process may ask too.
+  explicit CountAllocations(bool this_thread_only) noexcept { this_thread_only ? arm_allocations_on_this_thread() : arm_allocations(); }
   ~CountAllocations() { disarm_allocations(); }
   CountAllocations(const CountAllocations&) = delete;
   CountAllocations& operator=(const CountAllocations&) = delete;

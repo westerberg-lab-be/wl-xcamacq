@@ -12,7 +12,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from wl_xspectator.message import SLOTS
+from wl_xspectator.message import SLOTS, Status
 
 ROLES = ("face_left", "face_right", "body_left", "body_right", "face_front")
 MAX_PAIRS = 2
@@ -51,6 +51,8 @@ class Slot:
     file: Path  # the camera's file, resolved
     serial: str  # "" until a camera is chosen
     camera: CameraFile
+    every: int  # it is triggered on each `every`-th set, set 0 included
+    blocked_by_stereoscope: bool  # the stereoscope, when it is in, stands in its view
 
 
 @dataclass(frozen=True)
@@ -62,8 +64,17 @@ class Pair:
 @dataclass(frozen=True)
 class Rig:
     path: Path
-    slots: tuple[Slot, Slot, Slot, Slot]  # slot k at index k
+    slots: tuple[Slot, ...]  # one a camera, slot k at index k
     pairs: tuple[Pair, ...]
+    stereoscope: bool  # it is in, in this session
+
+    def status_due(self, slot: int, set_: int) -> Status:
+        """What the rig's setup alone says of `slot` in set `set_`: blocked, not due, or measured, which a frame that is
+        missing or cannot be read still makes something else. A blocked camera is blocked in every set."""
+        camera = self.slots[slot]
+        if self.stereoscope and camera.blocked_by_stereoscope:
+            return Status.BLOCKED
+        return Status.MEASURED if set_ % camera.every == 0 else Status.NOT_DUE
 
 
 class _Values:
@@ -99,6 +110,12 @@ class _Values:
         value = self.whole(key)
         if value <= 0:
             self.fail(f"{key} is not above 0")
+        return value
+
+    def flag(self, key: str) -> bool:
+        value = self.get(key)
+        if not isinstance(value, bool):
+            self.fail(f"{key} is not true or false")
         return value
 
     def positive(self, key: str) -> float:
@@ -168,7 +185,13 @@ def load_rig(path: str | Path) -> Rig:
     where = str(path)
     top = _Values(where, _parsed(path, where))
     cameras, pairs = top.get("camera"), top.get("pair", required=False) or []
+    session = top.get("session")
     top.refuse_the_rest()
+    if not isinstance(session, dict):
+        top.fail("session is not a table")
+    values = _Values(f"{where}: session", session)
+    stereoscope = values.flag("stereoscope")
+    values.refuse_the_rest()
     if not isinstance(cameras, list) or len(cameras) != SLOTS:
         top.fail(f"needs {SLOTS} [[camera]], not {len(cameras) if isinstance(cameras, list) else 'a list'}")
     slots: dict[int, Slot] = {}
@@ -187,9 +210,11 @@ def load_rig(path: str | Path) -> Rig:
             values.fail(f"role {role} is another camera's too")
         file = (path.parent / values.text("file")).resolve()
         serial = values.text("serial")
+        every, blocked = values.positive_whole("every"), values.flag("blocked_by_stereoscope")
         values.refuse_the_rest()
         roles.add(role)
-        slots[slot] = Slot(slot, role, file, serial, load_camera(file, f"{where}: camera[{k}]: {file}"))
+        slots[slot] = Slot(slot, role, file, serial, load_camera(file, f"{where}: camera[{k}]: {file}"),
+                           every, blocked)
     if not isinstance(pairs, list) or len(pairs) > MAX_PAIRS:
         top.fail(f"has at most {MAX_PAIRS} [[pair]], not {len(pairs) if isinstance(pairs, list) else 'a list'}")
     named: list[Pair] = []
@@ -206,4 +231,4 @@ def load_rig(path: str | Path) -> Rig:
             values.fail(f"slots are not two different slots, 0 to {SLOTS - 1}")
         values.refuse_the_rest()
         named.append(Pair(name, (two[0], two[1])))
-    return Rig(path, tuple(slots[k] for k in range(SLOTS)), tuple(named))
+    return Rig(path, tuple(slots[k] for k in range(SLOTS)), tuple(named), stereoscope)

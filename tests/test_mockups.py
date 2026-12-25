@@ -152,6 +152,9 @@ def on(since_us=0, *sources):
     return m.PageState(1, 0, since_us, tuple(m.PageSource(*s) for s in sources))
 
 
+#: In every step of these tests unless one says otherwise: the page has no place for a head yet, and is not upset by one.
+HEAD = m.PageHead(0, 0, (31.5, -4.0, 2.25), (1.5, 2.0, 3.0), True, None)
+HEAD_LOST = m.PageHead(2, 10, None, None, False, None)
 FACTORS = (("body_left", "sessions", 2.4), ("body_left", "today", 1.9))
 
 
@@ -169,13 +172,14 @@ class Stage:
 
     def begin(self, states=None, signals=None, missing=lambda t: False, lab=True, until=None, first=-60.0, slots=(0, 1, 2, 3, 4),
               kept=None, table=None, usual=("past", "today"), out=lambda t: ((), ()), today_from=None,
-              **console):
+              head=lambda t: HEAD, **console):
         """Times `t` are seconds from now, the past below 0.
 
         `states(t)` gives a step's three states; `signals(t)` {name: (state, why, value)}; `missing(t)` leaves a step out;
         `until` stops the steps; `slots` have live pictures; `kept` (from, to) has pictures to look back at;
         `usual` is what restless is judged against while it is; `out(t)` is what drowsy and restless are judged
-        without; `today_from` when its today began, the session's start if not given. The rest is wl-xcon's answer."""
+        without; `today_from` when its today began, the session's start if not given;
+        `head(t)` is the step's head. The rest is wl-xcon's answer."""
         self.end()
         # Not on the second, and a step's number says nothing about lab time.
         self.zero = time.time_ns() // 1000
@@ -200,7 +204,7 @@ class Stage:
             if judged[1].state != 2:
                 since = self.zero - 90 * 60 * 10**6 if today_from is None else self.at(today_from)
                 judged[1] = replace(judged[1], usual=usual, today_from_us=since if lab and "today" in usual else None)
-            store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows), tuple(judged))))
+            store.add_message(m.pack_step(m.PageStep(run, number, 5000 + k, at, tuple(rows), tuple(judged), head(t))))
 
         store.add_message(m.pack_table(self.table))
         for k in range(round(first * 20), 0):
@@ -421,6 +425,14 @@ def some_out(stage):
                        not_drinking={"judged_from_us": 0, "spans": []}, own_model=False)
 
 
+def blocked(stage):
+    """The stereoscope hides the head from three cameras, and what is measured of it is too rough: the longest words."""
+    dead = {n: (2, 10, None) for n in ("tongue_out", "mouth_open", "hand_up_left")} | {"moving": (2, 11, None)}
+    faces, bodies = (m.PageOut("face_left", 10), m.PageOut("face_right", 10)), (m.PageOut("body_left", 10), m.PageOut("body_right", 11))
+    return stage.begin(signals=lambda t: dead if t > -25 else {}, states=lambda t: (off(10), off(), off(11)),
+                       out=lambda t: (faces, bodies), slots=(2, 3), head=lambda t: HEAD_LOST, kept=(-20, 0))
+
+
 def late_today(stage):
     """The body cameras came late, so today's part of the usual did too: the side column's longest."""
     return stage.begin(usual=("today",), today_from=-40 * 60.0, own_model=False)
@@ -451,7 +463,7 @@ SCENES = {
     "camera": (lost_camera, None), "gap": (three_s_gap, None), "back": (two_states, look_back),
     "none-kept": (two_states, none_kept), "silence": (silence, None), "lab-unknown": (lab_unknown, None),
     "learning": (learning, None), "no-answer": (no_answer, None), "no-answer-back": (no_answer, look_back),
-    "body-out": (body_out, None), "some-out": (some_out, None),
+    "body-out": (body_out, None), "some-out": (some_out, None), "blocked": (blocked, None),
     "late-today": (late_today, None), "simulated": (simulated, None),
 }
 
@@ -465,6 +477,7 @@ def test_nothing_overlaps_is_cut_or_crowded(stage, show, scene):
         until(page, "document.getElementById('words').textContent.includes('not known')")
     elif scene != "silence":
         until(page, "/ h$/.test(document.getElementById('hours').textContent)")
+    if not scene.startswith("no-answer") and scene not in ("silence", "blocked"):
         until(page, "document.querySelectorAll('#faces .cam img:not([hidden])').length === 2")
     if then:
         then(page)
@@ -524,14 +537,14 @@ def test_the_page_is_plain_and_takes_no_markup_from_data():
 
 
 def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show):
-    for scene in (two_states, lost_camera, no_answer, body_out, some_out):
+    for scene in (two_states, lost_camera, no_answer, body_out, some_out, blocked):
         scene(stage)
         page = show()
         if scene is two_states:
             until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
             look_back(page)
         assert page.locator("#labels .lab").count() == 12
-        until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length >= 3")
+        until(page, "(least) => document.querySelectorAll('#four .cam img:not([hidden])').length >= least", 2 if scene is blocked else 3)
         assert page.evaluate("document.getElementById('cameras').getBoundingClientRect().bottom") <= 860
         rows = page.evaluate("[...document.querySelectorAll('#labels .lab')].map((n) => n.getBoundingClientRect().height)")
         assert set(rows) == {19}
@@ -695,6 +708,43 @@ def test_a_camera_that_stops_does_not_leave_its_last_picture_as_live(stage, show
     stage.end()
     until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 0")
     assert "since" in text(page, "#four")
+
+
+def test_five_cameras_are_counted_and_four_are_shown(stage, show):
+    """The front face camera has no place on the page yet: it is counted, and it neither breaks nor moves the others."""
+    assert len(stage.session.table.cameras) == 5
+    stage.begin(kept=(-20, 0))
+    page = show()
+    until(page, "document.getElementById('recorded').textContent === 'all 5 cameras'")
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    names = ["Face left", "Face right", "Body left", "Body right"]
+    assert page.locator("#four .under span:first-child").all_text_contents() == names
+    look_back(page)
+    assert page.locator("#four .view").count() == 4 and page.locator("#faces .view").count() == 2
+    # The one with no place stops: nothing on the page but the count can say so.
+    stage.begin(slots=(0, 1, 2, 3))
+    stage.said()["recording"]["cameras"] = 4
+    page = show()
+    until(page, "document.getElementById('recorded').textContent === '4 of 5 cameras'")
+    assert "warned" in page.locator("#recorded").get_attribute("class")
+    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+
+
+def test_blocked_and_too_rough_are_said_in_plain_words(stage, show):
+    blocked(stage)
+    page = show()
+    wait_chips(page, "Not measured")
+    until(page, "document.getElementById('words').textContent.includes('judged without')")
+    words = text(page, "#words")
+    assert "Drowsy: not measured, hidden by the stereoscope" in words and "Looking away: not measured, too rough" in words
+    assert "Restless: judged without body left (hidden by the stereoscope), body right (too rough)" in words
+    gaps = text(page, "#gaps")
+    assert "hidden by the stereoscope" in gaps and "Moving too rough" in gaps
+    assert "wl-xcon" not in words + gaps and "ab time unknown" not in words + gaps, "the page's own reasons are others"
+    box = page.locator("#rows").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.9, box["y"] + bar(page, stage, "tongue_out"))
+    assert "not measured, hidden by the stereoscope" in text(page, "#tip")
+    assert colors(page, "rows", bar(page, stage, "tongue_out"), stage.at(-5)) == [AMBER_SOFT]
 
 
 def test_silence_becomes_not_measured(stage, show):

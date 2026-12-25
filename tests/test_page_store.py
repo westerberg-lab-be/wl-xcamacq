@@ -43,12 +43,12 @@ def table(run=7, names=("licking", "voice")) -> m.PageTable:
     return m.PageTable(run, tuple(m.SignalEntry(n, "confidence") for n in names), cameras)
 
 
-def step(number, of=None, lab_us=None, on=1) -> m.PageStep:
+def step(number, of=None, lab_us=None, on=1, head=None) -> m.PageStep:
     of = of or table()
     rows = tuple(m.PageSignal(on, 0, 0.9, 0.6) for _ in of.signals)
     calm = tuple(m.PageState(0, 0, 0, ()) for _ in m.STATES)
     lab = LAB + number * 50_000 if lab_us is None else lab_us
-    return m.PageStep(of.run, m.table_id(of), number, lab, rows, calm)
+    return m.PageStep(of.run, m.table_id(of), number, lab, rows, calm, head)
 
 
 def picture(slot=0, number=0, lab_us=LAB, keypoints=None, width=8, height=4, gray=None, scale=0.25) -> Picture:
@@ -163,6 +163,20 @@ def test_a_missing_step_is_no_data_never_off(tmp_path):
         assert filled.lab_us == LAB + filled.step * 50_000
         assert m.unpack(m.pack_step(filled)) == filled
     assert [s.step for s in store.steps(102)] == [102, 103]
+
+
+def test_a_missing_step_says_no_data_of_the_head_where_there_is_one(tmp_path):
+    store = store_with_table(tmp_path)
+    heads = {1: m.PageHead(0, 0, (30.0, -4.0, 1.0), (1.0, 1.0, 1.0), True, None),
+             3: m.PageHead(2, 10, None, None, False, None), 5: None, 7: None}
+    for number, head in heads.items():
+        store.add_message(m.pack_step(step(number, head=head)))
+    rows = {s.step: s for s in store.steps(0)}
+    assert {n: rows[n].head for n in heads} == heads, "what was measured stays with its own step"
+    assert rows[2].head == m.PageHead(2, 8, None, None, True, None)
+    assert rows[4].head == m.PageHead(2, 8, None, None, False, None) and rows[6].head is None
+    for filled in rows.values():
+        assert m.unpack(m.pack_step(filled)) == filled
 
 
 def test_a_filled_step_of_unknown_lab_time_says_unknown(tmp_path):

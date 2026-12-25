@@ -17,8 +17,8 @@ from PIL import Image
 
 from wl_xspectator.message import MAX_KEYPOINTS, SLOTS, State
 from wl_xspectator.page import Settings
-from wl_xspectator.pagemsg import (MAX_INTEGER, STATES, STEP_MS, PageFormatError, PageSignal, PageState, PageStep,
-                                   PageTable, Why, check_step, table_id, unpack)
+from wl_xspectator.pagemsg import (MAX_INTEGER, STATES, STEP_MS, PageFormatError, PageHead, PageSignal, PageState,
+                                   PageStep, PageTable, Why, check_step, table_id, unpack)
 
 WINDOW_STEPS = 60_000 // STEP_MS  # the last minute
 #: Each camera's newest pictures, kept or not, so that a notice just sent can still be fetched: about a second at the
@@ -95,11 +95,14 @@ def _above_zero(value: object) -> bool:
 
 
 def _filled(table: PageTable, number: int, near: PageStep) -> PageStep:
-    """A step no set fell in: no data for every signal and state. Its lab time is placed from a step that was held."""
+    """A step no set fell in: no data for every signal and state, and for the head where there is one. Its lab time is
+    placed from a step that was held."""
     lab_us = max(0, near.lab_us + (number - near.step) * STEP_MS * 1000) if near.lab_us else 0
     signal = PageSignal(State.NOT_MEASURED, Why.NO_DATA, None, None)
     state = PageState(State.NOT_MEASURED, Why.NO_DATA, 0, ())
-    return PageStep(near.run, near.table_id, number, lab_us, (signal,) * len(table.signals), (state,) * len(STATES))
+    head = near.head and PageHead(State.NOT_MEASURED, Why.NO_DATA, None, None, near.head.provisional, None)
+    return PageStep(near.run, near.table_id, number, lab_us, (signal,) * len(table.signals), (state,) * len(STATES),
+                    head)
 
 
 class Store:

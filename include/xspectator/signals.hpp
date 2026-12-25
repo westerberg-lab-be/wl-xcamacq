@@ -72,6 +72,7 @@ class Signals {
 
   /// Set `set`'s states, one per signal in table order. `keypoints` are every camera's in table order; `status` each
   /// slot's (message::Status); `features` the table's sound features. Spans of the wrong size are inputs not measured.
+  /// A signal of which nothing it reads was due keeps its state, its reason and its hold.
   void step(std::uint64_t set, std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
             std::span<const float> features, std::span<message::SignalState> out) noexcept;
 
@@ -90,6 +91,7 @@ class Signals {
     bool pending = false;
     std::uint64_t since = 0;
     std::uint16_t changes = 0;
+    std::uint8_t why = 1;  // of the last set judged; before the first, its camera has given no picture yet
     std::uint64_t on_sets = 0, off_sets = 0;
   };
   struct History {  // `moving`: the listed keypoints' places at earlier sets
@@ -99,6 +101,8 @@ class Signals {
     std::vector<double> xy;  // per entry, per listed keypoint, x then y
   };
 
+  bool kept(std::size_t r, std::span<const message::Keypoint> keypoints,
+            std::span<const std::uint8_t, message::kSlots> status) const noexcept;
   Raw raw(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
           std::span<const std::uint8_t, message::kSlots> status, std::span<const float> features,
           std::span<const message::SignalState> out) noexcept;
@@ -111,6 +115,7 @@ class Signals {
   std::size_t keypoints_ = 0;  // how many the table holds
   std::size_t features_ = 0;
   std::vector<Held> held_;
+  std::vector<std::uint8_t> kept_;  // in this set: nothing the signal reads was due
   std::vector<History> history_;
   std::vector<double> scratch_;  // the speeds whose median `moving` takes
 };

@@ -12,6 +12,9 @@ page message (`page-message.md`), whose reasons (`why`) are used here.
   assumed.
 - **Time is counted in sets:** a time is `ceil(ms × rate / 1000)` sets, as in `signals.md`. A set whose number is not
   above the last one's is left out. A set that never came counts as a set not measured, why 8.
+- **A set a camera is not due in** (status 5) is no information about it: neither measured nor not. **Every share below is
+  of the sets that were due**; every time is still counted in all sets. A set that never came counts as due, for nothing
+  says that it was not.
 
 ## The states file
 
@@ -43,13 +46,15 @@ TOML; every key is required, and one not listed is refused, by name.
 - **An eye's opening** is the distance from its upper to its lower lid over its reference distance. It is measured when
   its camera's status is 0 and all four keypoints are finite and not under `floor`, and the reference distance is above
   0; otherwise its why is its camera's (1, 2, 3, or 10 when blocked) or 7.
+- **An eye whose camera is not due** stays as the last set its camera was due in had it; before the first, it is not
+  measured, why 8. A set no eye's camera is due in is not judged: the state and all it says stay.
 - **A set is closed** when at least one eye is measured and every measured eye is below `ratio`, and **open** when a
   measured eye is not.
 - **It begins** at a closed set `hold_s` after the first of a run of closed sets. An open set ends the run, so a blink
   is never drowsy.
 - **It ends** at an open set `hold_s` after the first of a run of open sets. Closed sets do not end that run by
   themselves, or an animal that blinks could never stop being drowsy.
-- **Either run is dropped** when fewer than half of the sets since its first are of its kind; the run begins again at
+- **Either run is dropped** when fewer than half of the sets due since its first are of its kind; the run begins again at
   the next one.
 - **A set with no eye measured is "not measured",** with the lowest why of the eyes. The state before it comes back
   with the next measured set, unless no eye was measured for more than `hold_s`: then it is forgotten and starts from
@@ -69,9 +74,9 @@ usual.
 - **Shaking's value:** `exp(dB × 0.11512925464970229)`, which is 10^(dB/20). Not measured (why 4) when the feature is
   not a finite number.
 - **Its minute value** is the median of its measured values in the last `hold_s`: judged every set, once the session is
-  `hold_s` old and when at least half of those sets are measured.
-- **A source is lost** when fewer than half of the sets of the last `hold_s` (or since the session began, if later) are
-  measured. Its why is the lowest of the others'.
+  `hold_s` old and when at least half of those sets that were due, and at least one, are measured.
+- **A source is lost** when fewer than half of the due sets of the last `hold_s` (or since the session began, if later)
+  are measured, or none is. Its why is the lowest of the others', and 8 when none was due.
 - **The limit of a usual** is `median + k × max(MAD, spread_least × median)` of its minute values; the MAD is the
   median distance from the median. A usual whose median is 0 gives no limit and is not used.
 - **Restless holds** while any source's minute value is above the limit of either of its usuals, and not otherwise. The
@@ -107,7 +112,7 @@ the step's last set.
 ## The usual
 
 A session's **minute values** do not overlap: the first is of the session's first `hold_s`, the next of the next. One
-with under half its sets measured is not kept. Each source has two usuals:
+with under half its due sets measured, or none, is not kept. Each source has two usuals:
 - **`sessions`:** all its minute values in the last `sessions` sessions. Used only when each of that many sessions has
   values of this source under the same settings.
 - **`today`:** the first `today_min` minutes **kept** of this source in this session, whenever they come (the PI,

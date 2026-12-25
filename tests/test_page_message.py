@@ -15,14 +15,16 @@ import numpy as np
 import pytest
 
 import make_golden_page as golden
+from wl_xspectator import message
 from wl_xspectator import pagemsg as p
 
-FOLDER = Path(__file__).resolve().parent / "golden" / "page-v1"
+FOLDER = Path(__file__).resolve().parent / "golden" / "page-v2"
 TABLE = golden.example_table()
 STEP = golden.example_step()
 
 NAMES = ("table_example", "table_escapes", "table_numbers", "step_example", "step_every_why", "step_two_states",
-         "step_lab_unknown", "step_nulls", "step_numbers", "step_out_and_usual")
+         "step_lab_unknown", "step_nulls", "step_numbers", "step_out_and_usual", "step_head", "step_head_left",
+         "step_head_turned")
 
 
 def _bytes(name: str) -> bytes:
@@ -64,7 +66,14 @@ def test_every_golden_file_reads_and_writes_back_the_same():
 
 def test_the_golden_files_hold_what_their_names_say():
     every = p.unpack(_bytes("step_every_why"))
-    assert sorted(row.why for row in every.signals) == list(range(10))
+    assert sorted(row.why for row in every.signals) == list(range(12)) == sorted(p.Why)
+    assert (every.head.state, every.head.why, every.head.deg, every.head.provisional) == (2, 11, None, True)
+    head, left = (p.unpack(_bytes(n)).head for n in ("step_head", "step_head_left"))
+    assert head == p.PageHead(0, 0, (12.3457, -4.0, 0.0), (0.8, 1.25, 2.0), False, None)
+    assert left == p.PageHead(0, 0, (71.5, 3.25, -8.75), (0.0001, 3.5, 4.0625), True, "left")
+    turned = p.unpack(_bytes("step_head_turned")).head
+    assert turned == p.PageHead(2, 7, None, None, False, "right"), "a face lost after a turn says the side, no angle"
+    assert p.unpack(_bytes("step_example")).head is None
     two = p.unpack(_bytes("step_two_states"))
     assert [s.state for s in two.states].count(p.State.ON) == 2
     assert p.unpack(_bytes("step_lab_unknown")).lab_us == 0
@@ -88,7 +97,7 @@ def test_the_bytes_are_these():
     cameras = (p.PageCamera("a", ("é",), (None,)),) + cameras[1:]
     table = p.PageTable(7, (p.SignalEntry("s", "level"),), cameras)
     without = (
-        b'{"v":1,"kind":"table","run":7,"step_ms":50,"signals":[{"name":"s","line":"level"}],'
+        b'{"v":2,"kind":"table","run":7,"step_ms":50,"signals":[{"name":"s","line":"level"}],'
         b'"states":["drowsy","restless","looking_away"],"cameras":[{"role":"a","keypoints":["\\u00e9"],'
         b'"floors":[null]},{"role":"b","keypoints":[],"floors":[]},{"role":"c","keypoints":[],"floors":[]},'
         b'{"role":"d","keypoints":[],"floors":[]},{"role":"e","keypoints":[],"floors":[]}]}'
@@ -103,12 +112,19 @@ def test_the_bytes_are_these():
          p.PageState(2, 9, 0, (), (p.PageOut("left", 9),)), p.PageState(0, 0, 0, ())),
     )
     assert p.pack_step(step) == (
-        b'{"v":1,"kind":"step","run":7,"table_id":%d,"step":3,"lab_us":150000,"signals":[[1,0,5.0,-0.0001]],'
+        b'{"v":2,"kind":"step","run":7,"table_id":%d,"step":3,"lab_us":150000,"signals":[[1,0,5.0,-0.0001]],'
         b'"states":[{"state":1,"why":0,"since_lab_us":100000,"from":[{"source":"left","against":"today",'
         b'"factor":2.4}],"out":[{"source":"right","why":1}],"usual":["past","today"],"today_from_us":90000},'
         b'{"state":2,"why":9,"since_lab_us":0,"from":[],"out":[{"source":"left","why":9}],"usual":[],"today_from_us":null},'
-        b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[],"today_from_us":null}]}' % ident
+        b'{"state":0,"why":0,"since_lab_us":0,"from":[],"out":[],"usual":[],"today_from_us":null}],"head":null}' % ident
     )
+    whole = p.pack_step(step)
+    turned = dataclasses.replace(step, head=p.PageHead(0, 0, (30, -2.5, 0), (1.5, 0.00002, 2), True, "right"))
+    assert p.pack_step(turned) == whole.replace(b'"head":null', b'"head":{"state":0,"why":0,"deg":[30.0,-2.5,0.0],'
+                                                b'"deg_error":[1.5,0.0001,2.0],"provisional":true,"side":"right"}')
+    lost = dataclasses.replace(step, head=p.PageHead(2, 10, None, None, False, None))
+    assert p.pack_step(lost) == whole.replace(b'"head":null', b'"head":{"state":2,"why":10,"deg":null,"deg_error":null,'
+                                              b'"provisional":false,"side":null}')
 
 
 @pytest.mark.parametrize(("value", "text"), [
@@ -156,7 +172,7 @@ def test_state_2_if_and_only_if_a_why(state, why):
         p.unpack(_text(document))
 
 
-@pytest.mark.parametrize("row", [p.PageSignal(3, 0, None, None), p.PageSignal(2, 10, None, None),
+@pytest.mark.parametrize("row", [p.PageSignal(3, 0, None, None), p.PageSignal(2, 12, None, None),
                                  p.PageSignal(2, -1, None, None), p.PageSignal(True, 0, None, None)])
 def test_a_state_or_a_why_out_of_range_is_refused(row):
     with pytest.raises(p.PageFormatError, match="signal 0"):
@@ -174,7 +190,7 @@ def test_a_state_or_a_why_out_of_range_is_refused(row):
     (p.PageState(0, 0, 0, (), tuple(p.PageOut(f"x{i}", 1) for i in range(17))), "out"),
     (p.PageState(0, 0, 0, (), (p.PageOut("", 1),)), "a source"),
     (p.PageState(0, 0, 0, (), (p.PageOut("x", 0),)), "why"),
-    (p.PageState(0, 0, 0, (), (p.PageOut("x", 10),)), "why"),
+    (p.PageState(0, 0, 0, (), (p.PageOut("x", 12),)), "why"),
     (p.PageState(0, 0, 0, (), (p.PageOut("x", 1), p.PageOut("x", 2))), "twice"),
     (p.PageState(1, 0, 0, (p.PageSource("x", "today", 2),), (p.PageOut("x", 1),)), "twice"),
     (p.PageState(0, 0, 0, (), (), ("today", "past")), "usual"),
@@ -190,6 +206,36 @@ def test_a_state_or_a_why_out_of_range_is_refused(row):
 def test_a_state_that_breaks_a_rule_is_refused(state, match):
     with pytest.raises(p.PageFormatError, match=match):
         p.pack_step(dataclasses.replace(STEP, states=(state,) + STEP.states[1:]))
+
+
+HEAD = p.PageHead(0, 0, (1.0, 2.0, 3.0), (0.5, 0.5, 0.5), False, None)
+LOST = p.PageHead(2, 5, None, None, False, None)
+
+
+@pytest.mark.parametrize(("head", "change", "match"), [
+    (HEAD, dict(state=1), "0 or 2"), (HEAD, dict(state=3), "state"), (HEAD, dict(state=2), "state 2 with why 0"),
+    (HEAD, dict(why=5), "state 0 with why 5"), (LOST, dict(why=0), "state 2 with why 0"), (LOST, dict(why=12), "why"),
+    (HEAD, dict(deg=None), "deg"), (HEAD, dict(deg_error=None), "deg_error"),
+    (HEAD, dict(deg=(1.0, 2.0)), "deg"), (HEAD, dict(deg=(1.0, None, 2.0)), "deg"),
+    (HEAD, dict(deg=(1.0, math.nan, 2.0)), "deg"), (HEAD, dict(deg_error=(1.0, math.nan, 2.0)), "deg_error"),
+    (HEAD, dict(deg_error=(1.0, 0.0, 2.0)), "above 0"), (HEAD, dict(deg_error=(1.0, 1.0, -2.0)), "above 0"),
+    (HEAD, dict(side="up"), "side"), (HEAD, dict(side=True), "side"), (HEAD, dict(provisional=1), "provisional"),
+    (LOST, dict(deg=(0.0, 0.0, 0.0)), "deg"), (LOST, dict(deg_error=(1.0, 1.0, 1.0)), "deg_error"),
+    (LOST, dict(side="up"), "side"),
+])
+def test_a_head_that_breaks_a_rule_is_refused(head, change, match):
+    p.pack_step(dataclasses.replace(STEP, head=head))
+    with pytest.raises(p.PageFormatError, match=match):
+        p.pack_step(dataclasses.replace(STEP, head=dataclasses.replace(head, **change)))
+
+
+@pytest.mark.parametrize(("why", "name"), [(10, "BLOCKED"), (11, "TOO_ROUGH")])
+def test_blocked_and_too_rough_are_whys_everywhere(why, name):
+    assert p.Why[name] == why == message.Why[name]
+    state = p.PageState(2, why, 0, (), (p.PageOut("face_l", why),))
+    step = dataclasses.replace(STEP, signals=(p.PageSignal(2, why, None, 0.6),), states=(state,) * 3,
+                               head=dataclasses.replace(LOST, why=why))
+    assert p.unpack(p.pack_step(step)) == step
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf, 1e11, -1e300])
@@ -233,7 +279,7 @@ def _changed(name: str, change) -> bytes:
     (lambda: _changed("step_example", lambda d: d["signals"][0].__setitem__(2, 10**400)), "signal 0: value"),
     (lambda: _changed("table_example", lambda d: d["cameras"][0]["floors"].__setitem__(0, -10**400)), "a floor"),
     (lambda: _changed("table_example", lambda d: d["cameras"][0].update(model="x")), "extra key 'model'"),
-    (lambda: _changed("step_example", lambda d: d.update(v=2)), "version 2"),
+    (lambda: _changed("step_example", lambda d: d.update(v=1)), "version 1, not 2"),
     (lambda: _changed("step_example", lambda d: d.update(v=True)), "version True"),
     (lambda: _changed("step_example", lambda d: d.update(kind="steps")), "kind 'steps'"),
     (lambda: _changed("step_example", lambda d: d["signals"][0].pop()), "signal 0 has 3 entries, not 4"),
@@ -246,9 +292,18 @@ def _changed(name: str, change) -> bytes:
     (lambda: _changed("table_example", lambda d: d["signals"][0].update(line="dB")), "line"),
     (lambda: _changed("step_example", lambda d: d.update(table_id=0)), "table_id"),
     (lambda: _bytes("step_example").replace(b",", b", ", 1), "canonical"),
-    (lambda: _bytes("step_example").replace(b'"v":1,"kind":"step"', b'"kind":"step","v":1'), "canonical"),
+    (lambda: _bytes("step_example").replace(b'"v":2,"kind":"step"', b'"kind":"step","v":2'), "canonical"),
     (lambda: _changed("step_example", lambda d: d["signals"][0].__setitem__(2, 0.12345)), "canonical"),
     (lambda: _changed("step_example", lambda d: d["signals"][0].__setitem__(2, 1)), "canonical"),
+    (lambda: _without("step_example", "head"), "missing key 'head'"),
+    (lambda: _changed("step_head", lambda d: d["head"].pop("side")), "the head: missing key 'side'"),
+    (lambda: _changed("step_head", lambda d: d["head"].update(mm=[0, 0, 0])), "the head: extra key 'mm'"),
+    (lambda: _changed("step_head", lambda d: d["head"]["deg"].pop()), "deg: 2, not 3"),
+    (lambda: _changed("step_head", lambda d: d["head"].update(deg_error=1.0)), "deg_error is not a list"),
+    (lambda: _changed("step_head", lambda d: d["head"].update(provisional=0)), "provisional"),
+    (lambda: _changed("step_head", lambda d: d["head"]["deg_error"].__setitem__(0, 0.0)), "above 0"),
+    (lambda: _changed("step_head", lambda d: d.update(head=[])), "the head is not an object"),
+    (lambda: _changed("step_head", lambda d: d.update(head=False)), "the head is not an object"),
     (lambda: b"[1]", "not an object"),
     (lambda: b"{", "not JSON"),
     (lambda: b"\xff", "not JSON"),

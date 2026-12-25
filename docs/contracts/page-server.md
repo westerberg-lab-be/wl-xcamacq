@@ -56,8 +56,9 @@ address only in `connect-src`.
 
 - The last minute: at most 1200 steps, ending at the newest received, of the current table only.
 - **No step number is left out.** A step no set fell in is never sent by the camera program, so it is filled in here:
-  state 2 with why 8 (no data) for every signal and state, no value or threshold. Its `lab_us` is placed 50 ms a step
-  from a step that was received, and is 0 where that one's is 0.
+  state 2 with why 8 (no data) for every signal and state, no value or threshold, and the head the same unless the step
+  held before it has `null` there. Its `lab_us` is placed 50 ms a step from a step that was received, and is 0 where that
+  one's is 0.
 - Nothing before the first step received is filled.
 - **Nothing after the newest step is filled.** If the steps stop arriving, the last ones stay: a page must judge silence
   by what arrives on `/live`. **Until a step has come there, it calls nothing in `/steps` the present:** the state now is

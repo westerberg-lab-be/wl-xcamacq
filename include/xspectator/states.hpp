@@ -121,8 +121,9 @@ class States {
   };
   struct Value {
     double value = 0;
-    std::uint8_t why = 0;  // not 0: not measured, and `value` means nothing
+    std::uint8_t why = 0;  // not 0: not measured, and `value` means nothing; kNotDue: its camera was not due
   };
+  static constexpr std::uint8_t kNotDue = 15;  // no why: above every one of them
   /// The last `sets` sets of one source.
   class Window {
    public:
@@ -131,6 +132,10 @@ class States {
     void forget_through(std::uint64_t set) noexcept;  // drops every set up to and with this one
     bool empty() const noexcept { return count_ == 0; }
     std::size_t measured() const noexcept { return sorted_.size(); }
+    /// Whether half of `sets` sets are measured, and one at least: those not due do not count, those that never came do.
+    bool half(std::size_t sets) const noexcept {
+      return !sorted_.empty() && sorted_.size() * 2 >= sets - whys_[kNotDue];
+    }
     double median() const noexcept;                         // of the measured; there must be one
     std::uint8_t lowest_why(std::size_t sets) const noexcept;  // of `sets` sets, those that never came why 8
 
@@ -142,7 +147,7 @@ class States {
     std::vector<Entry> ring_;
     std::size_t begin_ = 0, count_ = 0;
     std::vector<double> sorted_;
-    std::array<std::size_t, 16> whys_{};  // by why: 0 to 11
+    std::array<std::size_t, kNotDue + 1> whys_{};  // by why: 0 to 11, and kNotDue
   };
   struct Places {  // a movement's keypoints at its measured sets
     std::size_t sets = 0;
@@ -162,9 +167,14 @@ class States {
     std::optional<Limit> sessions, today;
   };
   struct Run {
-    std::uint64_t since = 0, count = 0;
+    std::uint64_t since = 0, count = 0, not_due = 0;
+  };
+  struct Eye {  // as the last set its camera was due in had it
+    std::uint8_t why = page::kWhyNoData;
+    bool closed = false;
   };
 
+  bool not_due(const message::RecordView& record, std::size_t slot) const noexcept;
   std::uint8_t why(const message::RecordView& record, std::size_t slot, std::span<const std::size_t> keypoints,
                    const std::array<std::size_t, 2>& reference, double floor) const noexcept;
   Value movement(Source& source, const message::RecordView& record) noexcept;
@@ -190,6 +200,7 @@ class States {
   std::int64_t minute_lab_us_ = 0;       // when it began; 0 unknown
   bool drowsy_ = false;
   std::optional<Run> run_;
+  std::vector<Eye> eyes_;  // one a [[drowsy.lids]]
   std::optional<std::uint64_t> last_eye_;
   std::int64_t drowsy_since_ = 0;
   bool restless_ = false;

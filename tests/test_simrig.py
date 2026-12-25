@@ -3,6 +3,7 @@ the truth beside it (`docs/contracts/truth.md`), and frames as `XSFR` records (`
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -221,6 +222,24 @@ def test_the_barcode_is_splitmix64s_lowest_bit():
     assert 400 < int(run.barcode.sum()) < 600
 
 
+def test_a_camera_on_every_second_set_takes_no_frame_between():
+    """It is not due in the odd sets, set 0 being the first any camera took. Its frames are numbered by its own triggers,
+    so a number left out is still an image lost."""
+    half = replace(SMALL, slots=tuple(replace(s, every=2 if s.slot in BODY else 1) for s in SMALL.slots))
+    off = [simrig.Event("camera_off", 0.0, 0.03, slot=s) for s in range(SLOTS)]
+    run = _draw(*off, simrig.Event("camera_off", 0.13, 0.17, slot=2), seconds=0.3, rig_=half)
+    assert run.first_trigger == 3 and run.present[:4].tolist() == [0b11111, 0b10011] * 2
+    assert run.status[:, 3].tolist() == [0, 5] * 13 + [0] and not run.status[:, FACE].any()
+    # Triggers 13 to 16 are sets 10 to 13: the two due ones have no frame, the others were never to have one.
+    assert run.status[8:16, 2].tolist() == [0, 5, 1, 5, 1, 5, 0, 5]
+    assert run.image(3, 1) is None and run.record(3, 1) is None and run.image(3, 2) is not None
+    records = list(run.records(2))
+    assert [r.pulse for r in records] == [t for t in range(3, 30, 2) if t not in (13, 15)]
+    assert [r.frame for r in records] == [r.triggers for r in records] == [n for n in range(1, 15) if n not in (6, 7)]
+    assert records[1].camera_ns - records[0].camera_ns == 20_000_000
+    assert [r.barcode for r in records] == [run.barcode[r.pulse] for r in records]
+
+
 # No camera's number --------------------------------------------------------------------------------------------------
 
 
@@ -233,8 +252,8 @@ def test_no_camera_number_in_the_code():
     assert (small.first_trigger, small.sets, small.names) == (large.first_trigger, large.sets, large.names)
     assert np.array_equal(small.present, large.present) and np.array_equal(small.visible, large.visible)
     assert all(np.array_equal(small.states[k], large.states[k]) for k in small.states)
-    example = rig.load_camera(ROOT / "cameras" / "example.toml")
     for slot in range(SLOTS):
+        example = large.rig.slots[slot].camera
         columns = [_index(small, slot, name) for name in small.names[slot]]
         for axis, size in (("x", "width_px"), ("y", "height_px")):
             shares = [(getattr(run, axis)[:, columns] + 0.5) / getattr(camera, size)

@@ -80,6 +80,7 @@ program gives it what it shows. wl-xcon's session agreed on 2026-12-24 that it c
   one is not shown as now.
 - **It never acts,** and "not measured" never looks like calm or off.
 
-**What comes from here:** the page message (rows, `licking` with its confidence, our three states) and the pictures, live
-and past, straight from the camera computer. Their contract comes with this repository's plan. **To agree in that plan:**
-the network and address by which the page reaches the camera computer, and who may open it.
+**What comes from here:** the page message, version 2 (rows, `licking` with its confidence, our three states, where the
+head points) and the pictures of five cameras, live and past, straight from the camera computer. Their
+contract comes with this repository's plan. **To agree in that plan:** the network and address by which the page reaches
+the camera computer, and who may open it.

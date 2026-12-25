@@ -1,14 +1,17 @@
-# The page message (version 1)
+# The page message (version 2)
 
 What the behavior page is drawn from (the page's design, `docs/superpowers/specs/2026-12-24-behavior-page-design.md`,
 §4): for each 50 ms step, each named signal's state with its confidence or level and its threshold, and the three
-states judged here. The camera program writes it; the page program and wl-xcon read it. The signals message
+states judged here, and where the head points. The camera program writes it; the page program and wl-xcon read it. The signals message
 (`signals-message.md`) is unchanged by it.
+
+**Version 2 replaces version 1, which is withdrawn:** no reader of it was built outside this repository, and a version 1
+message is refused. New: a fifth camera, the reasons 10 (blocked) and 11 (too rough), and `head` in each step.
 
 - **Who owns it:** this repository, until wl-xcon adopts it; a change is then made there first.
 - **Its readings:** Python `wl_xspectator/pagemsg.py` (the reference: `pack_table`, `pack_step`, `unpack`,
   `check_step`) and C++ `include/xspectator/page_message.hpp` (writes only). Both are held to the golden files in
-  `tests/golden/page-v1/`, which `tools/make_golden_page.py` writes and `--check` compares.
+  `tests/golden/page-v2/`, which `tools/make_golden_page.py` writes and `--check` compares.
 - **Every name and number in the golden files is a fixture.**
 
 ## One form
@@ -35,7 +38,7 @@ refuses a message that is not in this form: what it read, written again, must be
 
 Sent when the program opens, at every change and once a second.
 
-    {"v":1,"kind":"table","run":R,"table_id":T,"step_ms":50,
+    {"v":2,"kind":"table","run":R,"table_id":T,"step_ms":50,
      "signals":[{"name":"licking","line":"confidence"}, ...],
      "states":["drowsy","restless","looking_away"],
      "cameras":[{"role":"face_l","keypoints":["eye_l", ...],"floors":[0.6, ...]}, ... ×5]}
@@ -53,16 +56,17 @@ Sent when the program opens, at every change and once a second.
 (U+0000 to U+001F, U+007F). No two signals, no two roles and no two keypoints of one camera have the same name.
 
 **`table_id`** is the CRC-32 the signals message uses (zlib's), of **this message's bytes with `"table_id":T,` taken
-out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC is 0 the id is 1, so an id is never
+out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC is 0 the id is 1, so an id is never
 0. `run` is in those bytes, so the id changes with the run. A reader refuses a table whose id is not this.
 
 ## The step
 
-    {"v":1,"kind":"step","run":R,"table_id":T,"step":N,"lab_us":U,
+    {"v":2,"kind":"step","run":R,"table_id":T,"step":N,"lab_us":U,
      "signals":[[state,why,value,threshold], ...],
      "states":[{"state":1,"why":0,"since_lab_us":U,"from":[{"source":"shaking","against":"today","factor":2.4}],
                 "out":[{"source":"body_l","why":1}],"usual":["past","today"],
-                "today_from_us":U}, ... ×3]}
+                "today_from_us":U}, ... ×3],
+     "head":{"state":0,"why":0,"deg":[12.5,-4.0,1.0],"deg_error":[0.8,1.2,2.0],"provisional":false,"side":null}}
 
 | Key | Meaning |
 |---|---|
@@ -71,19 +75,21 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
 | `lab_us` | the step's start in lab time, µs since 1970 UTC; 0 unknown |
 | `signals` | one row for each of the table's signals, in its order: always four entries |
 | `states` | exactly three: drowsy, restless, looking_away |
+| `head` | where the head points, or `null`: below |
 
 - **`state`** is the signals contract's: 0 off, 1 on, 2 not measured.
-- **`why`** is its 0 to 7 (0 none, 1 camera, 2 lamp, 3 model, 4 sound input, 5 not calibrated, 6 not set,
-  7 likelihood), plus **8 no data** and **9 learning its usual**. The signals message's 10 (blocked) and 11 (too rough)
-  are not carried yet: a step with either is refused, until the head tracking plan's Task 3.
-- **State 2 if and only if `why` is not 0**, for signals and states.
+- **`why`** is one of its reasons (0 none, 1 camera, 2 lamp, 3 model, 4 sound input, 5 not calibrated, 6 not set,
+  7 likelihood, 10 blocked, 11 too rough), plus two of this message's own: **8 no data** and **9 learning its usual**.
+  *Blocked*: something of the rig, the stereoscope, hides what the camera should see. *Too rough*: measured, but with too
+  large an error to say.
+- **State 2 if and only if `why` is not 0**, for signals, states and the head.
 - **`value`** is the confidence or the level, and **`threshold`** what it is held against; `null` for none.
 - **`since_lab_us`** is 0 when the state is off, or began at an unknown lab time.
 - **`from`** names what made a state hold: an empty list unless the state is on; at most 16 entries. `source` is a
   source's name, `against` is `"sessions"`, `"today"` or `null`, `factor` a number or `null`. In both languages the
   field is called `sources`.
 - **`out`** names the state's sources that are **not measured** now and so take no part in it, each with its `why` (1 to
-  9): at most 16, each once, and none that `from` names. A state can be off or on with some of its sources out; a
+  11): at most 16, each once, and none that `from` names. A state can be off or on with some of its sources out; a
   reader says so, and never shows such an "off" as if all had judged.
 - **`usual`** says which usuals the state is judged against now: `"past"` (the last sessions, `sessions` in `from`),
   `"today"`, both in that order, or none (`[]`). It is empty for a state that is not measured, or that has no usual.
@@ -92,6 +98,20 @@ out**, that is `{"v":1,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
   source whose `today` began latest, of those judged. `null` when no `"today"` is in use, or when that lab time is
   unknown; never 0. A page says it only when it was later than the session's first minute.
 - `looking_away` has none of these yet: both lists are empty, and `today_from_us` is `null`.
+- **`head`** is `null` only when the signals message's table names neither a head shape nor a calibration. Otherwise it is
+  the object, measured or not:
+  - `state` is 0 measured or 2 not measured, as that message's `head_state`, and never 1.
+  - `deg` is turn, nod and tilt in degrees, in the signals message's frame and signs: turn positive to the animal's left,
+    nod positive up, tilt positive toward its right shoulder. It is a head direction, never where the eyes look.
+  - `deg_error` is their error, one standard deviation, each above 0. **An error that rounds to 0 is written `0.0001`:**
+    never `0.0`, which would say "exact".
+  - `provisional` is true when the head shape is.
+  - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
+    either state: a face is often lost by the turn, and then the side is told and no angle. It is always `null` until
+    the head's signals are built (the head tracking plan's Task 7).
+  - **Not measured, `deg` and `deg_error` are `null`** and `why` says the reason: never the last value, and never a
+    zero that reads as one.
+  - The head's place in mm is not sent here; the signals message has it.
 - **How the states are judged,** and which set's state a step carries: `states.md`.
 
 **A step is read only by the table whose id it carries.** A reader that does not hold that table, or finds another
@@ -109,7 +129,10 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 | `sound` | the feature | `above` | `level` |
 | `any`, `all` | of the member chosen, below | that member's | `level` if every member's is, else `confidence` |
 
-- A camera whose slot's status is not 0, a pair (not calibrated), inputs of the wrong size, or a value that is not
+- **A camera that is not due** (status 5) keeps the line of the last set it was due in, marked as kept (`kept`), and gives
+  its threshold and no value before the first. An `any` or `all` chooses among its members' lines, the kept ones too, and
+  is kept when the one chosen is.
+- A camera whose slot's status is any other but 0, a pair (not calibrated), inputs of the wrong size, or a value that is not
   finite give no value; the threshold stays. In `present`, a likelihood that is NaN counts as the lowest.
 - A floor's threshold is the least f32 at or above it, so an f32 likelihood is under it exactly when it is under the
   floor. Rounding to four decimals for the message comes after, and can hide a difference under 0.0001.
@@ -126,26 +149,35 @@ judge. `tests/test_lines.py` requires the same bytes from both.
 the last step before the sets stop is not given. Its caller fills `run`, `table_id` and `states`.
 
 - **A step no set fell in is not sent. A step number that is missing means "no data"** (state 2, why 8,
-  with `out` and `usual` empty) for every signal and state: a reader shows it so, and never carries the step before it
+  with `out` and `usual` empty) for every signal, every state and a head that is not `null`: a reader shows it so, and never carries the step before it
   across.
 - **A signal's state** is on if any of its sets was on; else not measured, with the lowest `why`, if any was; else off.
 - **`value`** is the step's lowest confidence or highest level, among the sets that have one, with that set's
   `threshold` (the first such set on a tie). With none, `value` is `null` and `threshold` the first set's that has one.
+- **A set a signal's camera was not due in is no information:** a state or a line kept from an earlier set counts for
+  nothing in a step that has a set of its own for it. A step with none, as at a rate under 20 a second, carries on with what is
+  kept, so a camera not due makes neither a gap nor a flicker.
 - **`lab_us`** is from the step's first set that knows lab time: `mid_lab_ns` less that set's time into the step, in
   whole µs rounded down; 0 where no set knows it.
+- **`head`** is the last measured head of the step's sets: of those measured, the one of the highest set number, whenever it
+  came. Only when none was measured is it not measured, with the lowest `why` of its sets; `provisional` is then that of
+  the set with the highest number. Of two sets with one number, the first that came.
 - A set of an earlier step than the one being gathered is left out, so a number is never sent twice.
 
-## The golden files (`tests/golden/page-v1/`)
+## The golden files (`tests/golden/page-v2/`)
 
 | File | What |
 |---|---|
-| `table_example.json` | 10 signals, one of each kind of line; floors with `null` among them; a camera with no keypoints |
+| `table_example.json` | 12 signals, of each kind of line; floors with `null` among them; a camera with no keypoints |
 | `table_escapes.json` | names JSON must escape; a slash, which it must not; the largest `run` |
 | `table_numbers.json` | 64 signals |
 | `step_example.json` | nothing holds; looking away not calibrated |
-| `step_every_why.json` | one signal for each why |
+| `step_every_why.json` | one signal for each why; a head too rough to say, its shape provisional |
 | `step_two_states.json` | drowsy and restless at once, with their sources |
 | `step_lab_unknown.json` | `lab_us` and `since_lab_us` 0 |
 | `step_nulls.json` | no value, threshold, comparison or factor; a source's name that is escaped |
 | `step_out_and_usual.json` | states judged with some sources out, one against today alone |
+| `step_head.json` | a head measured |
+| `step_head_left.json` | a provisional shape, a head turned to its left, an error that would round to 0 |
+| `step_head_turned.json` | a head not measured, turned to its right: no angle, but its side |
 | `step_numbers.json` | numbers of many sizes and the cases of rounding, under `table_numbers.json` |

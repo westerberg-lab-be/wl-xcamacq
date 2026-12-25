@@ -331,13 +331,14 @@ def make() -> Session:
     records, drawn = [], []
     for s in range(run.sets):
         start = s * STEP_US * 1000
-        status = tuple(0 if run.present[s] >> k & 1 else 1 for k in range(message.SLOTS))
+        status = tuple(run.status[s].tolist())
+        present = sum(1 << k for k, what in enumerate(status) if what not in message.STATUS_NO_FRAME)
         features, _ = sound.features(start, start + exposure_ns)
         said = signals.step(s, points[s], status, features)
         middle = start + exposure_ns // 2
         records.append(message.Record(
             set=s, mid_rig_ns=middle, rig_error_ns=0, mid_lab_ns=FOLDER_LAB_US * 1000 + middle, lab_error_ns=0,
-            skipped=0, flags=0, present=int(run.present[s]), status=status,
+            skipped=0, flags=0, present=present, status=status,
             keypoints=tuple(tuple(map(tuple, points[s, a:b].tolist())) for a, b in zip(cuts, cuts[1:])),
             points3d=(), signals=tuple(said), sound=tuple(features.tolist())))
         drawn.append(lines.step(points[s], status, features))
@@ -350,7 +351,8 @@ def make() -> Session:
     usual = statesref.Usual(quiet.close("2026-12-23").sessions * state_set.sessions)
 
     page_table = linesref.page_table(signal_set, table, 1)
-    states, steps, out = statesref.States(state_set, usual, rate), linesref.Steps(len(table.signals), STEP_US * 1000), []
+    states, out = statesref.States(state_set, usual, rate), []
+    steps = linesref.Steps(len(table.signals), STEP_US * 1000, table.head)
     for record, row in zip(records, drawn):
         at = record.set / rate
         if any(a <= at < b for a, b in STEPS_LOST):

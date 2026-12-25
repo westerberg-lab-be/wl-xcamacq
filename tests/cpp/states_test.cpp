@@ -68,9 +68,9 @@ TEST(States, KeepWhatTheySetAsideOverEightHours) {
     CountAllocations counted;
     for (std::uint64_t n = 0; n < 8 * 3600 * 10; ++n) {
       states.step(animal.at(n, n % 36000 < 1200 && n > 36000 ? 20.0f : 0.0f));
-      if (n == 5998) EXPECT_EQ(states.now()[1].why, page::kWhyLearning);
-      if (n == 6000) EXPECT_EQ(states.now()[1].state, 0);  // the fixture's first ten minutes are over
-      if (n == 37000) EXPECT_EQ(states.now()[1].sources.size(), 1U);
+      if (n == 5998) { EXPECT_EQ(states.now()[1].why, page::kWhyLearning); }
+      if (n == 6000) { EXPECT_EQ(states.now()[1].state, 0); }  // the fixture's first ten minutes are over
+      if (n == 37000) { EXPECT_EQ(states.now()[1].sources.size(), 1U); }
     }
     asked = counted.count();
   }
@@ -108,7 +108,7 @@ TEST(States, TodayStartsWhenItsSourceDoesWithNothingAsked) {
     message::RecordView record = animal.at(n, 0);
     record.mid_lab_ns = kLabNs + static_cast<std::int64_t>(n) * kSetNs;
     states.step(record);
-    if (n == 6000) EXPECT_EQ(states.now()[1].today_from_us, kLabNs / 1000);
+    if (n == 6000) { EXPECT_EQ(states.now()[1].today_from_us, kLabNs / 1000); }
   }
   EXPECT_EQ(counted.count(), 0U);
   EXPECT_TRUE(states.now()[1].out.empty());

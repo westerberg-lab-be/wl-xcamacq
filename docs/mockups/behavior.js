@@ -892,6 +892,8 @@ function layRows() {
   const many = page.signals.length > MOST_ROWS;
   $("scroll").classList.toggle("many", many);
   $("scroll").style.maxHeight = many ? `${rowTops[MOST_ROWS - 1] + ROW}px` : "";
+  // A scroll bar with a width of its own narrows the rows: what stands over and under them keeps to the same width.
+  $("minute").style.setProperty("--bar", `${$("scroll").offsetWidth - $("scroll").clientWidth}px`);
   $("shares").replaceChildren(...page.signals.map((signal) => {
     const row = make("div", "kv");
     row.append(make("span", "", signal.label), make("span", "num", "not known"));

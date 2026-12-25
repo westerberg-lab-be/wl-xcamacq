@@ -444,7 +444,7 @@ TEST(TruthPose, ADamagedTruthFileIsRefusedByName) {
   refused(version, "version");
   refused(std::vector<char>(bytes.begin(), bytes.end() - 1), "records");
   auto visible = bytes;
-  visible[visible.size() - 4] = 2;  // the last keypoint's visible byte
+  visible.at(visible.size() - 4) = 2;  // the last keypoint's visible byte
   refused(visible, "record 2");
   fs::remove(path);
 }

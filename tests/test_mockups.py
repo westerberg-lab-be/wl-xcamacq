@@ -548,6 +548,25 @@ def test_more_than_16_signals_scroll_in_their_box(stage, show):
     assert widths[0] == widths[1], "one time axis"
 
 
+def test_a_scroll_bar_that_takes_room_moves_no_time(stage, show):
+    """On Linux and Windows a scroll bar has a width of its own. The strip, the rewards and the axis keep to the rows."""
+    more = tuple(m.SignalEntry(f"extra_{i}", "confidence") for i in range(8))
+    stage.begin(table=replace(stage.session.table, signals=stage.session.table.signals + more))
+    page = show()
+    page.evaluate("""() => {
+        const wide = new CSSStyleSheet();
+        wide.replaceSync('#scroll::-webkit-scrollbar { width: 21px; }');
+        document.adoptedStyleSheets = [wide];
+        layRows();
+    }""")
+    page.wait_for_timeout(200)
+    bar = page.evaluate("(() => { const s = document.getElementById('scroll'); return s.offsetWidth - s.clientWidth; })()")
+    assert bar == 21, "the test's own scroll bar"
+    edges = page.evaluate("""['rows', 'state', 'marks', 'axis'].map((id) => {
+        const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.right]; })""")
+    assert all(edge == edges[0] for edge in edges), f"one time axis: {edges}"
+
+
 # ---- The states -------------------------------------------------------------------------------------------------------
 
 

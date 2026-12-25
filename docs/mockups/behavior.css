@@ -37,6 +37,8 @@ a.tab { cursor: default; }
 .labels .lab.apart { margin-top: 5px; }
 .scroll { grid-column: 1 / -1; display: grid; grid-template-columns: 118px minmax(0, 1fr); margin-top: 7px; }
 .scroll.many { overflow-y: auto; scrollbar-gutter: stable; }
+#minute .strip { width: calc(100% - var(--bar, 0px)); }
+#minute .marks, #minute .axis { margin-right: var(--bar, 0px); }
 .marks { position: relative; height: 15px; }
 .marks span { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; line-height: 14px; color: var(--muted); white-space: nowrap; }
 .axis { position: relative; height: 16px; margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--muted); }

@@ -6,13 +6,13 @@ docs/measurements/simulation/.
 
 Each simulated rig goes the whole way, and no step of it is given the truth: a person holds a printed board before five cameras
 (drawn pictures) and `calibrate.make` makes the calibration; the head moves for 3 s, a person marks its zero, and
-`from_video` learns its shape with that calibration; then C++'s `HeadFit`, through `xspectator_replay`, finds heads all over the
+`from_video` learns its shape with that calibration (section 11: a person marks a scan instead, and `from_marks` makes it); then C++'s `HeadFit`, through `xspectator_replay`, finds heads all over the
 space from points with noise. Needs the C++ build and the extra `calibrate`.
 
 What the numbers are, for each of a head's six:
 - **chance**: the head found less the head that the same calibration and shape give from the same points without noise. The
   noise the message states (`mm_noise`, `deg_noise`) is of this part.
-- **fixed**: that head without noise less the true one. It comes from the calibration and the shape's zero, and stays.
+- **fixed**: that head without noise less the true one. It comes from the calibration, the shape's points and its zero, and stays.
 - **total**: the head found less the true one: what a user of the message meets, and what the total error it states
   (`mm_error`, `deg_error`) is of.
 
@@ -59,7 +59,7 @@ RATE = 100.0  # sets a second, as `head_replay.cpp`
 
 @dataclass
 class Rig:
-    """A calibration made from drawn boards and a shape learned from video with it, and what each says of its errors."""
+    """A calibration made from drawn boards and a shape, and what each says of its errors."""
 
     folder: Path
     calibration: object
@@ -95,10 +95,24 @@ def make_calibration(folder: Path, seed: int):
 def learn(folder: Path, calibration, seed: int, point_px: float, refused: int = 0, every: int = 1) -> Rig:
     """The shape from a film of the head, its points placed with the noise they have in a session; of `every` so many sets one."""
     sets, zero = films.film(seed=seed, noise_px=point_px, every=every)
-    shape = headshape.from_video(sets, calibration, zero, name="simulated", version=1).shape
+    return with_shape(folder, calibration, headshape.from_video(sets, calibration, zero, name="simulated", version=1).shape, point_px, refused)
+
+
+def with_shape(folder: Path, calibration, shape: headshape.Shape, point_px: float, refused: int = 0) -> Rig:
     shape = dataclasses.replace(shape, accepted_by_person=True)  # the person's step, in a simulation
     (folder / "shape.json").write_text(headshape.file_text(shape))
     return Rig(folder, calibration, shape, dataclasses.replace(hr.SETTINGS, point_px=point_px), refused)
+
+
+def scan(folder: Path, calibration, seed: int, point_px: float) -> Rig:
+    """The same calibration with a shape from a scan of the head: each point and each place of the zero marked off by the error the marks state."""
+    rng, marks = np.random.default_rng([seed, 2]), films.marks()
+
+    def off(mm, error) -> tuple:
+        return tuple((np.array(mm) + rng.normal(0, error, 3)).tolist())
+    marks = dataclasses.replace(marks, points=tuple(dataclasses.replace(p, mm=off(p.mm, p.error_mm)) for p in marks.points),
+                                zero={k: (off(mm, error), error) for k, (mm, error) in marks.zero.items()})
+    return with_shape(folder, calibration, headshape.from_marks(marks), point_px)
 
 
 def make_rig(folder: Path, seed: int) -> Rig:
@@ -199,6 +213,15 @@ DESIGN = (("Usual place", 0, hr.FACES, ("about 2", "about 2", "about 3")),
 TURNS = (0, 60, 90)
 
 
+def scanned(rig: Rig, seed: int, heads: np.ndarray, rng) -> dict:
+    """With a shape from a scan: the heads with noise alone by each camera set, and the signals of a head at rest and of one that turns."""
+    rig = scan(rig.folder, rig.calibration, seed, rig.settings.point_px)
+    true = hr.draw(heads)
+    seen = true.moved(noise(rng, true.pixels.shape, rig.settings.point_px))
+    return {"heads": {s: compare(rig.fit(seen.only(s)), rig.fit(true.only(s)), heads) for s in CAMERAS},
+            "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng)}
+
+
 def design_cells(rig: Rig, count: int, rng) -> dict[tuple[int, int], Off]:
     """`count` heads for each cell of the design's table, half turned to each side."""
     out = {}
@@ -293,13 +316,14 @@ def one_rig(seed: int, heads: int) -> dict:
         straight = np.zeros((1, 6))
         ahead = compare(*(rig.fit(hr.draw(straight)),) * 2, straight)
         of, zero = rig.calibration, rig.shape
-        out = {"refused": rig.refused, "straight": ahead.fixed[0], "stated": np.sqrt(ahead.error[0]**2 - ahead.noise[0]**2),
+        out = {"refused": rig.refused, "straight": ahead.fixed[0], "stated": np.sqrt(ahead.error[0]**2 - ahead.noise[0]**2),  # with the points' errors
                "of the calibration": np.array([*of.place_error_mm, *(of.direction_error_deg[k] for k in (1, 0, 2))]),
                "of the zero": np.array([*(zero.zero_error_mm,) * 3, *zero.zero_error_deg]),
                "cases": cases(rig, hr.random_heads(heads, seed + 1000), rng), "design": design_cells(rig, heads // 5, rng),
                "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "blocked": stereoscope(rig, rng)}
         rough = learn(rig.folder, rig.calibration, seed, DESIGN_PX)
         out["design, 1 mm"] = design_cells(rough, heads // 5, rng)
+        out["scan"] = scanned(rig, seed, hr.random_heads(heads, seed + 2000), np.random.default_rng([seed, 3]))
         return out
 
 
@@ -317,6 +341,29 @@ def few(values) -> str:
 
 
 HEAD = "| Cameras | " + " | ".join(NUMBERS) + " |\n|---|" + "---:|" * 6
+
+
+def said(states: np.ndarray) -> str:
+    return " | ".join(" / ".join(f"{100 * (states[:, k] == v).mean():.1f}" for v in (1, 0, 2)) for k in range(len(SIGNALS)))
+
+
+def rest_table(rests: list[dict]) -> str:
+    rows = [f"| {f'forgotten in {wander_s:g} s' if wander_s else 'new in each set'} | {'every second set' if half else 'every set'} | "
+            f"{said(np.concatenate([r[wander_s, half][1] for r in rests]))} |" for wander_s, half in rests[0]]
+    return "\n".join(["| Errors | Front camera | " + " | ".join(SIGNALS) + " |", "|---|---|" + "---:|" * len(SIGNALS), *rows])
+
+
+def turning_table(turns: list) -> str:
+    rows = [f"| {name} | {said(np.concatenate([t[k] for t in turns]))} |" for k, name in enumerate(("every set", "every second set"))]
+    return "\n".join(["| Front camera | " + " | ".join(SIGNALS) + " |", "|---|" + "---:|" * len(SIGNALS), *rows])
+
+
+def total_table(offs: dict[tuple, Off]) -> str:
+    lines = [HEAD.replace(" tilt |\n", " tilt | **place** | **angles** |\n") + "---:|---:|"]
+    for s, name in CAMERAS.items():
+        shares = within(offs[s].total, offs[s].error, 2)
+        lines.append(f"| {name} | {hundred(shares)} | {hundred((shares[:3].mean(), shares[3:].mean()))} |")
+    return "\n".join(lines)
 
 
 def tables(rigs: list[dict], heads: int) -> str:
@@ -345,11 +392,7 @@ def tables(rigs: list[dict], heads: int) -> str:
     add("\n## 3. The total error against the stated one\n\nOf 100 heads, how many lie within twice the total error the message states "
         "(`mm_error`, `deg_error`) of the true one. The rule, for the place and for the angles, each over its three numbers: 90 to 99. "
         f"The offset is one a rig, so with three cameras these are nearly the shares of {len(rigs)} rigs: chance alone moves each number by "
-        "about 3 and a mean of three by about 2.\n\n"
-        + HEAD.replace(" tilt |\n", " tilt | **place** | **angles** |\n") + "---:|---:|")
-    for s, name in CAMERAS.items():
-        shares = within(plain[s].total, plain[s].error, 2)
-        add(f"| {name} | {hundred(shares)} | {hundred((shares[:3].mean(), shares[3:].mean()))} |")
+        "about 3 and a mean of three by about 2.\n\n" + total_table(plain))
     add("\nThe same against twice the stated noise alone, which is not made for it:\n\n" + HEAD)
     for s, name in CAMERAS.items():
         add(f"| {name} | {hundred(within(plain[s].total, plain[s].noise, 2))} |")
@@ -362,7 +405,7 @@ def tables(rigs: list[dict], heads: int) -> str:
     add(f"| largest | {few(np.abs(straight).max(axis=0))} |")
     add(f"| stated: the calibration's file | {few(root_mean_square(frame))} |")
     add(f"| stated: the shape's file, its zero | {few(root_mean_square(zero))} |")
-    add(f"| stated: both, in the total error | {few(root_mean_square(stated))} |")
+    add(f"| stated: both and the shape's points, in the total error | {few(root_mean_square(stated))} |")
     for times in (1, 2):
         add(f"| rigs within {times} stated error{'s' * (times > 1)} | " + " | ".join(str(n) for n in (np.abs(straight) <= times * stated).sum(axis=0)) + " |")
     add(f"\nSessions of board pictures that the tool refused, and that were taken again: {sum(r['refused'] for r in rigs)}.\n")
@@ -389,12 +432,8 @@ def tables(rigs: list[dict], heads: int) -> str:
 
     add("\n## 8. A head at rest\n\nHeld still at " + f"{POSES} poses a rig, {POSE_S - SETTLE_S:g} s each." + " The points' errors, always 2 px, are new in each set, or wander and are "
         "forgotten in the time given. Of 100 sets, how many say on / off / not measured. A head at rest is never truly \"off\" for still, "
-        "nor \"on\" for turning.\n\n| Errors | Front camera | " + " | ".join(SIGNALS) + " |\n|---|---|" + "---:|" * len(SIGNALS))
-    for (wander_s, half) in rigs[0]["rest"]:
-        states = np.concatenate([r["rest"][wander_s, half][1] for r in rigs])
-        said = [" / ".join(f"{100 * (states[:, k] == v).mean():.1f}" for v in (1, 0, 2)) for k in range(len(SIGNALS))]
-        add(f"| {f'forgotten in {wander_s:g} s' if wander_s else 'new in each set'} | {'every second set' if half else 'every set'} | "
-            f"{' | '.join(said)} |")
+        "nor \"on\" for turning.\n")
+    add(rest_table([r["rest"] for r in rigs]))
     add("\nTheir chance errors: of 100 heads, how many are within twice the stated noise; and the turn's chance error, "
         "degrees, that is left in a mean over 1 s (100 sets), beside the stated noise of one set.\n\n| Errors | Front camera | "
         + " | ".join(NUMBERS) + " | turn: mean over 1 s | turn: stated noise |\n|---|---|" + "---:|" * 8)
@@ -404,15 +443,29 @@ def tables(rigs: list[dict], heads: int) -> str:
         add(f"| {f'forgotten in {wander_s:g} s' if wander_s else 'new in each set'} | {'every second set' if half else 'every set'} | "
             f"{hundred(within(o.chance, o.noise, 2))} | {mean:.2f} | {root_mean_square(o.noise)[3]:.2f} |")
 
-    add("\n## 9. A head that turns at 100 degrees a second\n\nOf 100 sets, how many say on / off / not measured.\n\n| Front camera | "
-        + " | ".join(SIGNALS) + " |\n|---|" + "---:|" * len(SIGNALS))
-    for k, name in enumerate(("every set", "every second set")):
-        states = np.concatenate([r["turning"][k] for r in rigs])
-        add(f"| {name} | " + " | ".join(" / ".join(f"{100 * (states[:, i] == v).mean():.1f}" for v in (1, 0, 2))
-                                        for i in range(len(SIGNALS))) + " |")
+    add("\n## 9. A head that turns at 100 degrees a second\n\nOf 100 sets, how many say on / off / not measured.\n")
+    add(turning_table([r["turning"] for r in rigs]))
     wrong, asked = (sum(r["blocked"][k] for r in rigs) for k in (0, 1))
     add(f"\n## 10. With the stereoscope in\n\nThe three face cameras are blocked. Heads and signals that said anything but \"not measured: "
         f"blocked\": {wrong} of {asked}.")
+
+    from_scan = {s: joined([r["scan"]["heads"][s] for r in rigs]) for s in CAMERAS}
+    straight = from_scan[hr.FACES]
+    add("\n## 11. With a shape from a scan\n\nThe same rigs. Each has a scan of its own, whose points and places of the zero were marked off by as "
+        "much as the marks state: here 0.5 to 2 mm, and that stays the same in every set.\n\nOf 100 heads, how many have a chance error "
+        "within twice the stated noise. The rule: 90 to 99.\n\n" + HEAD)
+    for s, name in CAMERAS.items():
+        add(f"| {name} | {hundred(within(from_scan[s].chance, from_scan[s].noise, 2))} |")
+    add("\nOf 100 heads, how many lie within twice the stated total error of the true one. The rule, for the place and for the angles: 90 to 99.\n\n"
+        + total_table(from_scan))
+    add("\nHow large each part is with all three cameras, root mean square, mm and degrees.\n\n" + HEAD.replace("Cameras", " "))
+    for part, words in (("noise", "**noise, stated**"), ("chance", "chance"), ("fixed", "fixed"), ("total", "total"), ("error", "**total error, stated**")):
+        add(f"| {words} | {few(root_mean_square(getattr(straight, part)))} |")
+    add("\nA head at rest, as in section 8: on / off / not measured, of 100 sets.\n\n" + rest_table([r["scan"]["rest"] for r in rigs]))
+    add("\nA head that turns at 100 degrees a second, as in section 9.\n\n" + turning_table([r["scan"]["turning"] for r in rigs]))
+    false = sum(int((states[:, k] == (0 if name.startswith("still") else 1)).sum()) for r in rigs for rest in (r["rest"], r["scan"]["rest"])
+                for _, states, _ in rest.values() for k, name in enumerate(SIGNALS))
+    add(f"\nSections 8 and 11 together: sets in which a head at rest was said to move or to turn: {false}.")
     return "\n".join(lines) + "\n"
 
 

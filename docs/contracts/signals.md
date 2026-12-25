@@ -99,7 +99,7 @@ calibration and the shape they are given: else `Signals` refuses, as `head.calib
 
 **How the errors enter.** Each number of the head comes with its total error and the noise in it, each one standard deviation
 (`signals-message.md`). **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`. **What is judged as a
-change uses the noise:** `head_still` and `head_turning`, since the fixed offset is in both heads alike and cancels. That one is the "error" of
+change uses the noise:** `head_still` and `head_turning`, since the fixed offset is in both heads alike and cancels (all but a small part when a camera comes or goes, `head-fit.md`). That one is the "error" of
 each kind below. An error above `error_most` makes the signal not measured, too rough (11). Below it, the condition is judged by the numbers as they are, but noise never counts as a
 movement: a difference of two heads is one only from 5 of its own standard deviations beyond the setting (`kBeyondNoise`).
 

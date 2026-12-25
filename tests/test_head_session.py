@@ -31,6 +31,14 @@ def rig(cv2, tmp_path_factory):  # noqa: F811
 
 
 @pytest.fixture(scope="module")
+def scanned(rig, tmp_path_factory):
+    """The same calibration, with a shape from a scan, whose points are off by several times what noise does."""
+    folder = tmp_path_factory.mktemp("scanned")
+    (folder / "rig.calibration.json").write_text(file_text(rig.calibration))
+    return mh.scan(folder, rig.calibration, SEED, hr.SETTINGS.point_px)
+
+
+@pytest.fixture(scope="module")
 def session(rig):
     """1000 heads over the whole space with the setting's noise, by each camera set."""
     heads, rng = hr.random_heads(1000, seed=71), np.random.default_rng(72)
@@ -50,16 +58,20 @@ def test_the_stated_noise_holds(session, slots):
     assert (np.abs(off.chance) > 4 * off.noise).any(axis=1).mean() <= 0.005
 
 
-def test_the_total_errors_hold(cv2, tmp_path):  # noqa: F811
+@pytest.mark.parametrize("made_from", ["video", "scan"])
+def test_the_total_errors_hold(cv2, tmp_path, made_from):  # noqa: F811
     """What a user of the message meets: the true head lies within twice the total error in 90 to 99 of 100 heads, for the place and for the
     angles, each over its three numbers, with all cameras, two and one. The offset is one a rig, so it takes many: 40, each with its
-    own calibration, from boards held anew (their corners, without pictures), and its own shape learned with that."""
+    own calibration, from boards held anew (their corners, without pictures), and its own shape, learned with that or marked on a scan."""
     board = replace(calibrate.load_board(boards.BOARD_FILE), least_cover=0.5)  # a few sessions fall short, and would be taken again
     offs = {slots: [] for slots in (hr.FACES, (mh.LEFT, mh.RIGHT), (mh.FRONT,))}
     for seed in range(200, 240):
         made = calibrate.solve(boards.sights(board, seed), board, boards.RIG, boards.MADE).calibration
         (tmp_path / "rig.calibration.json").write_text(file_text(made))
-        rig = mh.learn(tmp_path, made, seed, hr.SETTINGS.point_px, every=10)  # 30 sets of the film: quicker
+        if made_from == "scan":
+            rig = mh.scan(tmp_path, made, seed, hr.SETTINGS.point_px)
+        else:
+            rig = mh.learn(tmp_path, made, seed, hr.SETTINGS.point_px, every=10)  # 30 sets of the film: quicker
         heads = hr.random_heads(100, seed)
         true = hr.draw(heads)
         seen = true.moved(mh.noise(np.random.default_rng(seed), true.pixels.shape, rig.settings.point_px))
@@ -75,16 +87,21 @@ def test_the_total_errors_hold(cv2, tmp_path):  # noqa: F811
     assert alone[:3].max() < 0.5, "the noise alone does not say how far off the place is"
 
 
-def test_a_head_at_rest_is_never_said_to_move(rig):
+@pytest.mark.parametrize("which", ["rig", "scanned"])
+def test_a_head_at_rest_is_never_said_to_move(request, which):
     """Also when the points' errors wander, and with the front camera in every second set: "still" is never off, "turning" never on.
-    What cannot be told is not measured."""
+    What cannot be told is not measured. With a scan's shape the head jumps a little when a camera comes or goes: other points, whose
+    fixed errors are others."""
+    rig = request.getfixturevalue(which)
     for (wander_s, half), (off, states, _) in mh.at_rest(rig, 1, np.random.default_rng(73), (0.0, 1.0)).items():
         assert len(states) == 500 and len(off.noise) > 500, (wander_s, half)
         for name, said in zip(mh.SIGNALS, states.T):
             assert not (said == (0 if name.startswith("still") else 1)).any(), (name, wander_s, half)
 
 
-def test_a_head_that_turns_fast_is_said_to_turn(rig):
+@pytest.mark.parametrize("which", ["rig", "scanned"])
+def test_a_head_that_turns_fast_is_said_to_turn(request, which):
+    rig = request.getfixturevalue(which)
     for states in mh.turning(rig, np.random.default_rng(74)):
         said = dict(zip(mh.SIGNALS, states.T))
         assert (said["turning, 50 deg/s over 0.2 s"] == 1).mean() > 0.9

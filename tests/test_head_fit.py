@@ -13,6 +13,7 @@ import pytest
 import head_replay as hr
 import signals_replay as rp
 import test_calibration as tc
+import test_head_shape as films
 from head_replay import ALL_SETS, FACES, FRONT, HEAD, LEFT, RIGHT, SETTINGS
 from wl_xspectator import calibrate, headref, headshape, message, signalsref
 from wl_xspectator.message import State, Status, Why
@@ -47,11 +48,21 @@ def reference(settings=SETTINGS) -> headref.HeadFit:
     return headref.HeadFit(tc.example(), HEAD.shape, settings, hr.table())
 
 
+def sure(folder) -> dict:
+    """The fixture's calibration and shape, both stating next to no error of the frame and of the zero, as is true of them here: what is
+    left in the total error is the noise and the shape's points."""
+    calibration = dataclasses.replace(tc.example(), place_error_mm=(1e-6,) * 3, direction_error_deg=(1e-6,) * 3)
+    shape = dataclasses.replace(HEAD.shape, zero_error_deg=(1e-6,) * 3, zero_error_mm=1e-6)
+    (folder / "sure.json").write_text(headshape.file_text(shape))
+    return dict(the_table=hr.table(calibration, shape), calibration=tc.written(folder, calibration), shape=folder / "sure.json")
+
+
 def errors_off(found: np.ndarray, heads: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Which heads were measured, and how far each of their six numbers is from the truth, in the noise it claims: the calibration and the shape are the true ones here, so there is no fixed offset."""
+    """Which heads were measured, and how far each of their six numbers is from the truth, in the total error it claims (found with `sure`):
+    each of `noisy`'s heads has a shape error of its own, so this is over many shapes."""
     ok = found["state"] == State.OFF
     mm, deg = hr.off(found[ok], heads[ok])
-    return ok, np.concatenate([np.abs(mm) / found["mm_noise"][ok], np.abs(deg) / found["deg_noise"][ok]], axis=1)
+    return ok, np.concatenate([np.abs(mm) / found["mm_error"][ok], np.abs(deg) / found["deg_error"][ok]], axis=1)
 
 
 def assert_none(found: np.ndarray, why: int = Why.LIKELIHOOD) -> None:
@@ -203,7 +214,7 @@ def test_a_point_swapped_left_for_right_is_left_out_and_counted(tmp_path):
     drawn = noisy(heads, seed=42)
     a, b = PAIRS[1]
     drawn = hr.Drawn(*(v[drawn.seen[:, FRONT][:, [a, b]].all(axis=1)] for v in (drawn.pixels, drawn.seen, drawn.status)))
-    clean = fit(tmp_path, drawn)
+    clean = fit(tmp_path, drawn, **sure(tmp_path))
     one = dataclasses.replace(drawn, pixels=drawn.pixels.copy())
     one.pixels[:, FRONT, a] = drawn.pixels[:, FRONT, b]
     for wrong, count in ((one, 1), (swapped(drawn, (FRONT,), PAIRS[1:2]), 2)):
@@ -211,7 +222,7 @@ def test_a_point_swapped_left_for_right_is_left_out_and_counted(tmp_path):
         both = (found["state"] == State.OFF) & (clean["state"] == State.OFF)
         assert both.mean() > 0.9
         assert (found["left_out"][both] - clean["left_out"][both] == count).mean() > 0.98
-        pulled = np.abs(found["deg"] - clean["deg"])[both] / clean["deg_noise"][both]
+        pulled = np.abs(found["deg"] - clean["deg"])[both] / clean["deg_error"][both]
         assert pulled.max() < 2, "without the point, not pulled by it"
 
 
@@ -238,12 +249,12 @@ def test_beyond_a_nod_of_75_degrees_there_is_no_head(tmp_path):
     rng = np.random.default_rng(47)
     heads = np.column_stack([rng.uniform(-20, 20, (count, 3)), rng.uniform(-30, 30, count),
                              rng.uniform(60, 90, count) * rng.choice([-1, 1], count), rng.uniform(-30, 30, count)])
-    found = fit(tmp_path, noisy(heads, seed=48))
+    found = fit(tmp_path, noisy(heads, seed=48), **sure(tmp_path))
     ok, z = errors_off(found, heads)
     assert ok.sum() > 50 and (np.abs(found["deg"][ok, 1]) <= 75).all()
     assert not ok[np.abs(heads[:, 4]) > 82].any()
     assert (z > 4).any(axis=1).mean() < 0.02
-    assert np.median(found["deg_noise"][ok, 0]) > 1.5 * np.median(found["deg_noise"][ok, 1])
+    assert np.median(found["deg_error"][ok, 0]) > 1.5 * np.median(found["deg_error"][ok, 1])
 
 
 # ---- The claimed errors ---------------------------------------------------------------------------------------------
@@ -255,11 +266,37 @@ def test_the_claimed_errors_hold(tmp_path, slots):
     heads with any number more than 4 errors off. With three cameras this fails when a point's shape error is counted as a new
     one in each camera."""
     heads = hr.random_heads(2000, seed=51)
-    ok, z = errors_off(fit(tmp_path, noisy(heads, seed=52).only(slots)), heads)
+    ok, z = errors_off(fit(tmp_path, noisy(heads, seed=52).only(slots), **sure(tmp_path)), heads)
     assert ok.sum() > 900
     within = (z < 2).mean(axis=0)
     assert (within > 0.93).all() and (within < 0.99).all(), within
     assert (z > 4).any(axis=1).mean() <= 0.003
+
+
+@pytest.mark.parametrize("slots", [(FRONT,), (LEFT, RIGHT), FACES], ids=lambda s: "".join(map(str, s)))
+@pytest.mark.parametrize("made_from", ["scan", "video"])
+def test_the_noise_is_what_is_new_in_each_set(tmp_path, made_from, slots):
+    """One head and one shape file, off by the same in every set, as a file is. Held still at each of five poses for 1000 sets: 90 to 99 of 100
+    lie within twice the stated noise of their own mean, for each of the six numbers. (The rule was set before any result.) A noise
+    that holds the shape's errors too is several times too large for a scan's shape."""
+    poses = np.array([[0, 0, 0, 0, 0, 0], [10, -5, 5, 25, 10, 5], [-20, 10, 0, -25, -15, 10], [5, 20, -10, 10, 20, -15], [0, -30, 20, -10, 0, 0]], float)
+    heads, rng = np.repeat(poses, 1000, axis=0), np.random.default_rng(56)
+    if made_from == "scan":  # the file is the fixture's, and the true head is off it by what the file says
+        path, shape, off = hr.FOLDER / "shape.json", HEAD.shape, rng.normal(size=(len(NAMES), 3)) * ERROR_MM[:, None]
+    else:  # the head is the fixture's, and the file is what a film of it gave
+        sets, zero = films.film(seed=5, noise_px=SETTINGS.point_px)
+        shape = headshape.from_video(sets, tc.example(), zero, name="filmed", version=1).shape
+        path, off = tmp_path / "filmed.json", None
+        path.write_text(headshape.file_text(dataclasses.replace(shape, accepted_by_person=True)))
+    drawn = hr.draw(heads, shape_off=off)
+    drawn = drawn.moved(rng.normal(0, SETTINGS.point_px, drawn.pixels.shape)).only(slots)
+    found = fit(tmp_path, drawn, the_table=hr.table(shape=shape, names=NAMES), shape=path)
+    assert (found["state"] == State.OFF).mean() > 0.95
+    six, noise = (np.concatenate([found[mm], found[deg]], axis=1).astype(float).reshape(len(poses), -1, 6)
+                  for mm, deg in (("mm", "deg"), ("mm_noise", "deg_noise")))
+    near = np.where(np.isnan(six), np.nan, np.abs(six - np.nanmean(six, axis=1, keepdims=True)) <= 2 * noise)
+    within = np.nanmean(near, axis=(0, 1))
+    assert (within >= 0.90).all() and (within <= 0.99).all(), within
 
 
 @pytest.mark.parametrize("slots", [(LEFT,), (FRONT,), FACES], ids=lambda s: "".join(map(str, s)))
@@ -307,7 +344,7 @@ def test_points_that_are_missing_or_wrong_seldom_give_a_wrong_head(tmp_path, wha
             drawn.pixels[k::12], drawn.seen[k::12] = part.pixels, part.seen
     sent = wrong = 0
     for slots in ALL_SETS:
-        ok, z = errors_off(fit(tmp_path, drawn.only(slots)), heads)
+        ok, z = errors_off(fit(tmp_path, drawn.only(slots), **sure(tmp_path)), heads)
         sent, wrong = sent + ok.sum(), wrong + (z > 4).any(axis=1).sum()
     assert sent > 900
     assert wrong <= (0.01 if what.startswith("all") else 0.005) * sent, f"{wrong} of {sent}"

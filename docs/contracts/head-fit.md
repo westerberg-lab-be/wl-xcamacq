@@ -83,26 +83,35 @@ ball around a place behind the eyes, half as far as the shape's farthest point i
 Each number is sent with two, each one standard deviation: **the total error** (`mm_error`, `deg_error`), and **the noise** (`mm_noise`,
 `deg_noise`), the part of it that is new in each set.
 
-**The noise:**
-- **It comes** from the fit's own matrix, **times the misfit where that is above 1**:
-  `sqrt(sum / (2 n - 6))` for n points used.
-- **A point's error in the shape is one error, whichever cameras see it.** Two cameras that see the same ear do not
-  halve what is not known of the ear. So the matrix takes each point's `error_mm` as shared among the cameras, and
-  `point_px` as each camera's own. Taken as apart, the errors come out too small with three cameras
-  (`test_the_claimed_errors_hold`).
-- **"The rule" above compares heads by their noise:** they are heads of one set, and the fixed offset is in all of them.
+**Both come** from the fit's own matrix, **times the misfit where that is above 1**: `sqrt(sum / (2 n - 6))` for n points used. The fit weighs
+each point by all that is not known of it (above); how that leaves the six numbers is then worked out for its two parts apart:
+- **the noise** from `point_px` alone, each camera's own in each picture;
+- **the fit's error** from `point_px` and the shape's `error_mm` together. **A point's error in the shape is one error, whichever cameras see it.** Two
+  cameras that see the same ear do not halve what is not known of the ear. So `error_mm` counts as shared among the cameras. Taken as
+  apart, the errors come out too small with three cameras (`test_the_claimed_errors_hold`).
+- **The shape's errors are no noise:** the file is off by the same in every set (`test_the_noise_is_what_is_new_in_each_set`). With a shape from a scan
+  they are the larger part of the fit's error; with one from video they are small.
+- **They stay the same only while the same points and cameras are used.** When a camera comes or goes, or a point is left out, the head
+  rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. The record says what that does to
+  a head at rest.
+- **"The rule" above compares heads by the fit's error,** as before the parts were told apart.
 - **The angles' errors are worked out at the head found:** the same small error of direction is `1 / cos(nod)` times
   as large in the turn.
 - **The limit of the angles.** At a nod of 90 degrees turn and tilt are one movement and cannot be told apart.
   **Beyond 75 degrees up or down the head is not measured, why 7**, also when it is seen well. The turn runs from -180
   to 180 and jumps between them.
 
-**The total** is, for each number, the root of the sum of the squares of its noise and of the fixed offset, which stays the same from set to set:
+**The total** is, for each number, the root of the sum of the squares of the fit's error (the noise and the shape's points) and of the
+rest of the fixed offset:
 - **in the angles,** the calibration's `direction_error_deg`, about the rig's axes, and the shape's `zero_error_deg`, about the head's own.
   Straight ahead they simply add to each angle's square. With the head turned or nodded each is a turn about another axis than the angle's,
   and is worked out at the head found;
 - **in the place,** the calibration's `place_error_mm`, the shape's `zero_error_mm`, and what the calibration's error of direction moves a
   head by that is away from the usual place: 0.25 degrees over 100 mm are 0.4 mm;
+- **the eyes' points count twice in the place** when the shape is from a scan: in the fit's error and in `zero_error_mm`, which comes from them.
+  The place's total is then somewhat too large, never too small (XA-030);
+- **the calibration's errors of place and of direction are taken as apart.** At the usual place nothing is missed by that. Away from it they
+  hang together, and how is not stated; the record's shares, up to 60 mm away, hold without it;
 - **the two files say what these assume** (`calibration.md`, `head-shape.md`).
 - **The total does not get smaller by averaging,** nor with more cameras, below the fixed offset. A mean over many sets has the noise reduced
   at best, and only when it is new in each set.

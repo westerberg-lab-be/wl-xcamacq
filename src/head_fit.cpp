@@ -547,8 +547,9 @@ bool shares(const Mat3& R, std::array<Vec3, 3>& share) noexcept {
 
 }  // namespace
 
-/// One standard deviation of the place and the angles that is new in each set, from the fit's own matrix, times the misfit where that is above 1.
-bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexcept {
+/// From the fit's own matrix, times the misfit where that is above 1. How far a point of the shape is off weighs in the fit and is part of its
+/// error, but it is the same in every set, and so not noise.
+bool HeadFit::errors(const End& end, Errors& fit, Errors& noise, double& misfit) noexcept {
   Look& at = looks_[0];
   look(end.pose, at);
   Mat6 normal, half{};
@@ -557,8 +558,8 @@ bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexce
   if (!halved(normal, half)) return false;
 
   // The spread of `toward`: each spot's own px error, and each point's shape error, which is one and the same in every
-  // camera that sees the point. With each point seen once this is `normal` again.
-  Mat6 spread{};
+  // camera that sees the point. With each point seen once the two are `normal` again.
+  Mat6 seen{}, shape{};
   for (std::size_t p = 0; p < points_.size(); ++p) {
     std::array<Vec3, 6> shared{};
     bool any = false;
@@ -571,12 +572,12 @@ bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexce
           const double pull = weight * at.by_pose[i][row][a];
           for (std::size_t j = 0; j < 3; ++j) shared[a][j] += pull * at.by[i][row][j] * points_[p].error_mm;
           for (std::size_t b = 0; b < 6; ++b)
-            spread[a][b] += pull * settings_.point_px * weight * at.by_pose[i][row][b] * settings_.point_px;
+            seen[a][b] += pull * settings_.point_px * weight * at.by_pose[i][row][b] * settings_.point_px;
         }
     }
     if (!any) continue;
     for (std::size_t a = 0; a < 6; ++a)
-      for (std::size_t b = 0; b < 6; ++b) spread[a][b] += dot(shared[a], shared[b]);
+      for (std::size_t b = 0; b < 6; ++b) shape[a][b] += dot(shared[a], shared[b]);
   }
   misfit = std::sqrt(cost(at, at, end.kept, kInfinite) / static_cast<double>(2 * (count_ - end.left_out) - 6));
 
@@ -588,12 +589,17 @@ bool HeadFit::errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexce
     else
       for (std::size_t j = 0; j < 3; ++j) pick[j] = share[i - 3][j];
     const Vec6 by = solved(half, pick);
-    double variance = 0;
+    double from_seen = 0, from_shape = 0;
     for (std::size_t a = 0; a < 6; ++a)
-      for (std::size_t b = 0; b < 6; ++b) variance += by[a] * spread[a][b] * by[b];
-    const double error = std::sqrt(variance) * std::max(1.0, misfit);
-    if (!(std::isfinite(error) && error > 0)) return false;
-    (i < 3 ? mm : deg)[i % 3] = i < 3 ? error : error * kDegrees;
+      for (std::size_t b = 0; b < 6; ++b) {
+        from_seen += by[a] * seen[a][b] * by[b];
+        from_shape += by[a] * shape[a][b] * by[b];
+      }
+    const double times = std::max(1.0, misfit) * (i < 3 ? 1.0 : kDegrees);
+    const double one = std::sqrt(from_seen) * times, all = std::sqrt(from_seen + std::max(0.0, from_shape)) * times;
+    if (!(std::isfinite(all) && one > 0)) return false;
+    (i < 3 ? noise.mm : noise.deg)[i % 3] = one;
+    (i < 3 ? fit.mm : fit.deg)[i % 3] = all;
   }
   return true;
 }
@@ -691,9 +697,10 @@ void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
   // Every head that explains the points about as well as the best: which of them is true cannot be told. So the one sent
   // is one whose own errors reach all the others, the best such, or none.
   best = best_of();
-  Vec3 mm{}, deg{}, angle{};
+  Errors error{}, noise{};
+  Vec3 angle{};
   double misfit = 0;
-  if (!errors(ends_[best], mm, deg, misfit)) return;
+  if (!errors(ends_[best], error, noise, misfit)) return;
   const double alike = settings_.far_off * std::max(1.0, misfit), most = ends_[best].cost + alike * alike;
   const auto reaches_all = [&](const End& end) {
     angle = angles(end.pose.R);
@@ -701,14 +708,14 @@ void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
       if (!(ends_[e].cost <= most)) continue;
       const Vec3 other = angles(ends_[e].pose.R);
       for (std::size_t i = 0; i < 3; ++i)
-        if (!(std::abs(ends_[e].pose.t[i] - end.pose.t[i]) <= kReach * mm[i]) ||
-            !(std::abs(std::remainder(other[i] - angle[i], 360.0)) <= kReach * deg[i]))
+        if (!(std::abs(ends_[e].pose.t[i] - end.pose.t[i]) <= kReach * error.mm[i]) ||
+            !(std::abs(std::remainder(other[i] - angle[i], 360.0)) <= kReach * error.deg[i]))
           return false;
     }
     return true;
   };
   double before = -1;  // the cost of the one tried last
-  while (!(errors(ends_[best], mm, deg, misfit) && reaches_all(ends_[best]))) {
+  while (!(errors(ends_[best], error, noise, misfit) && reaches_all(ends_[best]))) {
     before = ends_[best].cost;
     std::size_t next = end_count_;
     for (std::size_t e = 0; e < end_count_; ++e)
@@ -731,14 +738,14 @@ void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
   out.left_out = static_cast<std::uint8_t>(end.left_out);
   for (std::size_t i = 0; i < 3; ++i) {
     out.mm[i] = static_cast<float>(end.pose.t[i]);
-    out.mm_noise[i] = static_cast<float>(mm[i]);
+    out.mm_noise[i] = static_cast<float>(noise.mm[i]);
     out.deg[i] = static_cast<float>(angle[i]);
-    out.deg_noise[i] = static_cast<float>(deg[i]);
+    out.deg_noise[i] = static_cast<float>(noise.deg[i]);
   }
-  add_fixed(end.pose, mm, deg);
+  add_fixed(end.pose, error.mm, error.deg);
   for (std::size_t i = 0; i < 3; ++i) {
-    out.mm_error[i] = static_cast<float>(mm[i]);
-    out.deg_error[i] = static_cast<float>(deg[i]);
+    out.mm_error[i] = static_cast<float>(error.mm[i]);
+    out.deg_error[i] = static_cast<float>(error.deg[i]);
   }
 }
 

@@ -96,7 +96,7 @@ needs to write nothing; it refuses a table whose bytes are not in this form, so 
 
 ## A pulse record
 
-Given the table, a record is 100 bytes, then its parts in table order. Its length is
+Given the table, a record is 124 bytes, then its parts in table order. Its length is
 **`124 + 12ΣK + 12ΣP + 4S + 4F`** (K keypoints a camera, P points a pair, S signals, F sound features), and the
 header's `bytes` is `records ×` that. Offsets below are from the record's start; the first record starts at 32.
 
@@ -136,10 +136,10 @@ the animal to the screen, mm, right-handed. Angles in degrees: turn positive to 
 positive toward its right shoulder; `R = Ry(turn) Rx(-nod) Rz(tilt)`, a point of the shape at `R p + t`, with `t` the
 place in `head_mm`. It is a head direction: where the head points, never where the eyes look. Every number carries its
 total error, and beside it the noise in it.
-- **The total error** (`head_mm_error`, `head_deg_error`) says how far the number may be from the truth. It holds the noise and the
+- **The total error** (`head_mm_error`, `head_deg_error`) says how far the number may be from the truth. It holds the noise, what the shape's points are off by, and the
   fixed offset that the calibration and the shape's zero may leave, the same in every set. Use it for where the head is or points.
 - **The noise** (`head_mm_noise`, `head_deg_noise`) is only the part that differs from set to set. Use it to compare two heads of one session,
-  where the fixed offset cancels. It is never above the total, and alone it says nothing of how far off the truth is.
+  where the fixed offset cancels, as long as the same cameras (`head_cameras`) see it. It is never above the total, and alone it says nothing of how far off the truth is.
 
 **A head that is not measured carries its reason and no number:** its eighteen numbers are NaN, and its cameras
 and both counts 0, never the last value and never a zero that reads as one. How it is found, what its

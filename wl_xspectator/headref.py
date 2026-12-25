@@ -152,11 +152,11 @@ class HeadFit:
         found = self._found()
         if found is None:
             return none(Why.LIKELIHOOD)
-        pose, error, kept = found
+        pose, error, noise, kept = found
         cameras = sum(1 << k for k in set(self.slot[kept]))
         total = np.sqrt(error**2 + self._fixed(pose))
         return Head(State.OFF, Why.NONE, self.flags, int(cameras), int(kept.sum()), int((~kept).sum()), tuple(pose[:3]),
-                    tuple(total[:3]), tuple(error[:3]), tuple(pose[3:]), tuple(total[3:]), tuple(error[3:]))
+                    tuple(total[:3]), tuple(noise[:3]), tuple(pose[3:]), tuple(total[3:]), tuple(noise[3:]))
 
     def _fixed(self, pose: np.ndarray) -> np.ndarray:
         """The squares of what is the same in every set: what small turns and shifts of the frame, and of the head on its own
@@ -173,7 +173,7 @@ class HeadFit:
         return (np.array(moved) ** 2).sum(axis=0)
 
     def _found(self):
-        """The pose, its errors and the spots it rests on, or None where no one head can be told."""
+        """The pose, its errors, the noise in them and the spots it rests on, or None where no one head can be told."""
         rays = [self.cameras[k].direction(*pixel) for k, pixel in zip(self.slot, self.pixel)]
         self.centers = np.array([self.cameras[k].center() for k in self.slot])
         self.rays = np.array([np.zeros(3) if d is None else d for d in rays])
@@ -192,19 +192,19 @@ class HeadFit:
             ends += self._doubt(np.repeat(ends.poses[best][None], len(doubts), axis=0), doubts)
 
         best = self._best(ends)
-        errors, misfit = self._errors(ends.poses[best], ends.kept[best])
+        _, _, misfit = self._errors(ends.poses[best], ends.kept[best])
         most = ends.cost[best] + (self.settings.far_off * max(1.0, misfit)) ** 2
         alike = np.array([self._plain(p) for p in ends.poses[ends.cost <= most]])
         for e in np.argsort(ends.cost, kind="stable"):
             if not ends.usable[e] or ends.cost[e] > most:
                 continue
-            pose, (errors, _) = self._plain(ends.poses[e]), self._errors(ends.poses[e], ends.kept[e])
+            pose, (errors, noise, _) = self._plain(ends.poses[e]), self._errors(ends.poses[e], ends.kept[e])
             off = alike - pose
             off[:, 3:] = (off[:, 3:] + 180) % 360 - 180
             if (np.abs(off) <= REACH * errors).all():
                 if abs(pose[4]) > MOST_NOD_DEG or self._from_behind(pose, ends.kept[e]):
                     return None
-                return pose, errors, ends.kept[e]
+                return pose, errors, noise, ends.kept[e]
         return None
 
     @staticmethod
@@ -381,8 +381,9 @@ class HeadFit:
             kept[at[on]] = near[on]
         return self._closed(poses, kept, settled & ~going)
 
-    def _errors(self, pose, kept) -> tuple[np.ndarray, float]:
-        """The noise: one standard deviation of each of the six numbers that is new in each set, times the misfit where that is above 1; and the misfit."""
+    def _errors(self, pose, kept) -> tuple[np.ndarray, np.ndarray, float]:
+        """One standard deviation of each of the six numbers, times the misfit where that is above 1; the noise, the part of it that is
+        new in each set, which leaves the shape's errors out; and the misfit."""
         off, sigma, by_place, by = (v[0][kept] for v in self._look(self._plain(pose)[None]))
         n, point = len(off), self.point[kept]
         weight = np.repeat(1 / sigma**2, 2)
@@ -392,9 +393,11 @@ class HeadFit:
         size = np.sqrt((slope**2 * weight[:, None]).sum(axis=0))
         toward = (slope / size * weight[:, None]).T
         moves = np.linalg.solve(toward @ (slope / size), toward) / size[:, None]
-        together = self.settings.point_px**2 * np.eye(2 * n)
+        own = self.settings.point_px**2 * np.eye(2 * n)
+        together = own.copy()
         for p in np.unique(point):
             shared = np.where((np.repeat(point, 2) == p)[:, None], by_place.reshape(-1, 3), 0.0) * self.error_mm[p]
             together += shared @ shared.T
         misfit = math.sqrt(float(((off / sigma[:, None]) ** 2).sum()) / (2 * n - 6))
-        return np.sqrt(np.diag(moves @ together @ moves.T)) * max(1.0, misfit), misfit
+        errors, noise = (np.sqrt(np.diag(moves @ of @ moves.T)) * max(1.0, misfit) for of in (together, own))
+        return errors, noise, misfit

@@ -128,9 +128,13 @@ class HeadFit {
   void close(End& end, const Pose& pose, int rounds) noexcept;
   bool from_behind(const End& end) const noexcept;
   bool mirrored(const Pose& pose, const Kept& kept, std::size_t slot, Pose& out) const noexcept;
-  /// The noise part.
-  bool errors(const End& end, Vec3& mm, Vec3& deg, double& misfit) noexcept;
-  /// The total: the noise part in, and out with what the calibration and the shape's zero are off by, the same in every set.
+  /// One standard deviation of the six numbers: of one set's fit (`fit`), from the px errors and the shape's points together, and the
+  /// part of it that is new in each set (`noise`), from the px errors alone.
+  struct Errors {
+    Vec3 mm{}, deg{};
+  };
+  bool errors(const End& end, Errors& fit, Errors& noise, double& misfit) noexcept;
+  /// The total: the fit's error in, and out with what the calibration and the shape's zero are off by, the same in every set.
   void add_fixed(const Pose& pose, Vec3& mm, Vec3& deg) const noexcept;
 
   std::optional<Calibration> calibration_;

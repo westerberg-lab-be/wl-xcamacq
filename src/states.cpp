@@ -187,6 +187,9 @@ void States::step(const message::RecordView& record) noexcept {
   else if (set <= last_)
     return;
   keep_minutes_before(set);
+  for (std::size_t i = 0; i < eyes_.size(); ++i)  // a due set of its camera that never came: what it was is no longer known
+    if (const std::uint64_t every = every_[set_.lids[i].slot]; (set - 1) / every > last_ / every && set > last_ + 1)
+      eyes_[i] = {page::kWhyNoData, false};
   if (run_) run_->not_due += idle_before(set, drowsy_hold_, eye_slots_);
   if (away_run_) away_run_->not_due += idle_before(set, away_hold_, set_.faces);
   last_ = set;

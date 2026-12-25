@@ -51,8 +51,8 @@ without the head: that state is then not measured, not set (6).
 - **An eye's opening** is the distance from its upper to its lower lid over its reference distance. It is measured when
   its camera's status is 0 and all four keypoints are finite and not under `floor`, and the reference distance is above
   0; otherwise its why is its camera's (1, 2, 3, or 10 when blocked) or 7.
-- **An eye whose camera is not due** stays as the last set its camera was due in had it; before the first, it is not
-  measured, why 8. A set no eye's camera is due in is not judged: the state and all it says stay.
+- **An eye whose camera is not due** stays as the last set its camera was due in had it; before the first, or when that set never
+  came, it is not measured, why 8. A set no eye's camera is due in is not judged: the state and all it says stay.
 - **A set is closed** when at least one eye is measured and every measured eye is below `ratio`, and **open** when a
   measured eye is not.
 - **It begins** at a closed set `hold_s` after the first of a run of closed sets. An open set ends the run, so a blink

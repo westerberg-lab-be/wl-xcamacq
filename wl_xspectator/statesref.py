@@ -451,6 +451,9 @@ class States:
         elif s <= self.last:
             return
         self._minutes_before(s)
+        for i, eye in enumerate(self.set.lids):  # a due set of its camera that never came: what it was is no longer known
+            if any(n % self.every[eye.slot] == 0 for n in range(max(self.last + 1, s - self.every[eye.slot]), s)):
+                self.eyes[i] = 8, False
         self.run = self._with_idle(self.run, s, self.drowsy_hold, [eye.slot for eye in self.set.lids])
         self.away_run = self._with_idle(self.away_run, s, self.away_hold, self.faces)
         self.last = s

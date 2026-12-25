@@ -336,6 +336,20 @@ def test_one_open_eye_of_a_camera_at_half_rate_is_not_drowsy(tmp_path):
     assert _of(states, 0) == {(OFF, 0)}
 
 
+def test_an_eye_whose_due_set_never_came_is_not_as_it_was(tmp_path):
+    """The right camera in each second set. When its set 100 never comes, set 101 knows nothing newer of the right eye than set
+    98, two of its pictures ago: it is out until 102, no data."""
+    run = _run(rig=rp.rig_with({1: 2}))
+    inputs = _inputs(run)
+    gone = np.flatnonzero(inputs.sets == 100)
+    for name in ("sets", "start_ns", "end_ns", "status", "keypoints", "features"):
+        setattr(inputs, name, np.delete(getattr(inputs, name), gone, axis=0))
+    states, _ = _both(tmp_path, run, inputs, _states_file(tmp_path))
+    said = dict(zip(inputs.sets.tolist(), (s[0] for s in states)))
+    assert [(o.source, o.why) for o in said[101].out] == [(run.roles[1], 8)]
+    assert not said[99].out and not said[102].out and not said[103].out
+
+
 @pytest.mark.parametrize("came", [True, False])
 def test_half_the_sets_means_half_of_those_due(tmp_path, came):
     """Cameras at half rate that lose a third of their frames have a third of all sets measured, but two thirds of those

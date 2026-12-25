@@ -5,7 +5,7 @@
 //
 // ASKED: {"file": path, "rig": [{"role", "serial", "width_px", "height_px"} x 5], "project": [[slot, x, y, z], ...],
 //   "ray": [[slot, x, y], ...], "triangulate": [[[slot, x, y, sigma_px], ...], ...], "meet_screen": [[from, to], ...],
-//   "pairs": {"table": path of a table message, "calibrated": bool, "floor": number or null,
+//   "pairs": {"table": path of a table message, "calibrated": bool, "floor": number or null, "far_off": number or null,
 //             "records": [{"status": [...], "keypoints": [[[x, y, likelihood], ...] x 5]}, ...]} (optional)}
 // ANSWERS: the id, and a list for each question, null where C++ said false; a pair's point is [x, y, z] or null. A
 // calibration, table or setting that is refused exits 2 with the key on stderr's first line and the words after it.
@@ -39,9 +39,10 @@ Json pairs(const Json& asked, const Calibration& calibration) {
   const std::string chars{std::istreambuf_iterator<char>(in), {}};
   const auto table = message::unpack_table(std::as_bytes(std::span(chars)));
   if (!table) throw std::runtime_error("not a table message");
-  std::optional<double> floor;
+  std::optional<double> floor, far_off;
   if (!asked.at("floor").is_null()) floor = asked.at("floor").get<double>();
-  const PairPoints points(asked.at("calibrated").get<bool>() ? &calibration : nullptr, *table, floor);
+  if (!asked.at("far_off").is_null()) far_off = asked.at("far_off").get<double>();
+  const PairPoints points(asked.at("calibrated").get<bool>() ? &calibration : nullptr, *table, floor, far_off);
   message::RecordStorage storage{message::Layout(*table)};
   message::RecordView& view = storage.view();
   Json out = Json::array();

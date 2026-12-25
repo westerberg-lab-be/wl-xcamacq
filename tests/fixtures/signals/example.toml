@@ -14,6 +14,10 @@ band1_low_hz = 300.0         # test data: a "licking" band for the simulation's 
 band1_high_hz = 1500.0
 # band2 has no edges: its features are not measured, "not set".
 
+[pairs]
+floor = 0.5     # ASSUMED
+far_off = 10.0  # ASSUMED: errors of 1 px each (docs/contracts/calibration.md)
+
 # From video -------------------------------------------------------------------------------------------------------
 
 [signal.hand_up_left]

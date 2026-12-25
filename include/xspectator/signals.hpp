@@ -47,6 +47,7 @@ struct SignalSet {
   std::size_t keypoints = 0;  ///< the table's keypoints, all cameras'
   std::size_t features = 0;   ///< the table's sound features
   std::optional<double> pairs_floor;  ///< `[pairs] floor`: from this likelihood a keypoint gives a pair's 3D point
+  std::optional<double> pairs_far_off;  ///< `[pairs] far_off`: by how many errors the two lines may miss each other
 };
 
 /// A signal file that cannot be used. `key` names the setting, as `signal.<name>.<key>` or `sound.<key>`.

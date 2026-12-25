@@ -165,7 +165,7 @@ TEST(Calibration, ThePairsPointsInTheMessageComeFromIt) {
     return size > 0 && message::unpack_record(layout, std::span<const std::byte>(bytes).first(size), 0, read.view());
   };
 
-  const PairPoints points(&c, table, 0.5);
+  const PairPoints points(&c, table, 0.5, 10.0);
   ASSERT_TRUE(sent(points));
   const auto near = [](const message::Point& p, const Vec3& want) {
     return std::abs(p.x - want[0]) < 0.001 && std::abs(p.y - want[1]) < 0.001 && std::abs(p.z - want[2]) < 0.001;
@@ -179,18 +179,41 @@ TEST(Calibration, ThePairsPointsInTheMessageComeFromIt) {
   EXPECT_TRUE(near(read.view().points[0][0], eye));
   EXPECT_TRUE(std::isnan(read.view().points[0][1].x)) << "never the last place";
 
-  ASSERT_TRUE(sent(PairPoints(nullptr, table, std::nullopt)));
+  ASSERT_TRUE(sent(PairPoints(nullptr, table, std::nullopt, 10.0)));
   for (const auto& pair : read.view().points)
     for (const message::Point& p : pair) EXPECT_TRUE(std::isnan(p.x) && std::isnan(p.y) && std::isnan(p.z));
 
-  EXPECT_EQ(refused_by([&] { PairPoints(&c, table, std::nullopt); }), "pairs.floor");
-  EXPECT_EQ(refused_by([&] { PairPoints(&c, pair_table("another"), 0.5); }), "head.calibration");
+  EXPECT_EQ(refused_by([&] { PairPoints(&c, table, std::nullopt, 10.0); }), "pairs.floor");
+  EXPECT_EQ(refused_by([&] { PairPoints(&c, table, 0.5, std::nullopt); }), "pairs.far_off");
+  EXPECT_EQ(refused_by([&] { PairPoints(&c, pair_table("another"), 0.5, 10.0); }), "head.calibration");
   message::Table lacking = table;
   lacking.cameras[1].keypoints = {"eye_l"};
-  EXPECT_EQ(refused_by([&] { PairPoints(&c, lacking, 0.5); }), "pairs.face");
+  EXPECT_EQ(refused_by([&] { PairPoints(&c, lacking, 0.5, 10.0); }), "pairs.face");
 }
 
-TEST(Calibration, TheFloorIsTheSignalFiles) {
+TEST(Calibration, ASwappedPointWhoseLinesMissIsNotGiven) {
+  // The two eyes of a tilted head, swapped in the right camera: the lines miss by far more than 10 errors.
+  const Calibration c = example();
+  const message::Table table = pair_table(c.id());
+  message::RecordStorage storage{message::Layout(table)};
+  message::RecordView& view = storage.view();
+  const Vec3 eye{15, 4, 0}, other{-15, -4, 0};
+  const auto put = [&](std::size_t slot, std::size_t k, const Vec3& place) {
+    Vec2 at{};
+    ASSERT_TRUE(c.project(slot, place, at));
+    view.keypoints[slot][k] = {static_cast<float>(at[0]), static_cast<float>(at[1]), 0.9f};
+  };
+  for (std::size_t slot = 0; slot < message::kSlots; ++slot)
+    for (std::size_t k = 0; k < 2; ++k) put(slot, k, table.cameras[slot].keypoints[k] == "eye_l" ? eye : other);
+  const PairPoints points(&c, table, 0.5, 10.0);
+  points.step(view);
+  EXPECT_NEAR(view.points[0][0].x, 15, 0.001);
+  std::swap(view.keypoints[1][0], view.keypoints[1][1]);
+  points.step(view);
+  EXPECT_TRUE(std::isnan(view.points[0][0].x) && std::isnan(view.points[0][1].x));
+}
+
+TEST(Calibration, ThePairsSettingsAreTheSignalFiles) {
   const auto path = std::filesystem::temp_directory_path() /
                     ("xspectator-pairs-" + std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
                      std::to_string(reinterpret_cast<std::uintptr_t>(&kExample)) + ".toml");
@@ -200,16 +223,20 @@ TEST(Calibration, TheFloorIsTheSignalFiles) {
     std::ofstream(path) << sound << text;
     try {
       const SignalSet set = load_signals(path.string(), pair_table(""));
-      return set.pairs_floor ? std::to_string(*set.pairs_floor) : "none";
+      return set.pairs_floor && set.pairs_far_off
+                 ? std::to_string(*set.pairs_floor) + " " + std::to_string(*set.pairs_far_off)
+                 : "none";
     } catch (const SignalsError& e) {
       return e.key();
     }
   };
   EXPECT_EQ(key_of(""), "none");
-  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\n"), "0.500000");
+  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\nfar_off = 8.0\n"), "0.500000 8.000000");
   EXPECT_EQ(key_of("[pairs]\n"), "pairs.floor");
-  EXPECT_EQ(key_of("[pairs]\nfloor = 1.5\n"), "pairs.floor");
-  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\nroof = 1\n"), "pairs.roof");
+  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\n"), "pairs.far_off");
+  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\nfar_off = 0\n"), "pairs.far_off");
+  EXPECT_EQ(key_of("[pairs]\nfloor = 1.5\nfar_off = 8.0\n"), "pairs.floor");
+  EXPECT_EQ(key_of("[pairs]\nfloor = 0.5\nfar_off = 8.0\nroof = 1\n"), "pairs.roof");
   std::filesystem::remove(path);
 }
 
@@ -218,7 +245,7 @@ TEST(Calibration, NothingIsAllocatedAfterOpen) {
   const message::Table table = pair_table(c.id());
   const message::Layout layout(table);
   message::RecordStorage storage(layout);
-  const PairPoints points(&c, table, 0.5);
+  const PairPoints points(&c, table, 0.5, 10.0);
   std::array<Seen, message::kSlots> seen{};
   Vec3 point{}, error{}, from{}, to{};
   Vec2 pixel{}, mm{};

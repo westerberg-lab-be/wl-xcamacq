@@ -40,6 +40,7 @@ SETTLED_PX = 1e-6
 SETTLED_MM = 1e-6
 ROUNDS = 20
 LEAST_SINE = math.sin(math.radians(2.0))
+PAIR_ERROR_PX = 1.0
 
 
 class CalibrationError(ValueError):
@@ -275,6 +276,11 @@ class Calibration:
 
     def triangulate(self, seen) -> tuple[np.ndarray, np.ndarray] | None:
         """The point that fits every line best, and one standard deviation of it along x, y and z."""
+        found = self.triangulate_misfit(seen)
+        return None if found is None else found[:2]
+
+    def triangulate_misfit(self, seen) -> tuple[np.ndarray, np.ndarray, float] | None:
+        """`triangulate`, and the misfit: how far the lines miss each other, in their own errors."""
         if not 2 <= len(seen) <= SLOTS or len({s.slot for s in seen}) != len(seen):
             return None
         directions, centers = [], []
@@ -305,7 +311,7 @@ class Calibration:
         normal, _, squares = fit
         misfit = math.sqrt(squares / (2 * len(seen) - 3))
         error = np.sqrt(np.diag(np.linalg.inv(normal))) * max(1.0, misfit)
-        return (point, error) if np.all(np.isfinite(point)) and np.all(np.isfinite(error)) else None
+        return (point, error, misfit) if np.all(np.isfinite(point)) and np.all(np.isfinite(error)) else None
 
     def _misfit(self, seen, point):
         """The fit's matrix, the way down, and the sum of squares of what is left, each px over its sigma."""
@@ -446,10 +452,11 @@ def _check_rig(found: Calibration, rig: Rig) -> None:
 class PairPoints:
     """The pairs' 3D points of the signals message, from the keypoints of both cameras. Without a calibration, NaN."""
 
-    def __init__(self, calibration: Calibration | None, table: Table, floor: float | None):
-        """`floor` is the signal file's `pairs.floor`; it is refused by name when a pair has points and it is missing."""
+    def __init__(self, calibration: Calibration | None, table: Table, floor: float | None, far_off: float | None):
+        """`floor` and `far_off` are the signal file's `[pairs]`; each is refused by name when a pair has points and it
+        is missing."""
         self.calibration = calibration
-        self.floor = floor
+        self.floor, self.far_off = floor, far_off
         self.counts = [len(pair.points) for pair in table.pairs]
         self.slots = [pair.slots for pair in table.pairs]
         self.at: list[list[tuple[int, int]]] = []
@@ -469,6 +476,10 @@ class PairPoints:
                 _fail("pairs.floor", "is missing")
             if not (_finite(floor) and 0 <= floor <= 1):
                 _fail("pairs.floor", "is not a number from 0 to 1")
+            if far_off is None:
+                _fail("pairs.far_off", "is missing")
+            if not (_finite(far_off) and far_off > 0):
+                _fail("pairs.far_off", "is not a number above 0")
 
     def step(self, keypoints, status) -> tuple:
         """One set's points, as `message.Record.points3d` holds them, from its `keypoints` and `status`."""
@@ -483,8 +494,9 @@ class PairPoints:
                 for slot, k in zip(slots, two):
                     x, y, likelihood = (float(np.float32(v)) for v in keypoints[slot][k])
                     if status[slot] == Status.MEASURED and likelihood >= self.floor:
-                        seen.append(Seen(slot, x, y, 1.0))  # alike: the place does not depend on it
-                found = self.calibration.triangulate(seen)
-                points.append(nothing if found is None else tuple(float(np.float32(v)) for v in found[0]))
+                        seen.append(Seen(slot, x, y, PAIR_ERROR_PX))
+                found = self.calibration.triangulate_misfit(seen)
+                far = found is None or found[2] > self.far_off
+                points.append(nothing if far else tuple(float(np.float32(v)) for v in found[0]))
             out.append(tuple(points))
         return tuple(out)

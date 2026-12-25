@@ -105,6 +105,13 @@ them allocates, waits, opens a file or runs an unbounded loop.
 `PairPoints` fills each pair's points in a record (`signals-message.md`), in mm in the frame above.
 - With no calibration every point is NaN.
 - With one, the message's table must name its id, and each of the pair's points must be a keypoint of both its cameras. The signal file must
-  have `pairs.floor` (`signals.md`) when a pair has points. Each is refused by name.
+  have `pairs.floor` and `pairs.far_off` (`signals.md`) when a pair has points. Each is refused by name.
 - A point is given when both cameras were measured (status 0), both saw it with a likelihood at or above `pairs.floor`, and
-  `triangulate` gives an answer. Otherwise it is NaN. The message holds no error for these points.
+  `triangulate` gives an answer whose misfit (above) is at most `pairs.far_off`. Otherwise it is NaN. The message holds no
+  error for these points.
+- **`pairs.far_off` counts in errors of 1 px each**: the model gives a keypoint no error of its own. A point swapped or misplaced
+  in one picture makes the two lines miss each other, and beyond the setting it is not given.
+- **What it cannot see: a wrong place along the same line.** Each camera's line to the point lies in a plane with the other camera.
+  A point misplaced within that plane still gives two lines that meet, at a wrong place, and it is given. The two side face
+  cameras stand at eye height, one on each side. So **with a level head, left and right eye swapped in one of them is not seen**, and
+  the point given lies between the eyes, before or behind them. With a tilted head it is seen.

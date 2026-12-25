@@ -18,8 +18,10 @@ with its reason, once a set (the design's §3.4 and §4.4). The states go out in
 
 A TOML file with these tables and nothing else:
 - `[sound]`: the sound's settings (below).
-- `[pairs]`, optional, with one key, `floor`: the likelihood, 0 to 1, from which a keypoint gives a pair's 3D point
-  (`calibration.md`). With a calibration and a pair that has points, a file without it is refused by name, `pairs.floor`.
+- `[pairs]`, optional, with two keys: `floor`, the likelihood, 0 to 1, from which a keypoint gives a pair's 3D point, and
+  `far_off`, above 0: by how many errors the two cameras' lines may miss each other for the point to be given
+  (`calibration.md`). With a calibration and a pair that has points, a file without them is refused by name,
+  `pairs.floor` or `pairs.far_off`.
 - `[signal.<name>]`, one per named signal. Every signal of the message's table has one and the file has no other; the
   states go out in the table's order. A name is 1 to 16 bytes, as every name in the table.
 

@@ -54,6 +54,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-24 | The shared layer (`xcore`) is merged in wl-xgaze before XY-076, which replaces "Wait for XY-076" (2026-12-19) | "Merge now", asked and reported by wl-xgaze's session |
 | 2026-12-25 | The camera computer keeps its own raw copy of both microphones, the accelerometer and the time code; the neural recording card's file stays the main record | "Yes, keep a second copy" |
 | 2026-12-25 | Behavior video is kept forever as recorded, on two tapes, without a smaller re-encode; a lab switch deletes a session's full video after two weeks instead, once the offline pass is done and all that is kept is verified on both tapes (the design's §5) | "Yes, that is right" |
+| 2026-12-25 | WELFARE, as a design: "head fixed" on the session form alone lights the eye lamp at opening; the second confirmation of 2026-12-24 is dropped, knowing that one wrong click can light it on a free head | "Yes, one choice is enough" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

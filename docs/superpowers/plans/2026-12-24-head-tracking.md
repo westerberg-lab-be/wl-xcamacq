@@ -273,5 +273,5 @@ share not measured, beside the last sessions. It reads the session's files, so i
 ## What waits for hardware or others
 - Whether the camera can join pixels two by two; the graphics card's time with five cameras: before the camera is ordered.
 - The bench test with a model head; everything with an animal (§3, §9).
-- **wl-xcon:** the declared kind of session with its second confirmation, whether the stereoscope is in, and its reader of version 2.
+- **wl-xcon:** the declared kind of session (no second confirmation: the PI, 2026-12-25), whether the stereoscope is in, and its reader of version 2.
   **wl-xgaze:** the eye box's fifth outputs, the dark eye lamp. **wl-xeval:** front pictures marked, and the scan marking tool.

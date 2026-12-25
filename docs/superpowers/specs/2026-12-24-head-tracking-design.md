@@ -41,10 +41,13 @@ Views are COMPUTED for 3.45 µm pixels. The square picture has the pixels of the
 The infrared limit so far holds for eyes at one place. A free head can come closer to a lamp.
 - **The eye lamp stays off in head-free sessions (PI, as a design).** It is lit only in a session declared head-fixed. With no
   declaration, or a broken one, it stays dark.
-- **The guard against a wrong declaration is a second confirmation on screen (PI):** the person says again that the head is
-  fixed before the lamp can light. wl-xcon declares when it opens the session, and that holds for the whole session: a restart
-  of any program or of the eye box never brings light back in a head-free one. What remains: a head released in the middle of a
-  head-fixed session is not noticed by any device.
+- **The choice on wl-xcon's session form is enough (PI, 2026-12-25; it replaces the second confirmation on screen of
+  2026-12-24).** "Head fixed" lights the eye lamp as the session opens. The choice holds for the whole session: a restart of any
+  program or of the eye box never brings light back in a head-free one. What remains, and the PI knows it: one wrong click can
+  light the eye lamp on a free head, and no device notices that, nor a head released in the middle of a head-fixed session.
+- **The behavior lamps light in any open session, whatever the head's state (PI, 2026-12-25, as wl-xgaze reports it),** but stay
+  dark in every session until the PI has seen their light at the nearest place the eyes can reach, computed and then measured,
+  with the eye lamp off and at 70 W/m², and has said yes. We owe wl-xgaze that place and the light there.
 - **The behavior lamps' limit holds at the nearest place the eyes can reach in the chair,** measured on the real chair, in both of
   the lamps' modes, worst case and electronics included. A mode that does not meet it there is not used head-free. It is
   worked out when the lamp is chosen (on hold until Basler answers) and then measured there.
@@ -144,7 +147,7 @@ measures]**.
 - **wl-xgaze:** the eye lamp dark unless the session is declared head-fixed, through any restart; the eye cameras running in the dark; a
   fifth trigger output, barcode output and fused supply (about 26 W for five, COMPUTED). It answered on 2026-12-24 that this fits.
   The front camera needs its own cable; its length waits for the eye box's place.
-- **wl-xcon:** the declared kind of session, with the second confirmation on screen, sent to the eye box and to us; whether the
+- **wl-xcon:** the declared kind of session, sent to the eye box and to us; whether the
   stereoscope is in; signals version 2.
 - **wl-xpreproc:** a fifth video and the head's rows, before the file formats freeze.
 - **wl-xeval:** face points marked in front pictures too; the tool to mark points on a scan can live there or here, to be agreed.

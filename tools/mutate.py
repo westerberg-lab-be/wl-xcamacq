@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# wl-xeyes', at its commit 1c65773 (wl-xcon's at a5f1b819 before that), with the package's name changed. Its comments speak
-# of wl-xcon: its tests, its runs and its XC- items.
+# wl-xeyes', at its commit 1c65773 (wl-xcon's at a5f1b819 before that), with the package's name changed, and
+# modules in a folder of the package seen too (`modules_of`). Its comments speak of wl-xcon: its tests, its runs and its XC- items.
 """Prove a test can fail, by breaking the code it claims to cover.
 
 A test that passes whether or not the behaviour exists is worse than no test: it
@@ -1400,6 +1400,11 @@ def _resolved(path: str) -> str:
     return os.path.realpath(path)
 
 
+def modules_of(root: Path) -> list[Path]:
+    """The package's modules, those in a folder of it too."""
+    return sorted((root / PACKAGE_DIR).rglob("*.py"))
+
+
 def build_map(out: Path, cwd: Path = ROOT) -> SuiteMap:
     """Run the whole suite once under coverage and write which tests reach which
     function to `out` (CI-time design §4.1-4.2).
@@ -1451,7 +1456,7 @@ def build_map(out: Path, cwd: Path = ROOT) -> SuiteMap:
     labels = {label for lines in reached.values() for seen in lines.values() for label in seen}
     functions: dict[str, dict[str, tuple[int, ...]]] = {}
     total = hit = 0
-    for module in sorted((cwd / PACKAGE_DIR).glob("*.py")):
+    for module in modules_of(cwd):
         relative = module.relative_to(cwd).as_posix()
         source = module.read_text(encoding="utf-8")
         lines = reached.get(relative, {})

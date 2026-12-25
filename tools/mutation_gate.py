@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# wl-xeyes', at its commit 1c65773 (wl-xcon's at a5f1b819 before that), with the package's name changed, and the lists of modules (RETURNS, EXEMPT). Its comments speak
+# wl-xeyes', at its commit 1c65773 (wl-xcon's at a5f1b819 before that), with the package's name changed, the lists of modules (RETURNS, EXEMPT), and modules in a folder of the package seen too (`declared_modules`, `test_file`). Its comments speak
 # of wl-xcon: its tests, its runs and its XC- items.
 """Which modules this change needs mutated, and with what flag.
 
@@ -113,12 +113,20 @@ PACKAGE = "wl_xspectator"
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
     "frames": "None",
+    "linesref": "None",
     "message": "None",
+    "page/__init__": "None",
+    "page/__main__": "None",
+    "page/server": "None",
+    "page/source": "None",
+    "page/store": "None",
+    "pagemsg": "None",
     "poseref": "None",
     "rig": "None",
     "signalsref": "None",
     "simrig": "None",
     "simsound": "None",
+    "statesref": "None",
     "truth": "None",
 }
 
@@ -175,7 +183,13 @@ SWEEP_WEIGHTS = (
 
 
 def declared_modules() -> set[str]:
-    return {p.stem for p in (ROOT / PACKAGE).glob("*.py")}
+    """Each by its path in the package without `.py`: `rig`, `page/store`."""
+    return {p.relative_to(ROOT / PACKAGE).with_suffix("").as_posix() for p in (ROOT / PACKAGE).rglob("*.py")}
+
+
+def test_file(module: str) -> str:
+    """The test file that is a module's own: `page/store`'s is `tests/test_page_store.py`."""
+    return f"tests/test_{module.replace('/', '_')}.py"
 
 
 def undeclared() -> set[str]:
@@ -233,16 +247,14 @@ def select(changed: list[str], *, changed_only: bool = False) -> tuple[list[str]
     chosen: set[str] = set()
     for path in changed:
         if path.startswith(f"{PACKAGE}/") and path.endswith(".py"):
-            stem = Path(path).stem
-            if stem in RETURNS:
-                chosen.add(stem)
+            module = path[len(PACKAGE) + 1 : -len(".py")]
+            if module in RETURNS:
+                chosen.add(module)
         elif path.startswith("tests/test_") and path.endswith(".py"):
             # `tests/test_gaze.py` covers `wl_xspectator/gaze.py`. A test file with
             # no module of that name -- `test_reference_tasks.py` -- selects nothing,
             # and the nightly is what covers the gap that leaves.
-            stem = Path(path).stem[len("test_") :]
-            if stem in RETURNS:
-                chosen.add(stem)
+            chosen |= {module for module in RETURNS if test_file(module) == path}
     if not_escalated:
         return sorted(chosen), f"{not_escalated}; swept: changed modules and their own test files"
     return sorted(chosen), "changed modules and their own test files"
@@ -833,7 +845,7 @@ def narrow(
     for module in modules:
         names: set[str] = set()
         whole = ""
-        source, tests = f"{PACKAGE}/{module}.py", f"tests/test_{module}.py"
+        source, tests = f"{PACKAGE}/{module}.py", test_file(module)
         if moved is None:
             whole = "git cannot say which files moved"
         elif moved & {source, tests}:

@@ -16,7 +16,12 @@ Closing one removes its line in the commit that does the work.
 
 ## Waiting on nothing
 - **XA-011** Build the behavior page's part here, by its plan; the design is approved. — 2026-12-24, [the design](superpowers/specs/2026-12-24-behavior-page-design.md) — building by [the plan](superpowers/plans/2026-12-24-behavior-page.md) — waits on: nothing for Tasks 1 to 5; Task 6 on the build plan's Tasks 1, 8 and 12
-**Next free ID: XA-013.**
+- **XA-015** The page's last step is never sent when the pictures end: `Steps` closes a step only when the next one begins, so the last 50 ms before a stop are missing. — 2026-12-24, [page-message.md](contracts/page-message.md) — waits on: nothing
+- **XA-016** A set number or a step number that jumps back or far ahead: say what the signals, the steps and the page do then, and test it. Today one step from far ahead moves the page's present. — 2026-12-24, [page-message.md](contracts/page-message.md) — waits on: nothing
+- **XA-017** Read the licenses still marked UNVERIFIED for the page: Pillow's Linux wheel, and Chromium as Playwright downloads it. — 2026-12-24, [dependencies.md](dependencies.md) — waits on: nothing
+- **XA-018** Look at the first CI run of the browser tests (`tests/test_mockups.py`): they have run on a Mac only. — 2026-12-24, [ci.yml](../.github/workflows/ci.yml) — waits on: the first push of `build-1`
+
+**Next free ID: XA-019.**
 
 ## Waiting on the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — waits on the PI's yes to [the plan](superpowers/plans/2026-12-24-head-tracking.md)

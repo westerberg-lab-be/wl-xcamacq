@@ -20,6 +20,8 @@ both again (below).
   `page/example.toml`, `docs/contracts/page-server.md`): serves rows and pictures, live and past, fed from a folder.
 - **Done on `build-1`: the behavior page plan's Task 5, the page to click through** (`docs/mockups/behavior.html`): run
   `.venv/bin/python tools/make_page_session.py --serve` and open the address it prints. A simulated animal.
+- **Done on `build-1`: the whole-build review's fixes to the behavior page.** Each state says what it is judged without
+  and against which usual; the page calls nothing calm while a state is not known. What stays open is XA-015 to XA-018.
 - **Done on `build-1`: Task 2**, the skeleton (CMake, the Python package, CI, the skeleton test, the mutation tools
   copied from wl-xgaze) and **the signals message, byte by byte**: `docs/contracts/signals-message.md`, its Python
   reference with `Reader` (`wl_xspectator/message.py`), its C++ (`include/xspectator/message.hpp`), the golden files

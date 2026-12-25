@@ -141,7 +141,7 @@ class Signals {
   struct History {  // `moving`: the listed keypoints' places at earlier sets
     std::size_t sets = 0;   // how many sets back the window reaches
     std::vector<std::uint64_t> set;
-    std::vector<std::uint8_t> good;
+    std::vector<std::uint8_t> why;  // 0: its places were measured
     std::vector<double> xy;  // per entry, per listed keypoint, x then y
   };
 
@@ -150,7 +150,8 @@ class Signals {
   Raw raw(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints,
           std::span<const std::uint8_t, message::kSlots> status, const message::Head& head, std::span<const float> features,
           std::span<const message::SignalState> out) noexcept;
-  Raw moving(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints) noexcept;
+  /// `why`: the reason this set's places are not measured, or 0.
+  Raw moving(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints, std::uint8_t why) noexcept;
 
   /// The head in a set that was judged: its place and angles with their errors, or why it was not measured.
   struct Seen {

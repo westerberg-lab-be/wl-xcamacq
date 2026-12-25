@@ -276,6 +276,33 @@ TEST(Signals, ASetNotDueKeepsTheStateTheReasonAndTheHold) {
   EXPECT_TRUE(is(step(1, 5), 2, 1, 0));
 }
 
+TEST(Signals, ASpeedWithNoPictureInItsWindowIsNotMeasured) {
+  const auto table = fixture_table();
+  const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);
+  std::size_t moving = 0;
+  while (moving < set.rules.size() && set.rules[moving].kind != RuleKind::moving) ++moving;
+  ASSERT_LT(moving, set.rules.size());
+  const Rule& rule = set.rules[moving];
+  const auto window = static_cast<std::uint64_t>(std::ceil(rule.window_ms / 10));  // sets at 100/s
+  Signals signals(set, 100, kEachSet);
+  Inputs in(table);
+  std::vector<SignalState> out(table.signals.size());
+  const auto step = [&](std::uint64_t s, std::uint8_t status) {
+    in.status[static_cast<std::size_t>(rule.slot)] = status;
+    signals.step(s, in.keypoints, std::span<const std::uint8_t, message::kSlots>(in.status), {}, in.features, out);
+    return std::pair<int, int>(out[moving].state, out[moving].why);
+  };
+  const auto is = [](int state, int why) { return std::pair<int, int>(state, why); };
+  EXPECT_EQ(step(0, 0), is(2, 1));  // the first picture
+  EXPECT_EQ(step(1, 0), is(0, 0));
+  for (std::uint64_t s = 2; s < 2 + window; ++s) EXPECT_EQ(step(s, 3), is(2, 2));
+  EXPECT_EQ(step(2 + window, 0), is(2, 2));  // the whole window lost: the lamp's reason
+  EXPECT_EQ(step(3 + window, 0), is(0, 0));
+  EXPECT_EQ(step(4 + 2 * window, 0), is(2, 1));  // sets that never came give no reason of their own
+  signals.reset();
+  EXPECT_EQ(step(5 + 2 * window, 0), is(2, 1));
+}
+
 TEST(Signals, RefusesARateThatIsNotAboveZero) {
   const auto table = fixture_table();
   const SignalSet set = load_signals((kFixtures / "example.toml").string(), table);

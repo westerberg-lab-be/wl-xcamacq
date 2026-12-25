@@ -182,7 +182,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig
     History& hist = history_[r];
     hist.sets = static_cast<std::size_t>(sets_of(rules_[r].window_ms, rate_hz_));
     hist.set.assign(hist.sets + 1, kNone);
-    hist.good.assign(hist.sets + 1, 0);
+    hist.why.assign(hist.sets + 1, 0);
     hist.xy.assign((hist.sets + 1) * rules_[r].keypoints.size() * 2, 0.0);
     most = std::max(most, rules_[r].keypoints.size());
   }
@@ -191,10 +191,7 @@ Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig
 
 void Signals::reset() noexcept {
   for (Held& h : held_) h.on = h.pending = false, h.since = 0, h.changes = 0, h.why = 1;
-  for (History& hist : history_) {
-    std::fill(hist.set.begin(), hist.set.end(), kNone);
-    std::fill(hist.good.begin(), hist.good.end(), 0);
-  }
+  for (History& hist : history_) std::fill(hist.set.begin(), hist.set.end(), kNone);
   for (Heads& heads : heads_) {
     for (Seen& seen : heads.ring) seen.used = false;
     heads.last.reset();
@@ -289,6 +286,7 @@ Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keyp
       for (std::size_t k : rule.reference) all_measured = all_measured && measured(keypoints[k], rule.floor);
     if (!all_measured) why = 7;
   }
+  if (rule.kind == RuleKind::moving) return moving(r, set, keypoints, why);
   if (why) return {false, why};
   switch (rule.kind) {
     case RuleKind::inside: {
@@ -306,26 +304,34 @@ Signals::Raw Signals::raw(std::size_t r, std::uint64_t set, std::span<const Keyp
       for (std::size_t k : rule.keypoints) seen += keypoints[k].likelihood >= rule.floor ? 1 : 0;
       return {static_cast<double>(seen) >= rule.share * static_cast<double>(rule.keypoints.size()), 0};
     }
-    case RuleKind::moving:
-      return moving(r, set, keypoints);
     default:
       return {false, 0};
   }
 }
 
-Signals::Raw Signals::moving(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints) noexcept {
+Signals::Raw Signals::moving(std::size_t r, std::uint64_t set, std::span<const Keypoint> keypoints,
+                             std::uint8_t why) noexcept {
   const Rule& rule = rules_[r];
   History& hist = history_[r];
   const std::size_t n = rule.keypoints.size(), slots = hist.sets + 1;
-  // The oldest set of the window [set - W, set - 1] that was measured.
+  // The oldest set of the window [set - W, set - 1] that was measured, and the lowest reason of those that were not.
   std::size_t then = slots;
+  std::uint8_t gap = 0;
   for (std::size_t i = 0; i < slots; ++i) {
-    const std::uint64_t s = hist.set[i];
-    if (s == kNone || !hist.good[i] || s >= set || set - s > hist.sets) continue;
-    if (then == slots || s < hist.set[then]) then = i;
+    if (hist.set[i] == kNone) continue;
+    if (hist.set[i] >= set) {  // the sets jumped back: it begins again
+      hist.set[i] = kNone;
+      continue;
+    }
+    if (set - hist.set[i] > hist.sets) continue;
+    if (hist.why[i])
+      gap = lower(gap, hist.why[i]);
+    else if (then == slots || hist.set[i] < hist.set[then])
+      then = i;
   }
-  Raw result{false, 0};
-  if (then != slots) {
+  Raw result{false, why};
+  if (!why && then == slots) result.why = gap ? gap : std::uint8_t{1};  // with no place before, no speed is known
+  if (!why && then != slots) {
     const double seconds = static_cast<double>(set - hist.set[then]) / rate_hz_;
     const double* old = hist.xy.data() + then * n * 2;
     for (std::size_t i = 0; i < n; ++i) {
@@ -339,7 +345,7 @@ Signals::Raw Signals::moving(std::size_t r, std::uint64_t set, std::span<const K
   }
   const std::size_t slot = static_cast<std::size_t>(set % slots);
   hist.set[slot] = set;
-  hist.good[slot] = 1;
+  hist.why[slot] = why;
   double* now = hist.xy.data() + slot * n * 2;
   for (std::size_t i = 0; i < n; ++i) {
     now[2 * i] = keypoints[rule.keypoints[i]].x;

@@ -84,8 +84,11 @@ What each key holds:
   division.
 - `moving`: the window is `W = ceil(window_ms * rate_hz / 1000)` sets. Each listed keypoint's speed is its distance
   from where it was at `s'` over `(s - s') / rate_hz` s, where `s'` is the oldest set from `s - W` to `s - 1` whose
-  inputs were all measured; with none, the rule's condition is false. The median of the speeds (the mean of the two
-  middle ones for an even count) is compared with `speed * d_ref`, the reference distance now.
+  inputs were all measured. The median of the speeds (the mean of the two middle ones for an even count) is compared with
+  `speed * d_ref`, the reference distance now. **With no such set no speed is known, and the signal is not measured**, never
+  off: with the lowest reason of the window's sets, or 1 when there is none (a run's first picture, or sets that never
+  came). **A window lost only in part is judged** from the oldest set left in it. When that is only a set or two back, the points'
+  noise alone can look like a speed, and turn the rule on, not off; `on_after_ms` is what keeps that out.
 - `present` is on when the keypoints seen are at least `share * n`.
 
 ## The head
@@ -185,8 +188,8 @@ and `k_off = ceil(off_after_ms * rate_hz / 1000)`.
   in: a hold is as long in ms at every rate. It is met in a set that is judged, so at half rate up to two sets later than
   at full rate: one until the camera sees the change, one until it is due again.
 - **`moving` at a lower rate:** a set not due has no place, and a speed is always over the time between the two places it
-  is of. With a window that does not reach the camera's picture before there is never an earlier place, and "off" would say
-  what is not known.
+  is of. With a window that does not reach the camera's picture before there is never an earlier place, and it would never be
+  measured.
 - **So a time that does not reach the picture before is refused at open,** by name, as `signal.<name>.window_ms`. `Signals` is
   given how often each slot is due (the rig file's `every`), and `ceil(ms * rate_hz / 1000)` sets must be at least that: for
   `moving` its own camera's; for `for_ms`, `last_ms` and `head_turning`'s `window_ms` the smallest `every` of the face cameras,

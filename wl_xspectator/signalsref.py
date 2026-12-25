@@ -536,7 +536,7 @@ def _short_way(degrees: float) -> float:
 @dataclass
 class _History:
     sets: int  # W
-    entries: dict = field(default_factory=dict)  # set -> tuple of (x, y) of the listed keypoints
+    entries: dict = field(default_factory=dict)  # set -> (why, tuple of (x, y) of the listed keypoints): `why` 0 if measured
 
 
 class Signals:
@@ -680,23 +680,23 @@ class Signals:
         return sum(seen) >= rule.share * len(seen), 0  # present
 
     def _moving(self, r: int, set_: int, keypoints, why: int) -> tuple[bool, int]:
-        """The median speed from the oldest set of the window whose inputs were measured; none: false."""
+        """The median speed from the oldest set of the window whose inputs were measured. With none no speed is known: the
+        lowest reason in the window, or the camera's, with no picture yet."""
         rule, history = self.set.rules[r], self.history[r]
+        places = tuple((float(keypoints[k][0]), float(keypoints[k][1])) for k in rule.keypoints)
+        window = {s: e for s, e in history.entries.items() if s < set_ and set_ - s <= history.sets}
+        history.entries = {**window, set_: (why, places)}
         if why:
             return False, why
-        places = tuple((float(keypoints[k][0]), float(keypoints[k][1])) for k in rule.keypoints)
-        window = [s for s in history.entries if s < set_ and set_ - s <= history.sets]
-        result = False, 0
-        if window:
-            then = min(window)
-            seconds = (set_ - then) / self.rate_hz
-            speeds = [_distance(x, y, ox, oy) / seconds for (x, y), (ox, oy) in zip(places, history.entries[then])]
-            c, d = rule.reference
-            reference = _distance(*map(float, keypoints[c][:2]), *map(float, keypoints[d][:2]))
-            result = _median(speeds) > rule.speed * reference, 0
-        history.entries = {s: p for s, p in history.entries.items() if s < set_ and set_ - s < history.sets}
-        history.entries[set_] = places
-        return result
+        known = [s for s, (gap, _) in window.items() if not gap]
+        if not known:
+            return False, min((gap for gap, _ in window.values()), default=1)
+        then = min(known)
+        seconds = (set_ - then) / self.rate_hz
+        speeds = [_distance(x, y, ox, oy) / seconds for (x, y), (ox, oy) in zip(places, window[then][1])]
+        c, d = rule.reference
+        reference = _distance(*map(float, keypoints[c][:2]), *map(float, keypoints[d][:2]))
+        return _median(speeds) > rule.speed * reference, 0
 
     # ---- The head ----
 

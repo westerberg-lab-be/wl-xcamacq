@@ -129,7 +129,8 @@ def test_each_rule_on_a_script(tmp_path, kind):
     _follows(states, onset, end, k_on, k_off, early=SOUND_EARLY if kind in ("sound", "any") else 0, late_end=late)
     # Only a sound window the card has not covered yet, at the run's two ends, is not measured.
     assert not (states[5:-5] == NM).any()
-    assert kind in ("sound", "any") or not (states == NM).any()
+    # So is a speed in the first set, with no picture before it.
+    assert kind in ("sound", "any") or np.flatnonzero(states == NM).tolist() == ([0] if kind == "moving" else [])
 
 
 def test_a_gap_is_never_on_or_off(tmp_path):
@@ -150,6 +151,49 @@ def test_a_gap_is_never_on_or_off(tmp_path):
     assert (states[150 : 150 + k_on] == OFF).all(), "the hold starts over after a gap"
     assert states[150 + k_on] == ON
     assert (whys[states != NM] == 0).all()
+
+
+@pytest.mark.parametrize("lost, whys", [
+    ({(120, 135): 2}, 1), ({(120, 135): 3}, 2), ({(120, 135): 4}, 3), ({(120, 135): 6}, 10), ({(120, 135): "unlikely"}, 7),
+    ({(120, 135): "skipped"}, 1), ({(110, 125): 2, (125, 135): 3}, 2), ({(120, 130): 3, (130, 135): 4}, 2),
+], ids=["lost", "lamp", "model", "blocked", "likelihood", "skipped", "only the window's", "the lowest"])
+def test_a_speed_with_no_picture_before_it_is_not_measured(tmp_path, lost, whys):
+    """The body moves from 1.0 to 2.0 s, and every picture of `moving`'s whole window (100 ms, 10 sets) is lost before set 135.
+    Nothing says how fast it moves there: never "off", but not measured, with the reason its pictures were lost for."""
+    run, at_once = _run(simrig.Event("move", 1.0, 2.0)), dict(MOVING, on_after_ms=0.0, off_after_ms=0.0)
+    status, keep = np.zeros((run.sets, SLOTS), np.uint8), np.ones(run.sets, bool)
+    shoulder = sum(len(n) for n in run.names[:2]) + run.names[2].index("shoulder_l")
+    for (a, b), what in lost.items():
+        if what == "skipped":
+            keep[a:b] = False
+        elif what != "unlikely":
+            status[a:b, 2] = what
+
+    def change(inputs):
+        for (a, b), what in lost.items():
+            if what == "unlikely":
+                inputs.keypoints[a:b, shoulder, 2] = 0.1
+        for name in ("sets", "start_ns", "end_ns", "status", "keypoints", "features"):
+            setattr(inputs, name, getattr(inputs, name)[keep])
+
+    said, _, _ = _judge(tmp_path, {"moving": at_once}, run, noise_px=0.05, status=status, change=change)
+    sets = np.flatnonzero(keep)
+    state, why = (dict(zip(sets.tolist(), v[:, 0].tolist())) for v in (said.state, said.why))
+    assert (state[135], why[135]) == (NM, whys)
+    assert [state[s] for s in range(136, 146)] == [ON] * 10, "from the next picture on it is known again"
+    assert (state[0], why[0]) == (NM, 1), "and so is a run's first picture"
+
+
+def test_a_window_partly_lost_is_judged_by_what_is_left(tmp_path):
+    """Nine of the window's ten sets lost: the tenth, 10 sets back, still says how far it went. A body that moves is on at once,
+    one that does not is off. (In the next set only one set back is left, and there the noise alone is a speed: `on_after_ms`
+    is what keeps that out.)"""
+    at_once = dict(MOVING, on_after_ms=0.0, off_after_ms=0.0)
+    status = np.zeros((300, SLOTS), np.uint8)
+    status[126:135, 2] = 2
+    for events, state in (((simrig.Event("move", 1.0, 2.0),), ON), ((), OFF)):
+        said, _, _ = _judge(tmp_path / str(state), {"moving": at_once}, _run(*events), noise_px=0.05, status=status)
+        assert (said.state[135, 0], said.why[135, 0]) == (state, 0)
 
 
 @pytest.mark.parametrize("status, why", [(2, 1), (1, 1), (3, 2), (4, 3)])
@@ -196,7 +240,10 @@ def test_a_camera_not_due_keeps_its_signals(tmp_path, start):
     half, _, table = _judge(tmp_path / "half", signals, run, noise_px=0.05)
     for what in (half.state, half.why, half.changes):
         assert np.array_equal(what[1::2, :2], what[0:-1:2, :2]), "a set between changed something"
-    assert not half.why.any(), "never lost"
+    first = half.why.copy()
+    assert first[:2, 1].tolist() == [1, 1], "a speed has no picture before the first"
+    first[:2, 1] = 0
+    assert not first.any(), "never lost"
     assert half.changes[-1].tolist() == full.changes[-1].tolist() == [2, 2, 0]
     k_on, k_off = _holds(HAND)
     onset = round(start * RATE)

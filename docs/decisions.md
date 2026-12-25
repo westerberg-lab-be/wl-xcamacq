@@ -76,6 +76,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-25 | WELFARE, as a design: the clip can be left off in ordinary sessions once a method without contact gives the heart rate over a few seconds; it is then worn only when stimuli follow single beats | "Easier test" |
 | 2026-12-25 | WELFARE, as a design: the breath sensor sits in front of the nostril only, on top of the juice tube, in one shaped piece | "1, on the top of the juice tube structured tube" |
 | 2026-12-25 | Health and medication stay out of the session's record, asked a second time | "Leave it out" |
+| 2026-12-25 | The bench tests' parts go on the order list together, the heat camera too; the PI orders. The chair's motion sensor sits on the main frame near the seat, out of the animal's reach | "All at once"; "Main frame, near the seat" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

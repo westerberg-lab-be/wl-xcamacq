@@ -83,7 +83,7 @@ Software for beats and breaths starts at once, on simulated signals.
 - On the ear, not the finger, since a macaque's hands are free and strong. Insulated: no bare metal or circuit touches the skin.
 - The multitap runs on batteries, but a USB cable in it is only warned about, not prevented, and it can be strapped to the booth's ground. So the clip's insulation must be
   enough by itself, it is never worn with a USB cable or charger connected, and **a qualified person judges the electrical safety before use.**
-- **For the qualified person,** from wl-xmultitap's paper design (calculated, under review): if the insulation fails, up to 5 mA could flow between the clip's own leads through 1 kilohm of body, 5.5 mA with one more fault.
+- **For the qualified person,** from wl-xmultitap's paper design (calculated; **IN REVIEW: do not judge by these numbers yet, the final ones follow**): if the insulation fails, up to 5 mA could flow between the clip's own leads through 1 kilohm of body, 5.5 mA with one more fault.
   Isolating the clip on the board (two ways, about $7 to $20) removes any path to the hub but not that one. The board is drawn so that either can be added.
 - The ear is looked at before and after each session, and the ears take turns by day. A veterinarian sets the longest wear and the clip's force. **No paper found says how macaques take hours of daily wear.**
 - Getting used to it comes first, in short steps. A clip that comes off is put back once; then the session goes on without it.

@@ -236,12 +236,30 @@ def test_with_half_of_the_points_swapped_there_is_no_head(tmp_path):
 
 
 def test_a_face_seen_from_behind_is_no_head(tmp_path):
-    """All of left and right swapped in one camera's picture fit a head that shows it its back. Without the check for it, most of
-    these are measured, and wrong by up to 180 degrees."""
+    """All of left and right swapped in one camera's picture fit a head that shows it its back. Without the check for it, 100,
+    111 and 157 of the 300 are measured (counted with the reference), and wrong by up to 180 degrees."""
     heads = hr.random_heads(300, seed=45)
     for slot in FACES:
         drawn = swapped(noisy(heads, seed=46), (slot,), PAIRS).only((slot,))
         assert_none(fit(tmp_path, drawn))
+
+
+@pytest.mark.parametrize("slot", FACES)
+def test_the_reference_finds_no_head_seen_from_behind_either(tmp_path, monkeypatch, slot):
+    """The first 12 of the same drawings, set by set as the C++ says. At least 3 of them are refused by this check
+    alone: without it the reference measures them."""
+    drawn = swapped(noisy(hr.random_heads(300, seed=45), seed=46), (slot,), PAIRS).only((slot,))
+    drawn = dataclasses.replace(drawn, pixels=drawn.pixels[:12], seen=drawn.seen[:12], status=drawn.status[:12])
+    judge, points = reference(), hr.keypoints(drawn)
+
+    def said() -> list[tuple]:
+        return [(h.state, h.why, h.cameras, h.used, h.left_out) for h in (judge.fit(p, s) for p, s in zip(points, drawn.status))]
+    found = fit(tmp_path, drawn)
+    assert_none(found)
+    assert said() == [tuple(int(cpp[k]) for k in ("state", "why", "cameras", "used", "left_out")) for cpp in found]
+    monkeypatch.setattr(judge, "_from_behind", lambda *_: False)
+    measured = sum(state == State.OFF for state, *_ in said())
+    assert measured >= 3, "another rule refuses these, so they do not test this one"
 
 
 def test_beyond_a_nod_of_75_degrees_there_is_no_head(tmp_path):

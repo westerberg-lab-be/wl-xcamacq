@@ -55,8 +55,11 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **All seven are saved as numbers** by the sync box's computer, about 500 a second, each with its lab time.
 - **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
   signals. The recording card stays the PXIe-6353 with room for a second.
-  From the add-on board's input the delay is constant (calculated by wl-xmultitap and wl-sync, both designs still open): pulse about 1.23 ms to the recording card and 1.26 ms to the camera computer, breath probe
-  1.53 and 1.56 ms. The sensors' own delays come on top.
+  From the add-on board's input the delay is constant (CALCULATED by wl-sync, its `breakout-rev-b` at 195654d, 2026-12-26; no board exists): to the camera computer 1.26 ms for the pulse and 1.56 ms for the breath probe, up to
+  0.02 ms on top, and a slot of 0 to 10 µs that its firmware must hold constant; to the recording card about 0.03 ms less. The sensors' own delays come on top. The two outputs are insulated BNCs, each with its own filter, and no supply may ever be put on them.
+- **The camera computer's input card:** six signals, high impedance, set to ±10 V, since -5.0 V ("not measured", at or below -4.90 V) is the very edge of a ±5 V range. The planned MCC USB-1608GX is no longer made. **Proposed [call]: NI PCIe-6341.** From its maker's sheet and shop page, read
+  2026-12-26: 16 inputs, 16 bits, ±10 V, 500 kS/s over all channels together (six at 50 kS/s need 300), more than 10 GΩ, a small slot, 1,418 USD, 12 to 13 weeks. NI's Linux drivers of 2026 Q4 list Ubuntu 24.04, and those of 2021 this card family; that today's still do for this card is UNVERIFIED. The USB version is not shown to work under Linux.
+  Open: a free slot in the camera computer, where the plan has the graphics card, the camera card and the fiber card in all three.
 - **Which seven are sent** is chosen when a session opens, saved with it, and fixed until it ends. If the hub's link falls back to half speed, all seven are "not measured".
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).

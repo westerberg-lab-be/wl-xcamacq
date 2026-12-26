@@ -56,7 +56,7 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
   signals. The recording card stays the PXIe-6353 with room for a second.
   From the add-on board's input the delay is constant (calculated by wl-xmultitap and wl-sync, both designs still open): pulse about 1.23 ms to the recording card and 1.26 ms to the camera computer, breath probe
-  1.43 and 1.46 ms. The sensors' own delays come on top.
+  1.53 and 1.56 ms. The sensors' own delays come on top.
 - **Which seven are sent** is chosen when a session opens, saved with it, and fixed until it ends. If the hub's link falls back to half speed, all seven are "not measured".
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).
@@ -83,8 +83,9 @@ Software for beats and breaths starts at once, on simulated signals.
 - On the ear, not the finger, since a macaque's hands are free and strong. Insulated: no bare metal or circuit touches the skin.
 - The multitap runs on batteries, but a USB cable in it is only warned about, not prevented, and it can be strapped to the booth's ground. So the clip's insulation must be
   enough by itself, it is never worn with a USB cable or charger connected, and **a qualified person judges the electrical safety before use.**
-- **For the qualified person: there are no fault currents to judge yet.** The first figures for the add-on board were withdrawn on 2026-12-25: its review found single faults that give more (calculated, about 12 mA steady, 17 mA at first,
-  through 1 kilohm of body). wl-xmultitap removes those faults from the design first, then sends new, reviewed figures. Isolating the clip on the board stays possible.
+- **For the qualified person: two versions of the clip's circuit, reviewed on paper** (calculated, nothing measured): A fed by the hub, B with its own battery and an isolating coupler. Hand on the whole of
+  section 7 of wl-xmultitap's `docs/superpowers/specs/2026-12-25-addon-board-design.md` (its commit 7651bcd), not single figures. The person first reads the coupler's data sheet, on which version B's figures rest (UNVERIFIED).
+  After the judgment the PI chooses. **Neither version covers the current between the clip's own leads when its insulation fails, nor the other sensors**, which stay joined to the hub.
 - The ear is looked at before and after each session, and the ears take turns by day. A veterinarian sets the longest wear and the clip's force. **No paper found says how macaques take hours of daily wear.**
 - Getting used to it comes first, in short steps. A clip that comes off is put back once; then the session goes on without it.
 

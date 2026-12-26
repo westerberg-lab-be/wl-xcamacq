@@ -6,11 +6,13 @@
 #include <array>
 #include <bit>
 #include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <type_traits>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -60,6 +62,35 @@ bool name_ok(const std::string& name) noexcept {
   for (const char c : name) {
     const auto b = static_cast<unsigned char>(c);
     if (b < 0x20 || b == 0x7F || c == '/' || c == '\\') return false;
+  }
+  return true;
+}
+
+/// The shortest form of 6 digits or more, as C writes `%g`, that reads back as the same number.
+std::string number(double value) {
+  std::array<char, 40> text{};
+  for (int digits = 6;; ++digits) {
+    const auto end = std::to_chars(text.data(), text.data() + text.size(), value, std::chars_format::general, digits).ptr;
+    if (digits == 17) return {text.data(), end};
+    const auto back = nlohmann::json::parse(text.data(), end, nullptr, false);  // the largest doubles may round up to too much
+    if (back.is_number() && back.get<double>() == value) return {text.data(), end};
+  }
+}
+
+std::string json_of(const BodySettings& s) {
+  std::string out;
+  for (const auto& [name, value] : {std::pair{"slowest", s.slowest}, {"fastest", s.fastest}, {"rise_least", s.rise_least},
+                                    {"jump", s.jump}, {"quiet_ms", s.quiet_ms}, {"barcode_quiet_ms", s.barcode_quiet_ms},
+                                    {"wait_ms", s.wait_ms}})
+    out += (out.empty() ? "{\"" : ",\"") + std::string(name) + "\":" + number(value);
+  return out + "}";
+}
+
+bool settings_ok(const BodySettings& s) {
+  try {
+    check_settings(s);
+  } catch (const std::invalid_argument&) {
+    return false;
   }
   return true;
 }
@@ -191,7 +222,7 @@ Message Teller::event(const BodyEvent& e, const LabTime& lab) noexcept {
 
 // ---- The file ----
 
-SensorEntry sensor_entry(BodySensor sensor, const std::string& path, const SensorFacts& used) {
+SensorEntry sensor_entry(BodySensor sensor, const std::string& path, const SensorFacts& used, const BodySettings& settings) {
   std::ifstream in(path, std::ios::binary);
   const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   if (!in) throw FileError(path + ": cannot be read");
@@ -200,15 +231,15 @@ SensorEntry sensor_entry(BodySensor sensor, const std::string& path, const Senso
   } catch (const SensorError& e) {
     throw FileError(e.what());
   }
-  return {sensor, path.substr(path.find_last_of('/') + 1), sha256_hex(bytes)};
+  return {sensor, path.substr(path.find_last_of('/') + 1), sha256_hex(bytes), settings};
 }
 
 std::vector<std::byte> file_header(std::span<const SensorEntry> sensors) {
   if (sensors.empty() || sensors.size() > 2 || (sensors.size() == 2 && place(sensors[0].sensor) >= place(sensors[1].sensor)))
     return {};
-  nlohmann::ordered_json list = nlohmann::ordered_json::array();
+  std::string json = "{\"sensors\":[";
   for (const SensorEntry& s : sensors) {
-    if (!name_ok(s.file) || !sha_ok(s.sha256)) return {};
+    if (!name_ok(s.file) || !sha_ok(s.sha256) || !settings_ok(s.settings)) return {};
     const bool pulse = s.sensor == BodySensor::pulse;
     const auto channel = static_cast<std::size_t>(pulse ? daq::Channel::pulse : daq::Channel::breath);
     nlohmann::ordered_json one;
@@ -217,16 +248,16 @@ std::vector<std::byte> file_header(std::span<const SensorEntry> sensors) {
     one["number"] = channel;
     one["file"] = s.file;
     one["sha256"] = s.sha256;
-    list.push_back(std::move(one));
+    if (&s != sensors.data()) json += ",";
+    try {
+      json += one.dump(-1, ' ', true);
+    } catch (const nlohmann::json::exception&) {  // a name that is not UTF-8
+      return {};
+    }
+    json.back() = ',';  // the settings go in before its last brace
+    json += "\"settings\":" + json_of(s.settings) + "}";
   }
-  nlohmann::ordered_json all;
-  all["sensors"] = std::move(list);
-  std::string json;
-  try {
-    json = all.dump(-1, ' ', true);
-  } catch (const nlohmann::json::exception&) {  // a name that is not UTF-8
-    return {};
-  }
+  json += "]}";
   std::vector<std::byte> out(kFileHeaderBytes + json.size());
   std::memcpy(out.data(), kFileMagic.data(), kFileMagic.size());
   put(out.data() + 4, kVersion);

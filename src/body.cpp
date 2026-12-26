@@ -468,6 +468,8 @@ std::size_t size_of(std::int64_t n) { return static_cast<std::size_t>(n); }
 
 }  // namespace
 
+void check_settings(const BodySettings& settings) { steps_of(settings); }
+
 BodyFilter undo(const SensorFacts& facts, double wait_ms) {
   check(std::isfinite(wait_ms) && wait_ms > 0 && wait_ms <= kMsMost, "wait_ms", "is not above 0 and at most 2000");
   if (std::count(facts.zeros_hz.begin(), facts.zeros_hz.end(), 0.0) > (facts.band_low_hz > 0 ? 1 : 0))

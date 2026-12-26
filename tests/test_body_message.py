@@ -99,9 +99,14 @@ def test_the_files_header_is_as_documented():
     size = said["bytes"]
     assert said == {"magic": b"XSBF", "version": 1, "zero": 0, "bytes": size, "crc": zlib.crc32(data[16 : 16 + size])}
     assert json.loads(data[16 : 16 + size]) == {"sensors": [
-        {"sensor": "pulse", "channel": "PULSE", "number": 4, "file": "pulse é.toml", "sha256": hashlib.sha256(b"a pulse clip").hexdigest()},
+        {"sensor": "pulse", "channel": "PULSE", "number": 4, "file": "pulse é.toml", "sha256": hashlib.sha256(b"a pulse clip").hexdigest(),
+         "settings": {"slowest": 90, "fastest": 300, "rise_least": 0.2, "jump": 1, "quiet_ms": 60, "barcode_quiet_ms": 950, "wait_ms": 100}},
         {"sensor": "breath", "channel": "BREATH", "number": 5, "file": "breath.toml",
-         "sha256": hashlib.sha256(b"a breath probe").hexdigest()}]}
+         "sha256": hashlib.sha256(b"a breath probe").hexdigest(),
+         "settings": {"slowest": 10.123456789, "fastest": 90, "rise_least": 0.1 + 0.2, "jump": 1e-7, "quiet_ms": 200,
+                      "barcode_quiet_ms": 1234567 / 1024, "wait_ms": 200}}]}
+    assert b'"settings":{"slowest":90,"fastest":300,"rise_least":0.2,"jump":1,' in data
+    assert b'"slowest":10.123456789,"fastest":90,"rise_least":0.30000000000000004,"jump":1e-07,' in data
     assert (len(data) - 16 - size) == 80 * len(MESSAGES)
 
 
@@ -233,7 +238,12 @@ def test_a_damaged_file_is_refused(tmp_path):
         b.read(path)
     body = whole[16:start]
     for other in (body.replace(b":", b": ", 1), body.replace(b'"number":4', b'"number":5'), b"[]", b"{", b'{"sensors":[1]}',
-                  body.replace(b'"file":"breath.toml"', b'"file":7'), body.replace(b"breath.toml", b"a/breath.toml")):
+                  body.replace(b'"file":"breath.toml"', b'"file":7'), body.replace(b"breath.toml", b"a/breath.toml"),
+                  body.replace(b'"wait_ms":100', b'"wait_ms":100.0'), body.replace(b'"wait_ms":100', b'"wait_ms":2001'),
+                  body.replace(b'"wait_ms":100', b'"wait_ms":"100"'), body.replace(b'"wait_ms":100', b'"wait_ms":true'),
+                  body.replace(b'"wait_ms":100', b'"wait_ms":NaN'), body.replace(b',"wait_ms":100', b""),
+                  body.replace(b'"wait_ms":100', b'"wait_ms":100,"more":1'), body.replace(b'"slowest":90', b'"slowest":301')):
+        assert other != body
         path.write_bytes(struct.pack("<4sHHII", b"XSBF", 1, 0, len(other), zlib.crc32(other)) + other)
         with pytest.raises(b.FormatError, match="JSON|file"):
             b.read(path)
@@ -264,7 +274,7 @@ def test_a_message_out_of_place_is_refused_when_read(tmp_path):
 @pytest.mark.parametrize("sensors", [
     (), golden.SENSORS[::-1], golden.SENSORS[:1] * 2, *((replace(golden.SENSORS[0], **{k: v}),) for k, v in (
         ("file", ""), ("file", "a/b"), ("file", "a\\b"), ("file", "a\n"), ("file", "é" * 128), ("file", "\ud800"), ("sha256", "A" * 64),
-        ("sha256", "a" * 63)))])
+        ("sha256", "a" * 63), ("settings", tb.BREATHS)))])
 def test_a_header_that_breaks_a_rule_is_not_written(sensors):
     with pytest.raises(b.FormatError):
         b.file_header(sensors)
@@ -307,7 +317,8 @@ def test_the_file_holds_what_was_found(tmp_path, channel, facts, settings, senso
     body = tb._body(tb.HARD, 110.0)
     said, session = _saved(tmp_path, channel, body.volts, body.gaps, facts, settings, sensor_file, block_frames=frames)
     run = bodyref.BodyRef(body.volts[channel], 2000.0, facts, settings, body.volts["BARCODE_RAW"], body.gaps)
-    assert session.sensors == (b.SensorFile(b.Sensor[channel], sensor_file.name, hashlib.sha256(sensor_file.read_bytes()).hexdigest()),)
+    assert session.sensors == (b.SensorFile(b.Sensor[channel], sensor_file.name, hashlib.sha256(sensor_file.read_bytes()).hexdigest(),
+                                            settings),)
     first, *rest = session.messages
     assert (first.kind, first.why, first.time_ns, first.number) == (b.Kind.CHANGE, Why.CARD, OPENED_NS, 0)
     _assert_a_reader_finds_every_event_measured(session)
@@ -357,6 +368,34 @@ def test_an_event_goes_before_the_change_that_ends_its_millisecond(tmp_path):
     assert order == ["CARD", "NO_BARCODE", "STARTING", *["NONE", "event", "UNSTEADY"] * 2, "NONE", "event"]
     brief = [s for s in run.spans if s.why is Why.NONE and s.start_s == s.end_s]
     assert len(brief) == 2  # Python's judge says the same: measured for no time at all
+
+
+def test_the_file_alone_says_how_its_beats_were_found(tmp_path):
+    """Settings that no default holds: a second finding with what the header says gives the same beats, one with the tests' does not."""
+    body, settings = tb._body(tb.HARD, 60.0), replace(tb.HEART, slowest=71.3, rise_least=0.1 + 0.2, jump=0.7, wait_ms=123.0)
+    _, session = _saved(tmp_path, "PULSE", body.volts, body.gaps, tb.PULSE, settings, tb.PULSE_FILE)
+    assert session.sensors[0].settings == settings
+
+    def again(with_these):
+        events = bodyref.find(body.volts["PULSE"], 2000.0, tb.PULSE, with_these, body.volts["BARCODE_RAW"], body.gaps)
+        return [(tb.START_NS + round(e.found_s * 1e9)) // 1_000_000 for e in events]
+
+    kept = [m.found_ns // 1_000_000 for m in session.messages if m.kind is not b.Kind.CHANGE]
+    assert again(session.sensors[0].settings) == kept != again(tb.HEART)
+
+
+def test_every_setting_is_written_the_same_by_both_languages(tmp_path):
+    """A number of any size keeps every digit: its shortest form of 6 digits or more. C++ writes, Python reads and writes again."""
+    rng = np.random.default_rng(8)
+    volts = tb._body(seconds=0.05).volts
+    odd = [5e-324, 1e-5, 0.00012345678, 1 / 3, 999999.5, 1e6, 123456789.0, 1e15, 1e16, 2.0**70, 1.7976931348623157e308]
+    odd += (10 ** rng.uniform(-9, 9, 19)).tolist()
+    for k, value in enumerate(odd):
+        settings = replace(tb.HEART, rise_least=value, jump=odd[-1 - k], slowest=float(rng.uniform(1, 299)))
+        path = tmp_path / f"{k}.bin"
+        tb._cpp(tmp_path, "PULSE", volts, (), tb.PULSE, settings, save={
+            "path": str(path), "sensor_file": str(tb.PULSE_FILE), "run": 1, "opened_ns": OPENED_NS, "lab": LAB})
+        assert b.read(path).sensors[0].settings == settings, value  # and read refuses a header that is not as Python writes it
 
 
 def test_a_sensors_file_that_changed_since_is_refused(tmp_path):

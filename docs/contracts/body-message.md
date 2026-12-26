@@ -76,14 +76,18 @@ what a reader would.
 | 8 | `bytes` | u32 | the length of the JSON that follows |
 | 12 | `crc` | u32 | CRC-32 (zlib's) of the JSON |
 
-    {"sensors":[{"sensor":"pulse","channel":"PULSE","number":4,"file":"example-pulse.toml","sha256":"<64 hex digits>"},
-                {"sensor":"breath","channel":"BREATH","number":5,"file":"example-breath.toml","sha256":"..."}]}
+    {"sensors":[{"sensor":"pulse","channel":"PULSE","number":4,"file":"example-pulse.toml","sha256":"<64 hex digits>",
+                 "settings":{"slowest":90,"fastest":300,"rise_least":0.2,"jump":1,"quiet_ms":60,"barcode_quiet_ms":950,"wait_ms":100}},
+                {"sensor":"breath","channel":"BREATH","number":5,"file":"example-breath.toml","sha256":"...","settings":{...}}]}
 
 - **The canonical form** is the signals message's table's: ASCII, no whitespace, these keys in this order. The pulse comes before the
   breath; a sensor that is not there is not listed.
 - `channel` and `number` are the acquisition card's channel and its number among the channels (`daq::Channel`), not its place in a frame.
 - `file` is the name of the sensor's file without its folder: 1 to 255 bytes of UTF-8, no `/`, `\` or control character. `sha256` is of
   its bytes. C++ reads the file again for it (`sensor_entry`) and refuses one that no longer says what the finder was made with.
+- **`settings` is every number the finder was made with** ([the finder's settings](beats-and-breaths.md), "Finding beats and breaths"), so with
+  the sensor's file and the card's samples the finding can be made again. Settings that a finder would refuse are refused here too, written
+  or read. Each number has the fewest digits, from 6 on, that read back as the same double, in the form of C's `%g`: `90`, `0.2`, `1e-07`.
 - **Each sensor's first message is a change,** all its messages are of one `run`, and its `sequence` only rises; whatever breaks this is
   refused, written or read. A finder made anew in a session needs a file, and so a folder, of its own.
 - **Never over a finding that is there.** A second finding made later goes into a folder of its own; both writers refuse a path

@@ -115,10 +115,11 @@ struct SensorEntry {
   BodySensor sensor{};
   std::string file;    // its file's name, without its folder
   std::string sha256;  // of that file's bytes, 64 lowercase hex digits
+  BodySettings settings;
 };
-/// Reads the sensor's file for the header. Throws FileError when it cannot be read, or no longer says `used`, the facts
-/// that the `Body` was made with.
-SensorEntry sensor_entry(BodySensor sensor, const std::string& path, const SensorFacts& used);
+/// Reads the sensor's file for the header. `used` and `settings` are what the `Body` was made with. Throws FileError when the
+/// file cannot be read, or no longer says `used`.
+SensorEntry sensor_entry(BodySensor sensor, const std::string& path, const SensorFacts& used, const BodySettings& settings);
 
 /// The file's first bytes; empty if the entries break a rule of the contract.
 std::vector<std::byte> file_header(std::span<const SensorEntry> sensors);

@@ -22,14 +22,19 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from wl_xspectator import bodymsg as b  # noqa: E402
-from wl_xspectator.bodyref import Why  # noqa: E402
+from wl_xspectator.bodyref import Kind, Settings, Why  # noqa: E402
 
 FOLDER = ROOT / "tests" / "golden" / "body-v1"
 START_NS = 987_654_321_000_123  # the program's clock
 LAB_NS = 1_798_300_800_000_000_123  # the same moment in lab time
 PULSE_RUN, BREATH_RUN = 0xC0FFEE01, 0x0BADF00D
-SENSORS = (b.SensorFile(b.Sensor.PULSE, "pulse \u00e9.toml", hashlib.sha256(b"a pulse clip").hexdigest()),
-           b.SensorFile(b.Sensor.BREATH, "breath.toml", hashlib.sha256(b"a breath probe").hexdigest()))
+SENSORS = (b.SensorFile(b.Sensor.PULSE, "pulse \u00e9.toml", hashlib.sha256(b"a pulse clip").hexdigest(),
+                        Settings((Kind.BEAT,), slowest=90, fastest=300, rise_least=0.2, jump=1.0, quiet_ms=60, barcode_quiet_ms=950,
+                                 wait_ms=100)),
+           b.SensorFile(b.Sensor.BREATH, "breath.toml", hashlib.sha256(b"a breath probe").hexdigest(),
+                        # numbers that need many digits, or an exponent
+                        Settings((Kind.BREATH_IN, Kind.BREATH_OUT), slowest=10.123456789, fastest=90, rise_least=0.1 + 0.2, jump=1e-7,
+                                 quiet_ms=200, barcode_quiet_ms=1234567 / 1024, wait_ms=200)))
 
 
 def _known(m: b.Message) -> b.Message:

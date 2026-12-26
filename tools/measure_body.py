@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
-"""Times C++'s `Body` on a simulated session, block by block, and writes the record: docs/measurements/simulation/.
+"""Measures C++'s `Body` on simulated sessions and writes the record, or its tables: docs/measurements/simulation/.
 
-    nice .venv/bin/python tools/measure_body.py --machine "a laptop with ..." --out <record.md>
+    nice .venv/bin/python tools/measure_body.py --machine "a laptop with ..." --out <record.md>            # how long a block takes
+    nice .venv/bin/python tools/measure_body.py --found --machine "a laptop with ..." --out <tables.md>    # what is found, and how well
 
-The same 60 s are given `--runs` times over, in blocks of 10 ms, through `xspectator_replay --body`, which times each call of
+**Without `--found`,** its working time. The same 60 s are given `--runs` times over, in blocks of 10 ms, through `xspectator_replay --body`, which times each call of
 `block`. Of each block the shortest of all runs is kept: what the work itself takes, without what else the machine did. So this says
 nothing of how late a busy machine is. The longest block is the one in which a start's watched stretch is judged all at once.
+
+**With `--found`,** what it finds, held against the simulation's true times by the rules of `tests/test_body.py`, whose limits, sensors,
+settings and simulation these are: all invented, every number ASSUMED. It takes two minutes and more: a sensor's delay is wrong by one
+amount for a whole session, so only many sessions say whether the stated errors hold. The answers are C++'s; Python's reference is not asked. The kinds
+of session, the seeds and the ways of arriving below were set before any result.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime
+import subprocess
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,16 +31,298 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import test_body as tb  # noqa: E402
+from wl_xspectator import simbody  # noqa: E402
+from wl_xspectator.bodyref import Kind, Why  # noqa: E402
 
 SECONDS, BLOCK_MS = 60.0, 10
+
+
+# ---- What is found ---------------------------------------------------------------------------------------------------
+
+KNOWN, NEW = range(20), range(40, 60)  # the seeds the settings were chosen on (the test's), and seeds never drawn before
+CARD_BLOCK = round(tb.CARD.rate_hz * BLOCK_MS / 1000)
+LATE_MS = 5.0  # a block arrives late by an even chance of 0 to this. ASSUMED
+HELD_MS = 50.0  # and once by this, the blocks behind it with it
+HELD_EVERY_S = 20.0  # in a session of its own, so that many such moments are seen
+KINDS = {"PULSE": (Kind.BEAT,), "BREATH": (Kind.BREATH_IN, Kind.BREATH_OUT)}
+NAMES = {Kind.BEAT: "Beat", Kind.BREATH_IN: "Breath in", Kind.BREATH_OUT: "Breath out"}
+
+
+def steady(seconds: float, seed: int) -> simbody.Script:
+    """An animal at rest: one heart rate and one breath rate for the whole session, from the standard session's ranges, no large
+    movement and no juice. Chance, drift and small movement stay."""
+    rng = np.random.default_rng([seed, 21])
+    return simbody.Script(((0.0, float(rng.uniform(110, 180))),), ((0.0, float(rng.uniform(28, 50))),))
+
+
+def rising(seconds: float, seed: int) -> simbody.Script:
+    """The heart goes evenly from 110 to 200 a minute and the breath from 28 to 50, over the session; the rest as `steady`."""
+    return simbody.Script(((0.0, 110.0), (seconds, 200.0)), ((0.0, 28.0), (seconds, 50.0)))
+
+
+def restless(seconds: float, seed: int) -> simbody.Script:
+    """The standard session with large movement about every 12 s instead of every 60, as long and as strong each time."""
+    script, rng = simbody.standard(seconds, seed), np.random.default_rng([seed, 22])
+    events, t = [e for e in script.events if e.kind != "movement"], float(rng.exponential(12.0))
+    while t < seconds - 3:
+        length = float(rng.uniform(0.5, 2.5))
+        events.append(simbody.Event("movement", t, t + length, float(rng.uniform(0.3, 1.5))))
+        t += length + float(rng.exponential(12.0))
+    return replace(script, events=tuple(events))
+
+
+def _late(how: str, seed: int) -> list[int]:
+    """How late each block of a session arrives, ns."""
+    rng, n = np.random.default_rng([seed, 23]), round(tb.SECONDS * 1000 / BLOCK_MS)
+    late = np.zeros(n)
+    if "uneven" in how:
+        late = rng.uniform(0, LATE_MS, n)
+    if "once" in how:
+        late[round(rng.uniform(60, tb.SECONDS - 60) * 1000 / BLOCK_MS)] = HELD_MS
+    if how == "often":
+        late[_held(seed)] = HELD_MS
+    return tb.arrivals(late, CARD_BLOCK)
+
+
+def _held(seed: int) -> np.ndarray:
+    """The blocks held up in the session with many."""
+    at = np.arange(30.0, tb.SECONDS - 10, HELD_EVERY_S)
+    return np.round((at + np.random.default_rng([seed, 24]).uniform(0, 5, len(at))) * 1000 / BLOCK_MS).astype(int)
+
+
+def _seconds(ns) -> float:
+    return np.nan if ns is None else (ns - tb.START_NS) / 1e9
+
+
+def _judge(said: dict, kind: Kind, true: np.ndarray, script: simbody.Script) -> dict:
+    """What C++ said of one kind, against the truth. Times in ms unless they say otherwise."""
+    events = [e for e in said["events"] if e[0] == kind]
+    times, found, next_ = (np.array([_seconds(e[k]) for e in events]) for k in (2, 3, 5))
+    stated, next_stated = (np.array([np.nan if e[k] is None else e[k] for e in events]) for k in (4, 6))
+    pairs = np.array(tb._pairs(true, times, tb.REACH_S[kind]), int).reshape(-1, 2)
+    i, j = pairs[np.argsort(pairs[:, 1])].T
+    owed = tb.owed_of(true, kind, script)
+    told = ~np.isnan(next_) & (next_ < tb.SECONDS - 1)
+    out = {"true": len(true), "owed": int(owed.sum()), "found": int(owed[i].sum()), "found_all": len(i), "sent": len(events),
+           "false": len(events) - len(i), "off": (times[j] - true[i]) * 1000, "stated": stated[j],
+           "known": (found[j] - true[i]) * 1000 - tb.BASE_MS, "next_off": tb._off_ms(next_[told], true), "next_stated": next_stated[told],
+           "half_off": np.zeros(0), "half_stated": np.zeros(0), "times": times, "all_stated": stated}
+    if kind is not Kind.BREATH_OUT:  # `at` answers for beats and for breaths in
+        halves = [(_seconds(h[0]), h[1]) for h in said["halves"] if h and _seconds(h[0]) < tb.SECONDS - 1]
+        at, out["half_stated"] = (np.array(x) for x in zip(*halves))
+        out["half_off"] = tb._off_ms(at, (true[1:] + true[:-1]) / 2)
+    return out
+
+
+def _why_s(said: dict) -> np.ndarray:
+    """The seconds of the session each reason held, by its number."""
+    at = [(Why.CARD, 0.0), *((why, _seconds(ns)) for why, ns in said["changes"]), (None, tb.SECONDS)]
+    held = np.zeros(len(Why))
+    for (why, start), (_, end) in zip(at, at[1:]):
+        held[why] += end - start
+    return held
+
+
+def _run(job) -> list[tuple[str, int, dict]]:
+    """One simulated session, given to C++ once for each way of arriving."""
+    name, make, seed, ways = job
+    script = make(tb.SECONDS, seed)
+    body, pulse, breath = tb.drawn(script, seed)
+    true = {Kind.BEAT: body.beats_s, Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s}
+    out = []
+    for how in ways:
+        judged = {}
+        for (channel, kinds), facts, settings, wrong in zip(KINDS.items(), (pulse, breath), (tb.HEART, tb.BREATHS), tb.wrong_ms(seed)):
+            with tempfile.TemporaryDirectory() as folder:
+                said = tb._cpp(Path(folder), channel, body.volts, body.gaps, facts, settings, block_frames=CARD_BLOCK,
+                               late_ns=_late(how, seed))
+            for kind in kinds:
+                judged[kind] = _judge(said, kind, true[kind], script) | {"why_s": _why_s(said), "wrong": wrong,
+                                                                         "delay_error": facts.delay_error_ms}
+        out.append((name if how == "even" else how, seed, judged))
+    return out
+
+
+def _all(of: list[dict], key: str) -> np.ndarray:
+    return np.concatenate([s[key] for s in of])
+
+
+def _within(off, reach) -> float:
+    return float((np.abs(off) <= reach).mean())
+
+
+def _pct(x: float, digits: int = 1) -> str:
+    return f"{100 * x:.{digits}f}"
+
+
+def _p95(off) -> float:
+    return float(np.percentile(np.abs(off), 95))
+
+
+LIMITS = (("found, of those owed, %", "at least 95", lambda x: x >= tb.FOUND, min, lambda s, k: s["found"] / s["owed"]),
+          ("false, of those sent, %", "at most 2", lambda x: x <= tb.FALSE, max, lambda s, k: s["false"] / s["sent"]),
+          ("within 25 ms (beat), 100 ms (breath), %", "at least 95", lambda x: x >= tb.NEAR, min,
+           lambda s, k: _within(s["off"], tb.WITHIN_MS[k])),
+          ("within twice the stated error, %", "90 to 99", lambda x: tb.COVERED[0] <= x <= tb.COVERED[1], min,
+           lambda s, k: _within(s["off"], 2 * s["stated"])))
+
+
+def _together(of: list[dict]) -> dict:
+    return {k: sum(s[k] for s in of) for k in ("true", "owed", "found", "found_all", "sent", "false")} | {
+        k: _all(of, k) for k in ("off", "stated")}
+
+
+def _limits(name: str, of: dict[Kind, list[dict]], missed: list[str]) -> list[str]:
+    """All sessions of one sort together against the limits; in brackets the worst single one, and how many would miss by themselves."""
+    lines = []
+    for what, limit, holds, worst, value in LIMITS:
+        cells = []
+        for kind, sessions in of.items():
+            x = value(_together(sessions), kind)
+            if not holds(x):
+                missed.append(f"{name}, {NAMES[kind].lower()}: {what.replace(', %', '')} {_pct(x, 2)} % (limit {limit} %)")
+            alone = [value(s, kind) for s in sessions]
+            cells.append(f"{'' if holds(x) else '**MISSED** '}{_pct(x, 2)} ({_pct(worst(alone))}; {sum(not holds(a) for a in alone)})")
+        lines.append(f"| {name} | {what} | {limit} | " + " | ".join(cells) + " |")
+    return lines
+
+
+HEAD = ["| Sessions | | Limit | Beat | Breath in | Breath out |", "|---|---|---|---:|---:|---:|"]
+
+
+def _rows(sorts, rows) -> list[str]:
+    """A table with a line for each sort of session and each row's text."""
+    return ["| Sessions | | Beat | Breath in | Breath out |", "|---|---|---:|---:|---:|"] + [
+        f"| {name} | {what} | " + " | ".join(text(of[k], k) for k in Kind) + " |" for name, of in sorts for what, text in rows]
+
+
+def _moved(even: list[dict], often: list[dict], seeds) -> str:
+    """What one block held up does, over many such moments: a line of the table, for one kind."""
+    away, touched, moments = [], 0, 0
+    for a, b, seed in zip(even, often, seeds):
+        assert len(a["times"]) == len(b["times"]) and np.array_equal(a["all_stated"], b["all_stated"])
+        moved = (b["times"] - a["times"]) * 1000
+        there = moved > 0.01
+        moments += len(_held(seed))
+        touched += int(there.sum())
+        away.append(moved[there])
+    away = np.concatenate(away)
+    return f"{moments} | {touched} | {np.median(away):.1f} | {away.max():.1f} | {int((away > 10).sum())} | {int((away > 25).sum())}"
+
+
+def found_tables(machine: str) -> list[str]:
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+    ways = ("even", "uneven", "once", "uneven and once", "often")
+    sorts = [("standard, the tests' seeds", simbody.standard, KNOWN, ("even",)), ("standard, new seeds", simbody.standard, NEW, ways),
+             ("steady", steady, NEW, ("even",)), ("rising", rising, NEW, ("even",)), ("restless", restless, NEW, ("even",))]
+    jobs = [(name, make, seed, how) for name, make, seeds, how in sorts for seed in seeds]
+    with ProcessPoolExecutor(3) as pool:
+        done = [one for some in pool.map(_run, jobs) for one in some]
+    by = {}
+    for name, _, judged in done:
+        for kind, said in judged.items():
+            by.setdefault(name, {}).setdefault(kind, []).append(said)
+    new = "standard, new seeds"
+    even = [(name, by[name]) for name, *_ in sorts]
+    missed: list[str] = []
+    lines = [f"# Simulation: how well heartbeats and breaths are found, the tables ({datetime.date.today()})", "",
+             f"Written by `tools/measure_body.py --found` at commit `{commit}` on {machine}. **Simulated signals: no sensor, no card and no "
+             "animal.** What the numbers mean and what they cannot show: [the record](2026-12-26-beats-and-breaths.md).", "",
+             f"C++'s `Body` on {len(KNOWN)} sessions of {tb.SECONDS / 60:g} minutes of each sort, a card of {tb.CARD.rate_hz:g} samples a "
+             f"second, blocks of {BLOCK_MS} ms. Seeds {KNOWN[0]} to {KNOWN[-1]} are the tests', on which the settings were chosen; the new ones, "
+             f"{NEW[0]} to {NEW[-1]}, were drawn for this and for all other sorts.", "",
+             "## 1. Against the limits", "", "All sessions of a sort together; in brackets the worst single session, and how many of the "
+             f"{len(NEW)} would miss the limit by themselves. For the stated error the worst is the lowest; a session with more than 99 % misses "
+             "too. **The limits are set for the "
+             "standard session**; the other sorts are held against the same ones to compare.", "", *HEAD]
+    for name, of in even:
+        lines += _limits(name, of, missed)
+    at = len(lines)
+    lines += ["", "## 2. How many there were, and what is not owed", "", *_rows(even, [
+        ("true events", lambda of, k: f"{_together(of)['true']}"),
+        ("of them owed", lambda of, k: f"{_together(of)['owed']}"),
+        ("found, of ALL true ones, %; worst session", lambda of, k: f"{_pct(_together(of)['found_all'] / _together(of)['true'])}; "
+         f"{_pct(min(s['found_all'] / s['true'] for s in of))}"),
+        ("sent; of them false", lambda of, k: f"{_together(of)['sent']}; {_together(of)['false']}")])]
+    lines += ["", "## 3. How far off, and what is said of it", "", "Told less true, ms. The sensors' own error, which is most of it, is in it.", "",
+              *_rows(even, [
+                  ("the middle one", lambda of, k: f"{np.median(_all(of, 'off')):+.1f}"),
+                  ("95 % lie within", lambda of, k: f"{_p95(_all(of, 'off')):.1f}"),
+                  ("the furthest", lambda of, k: f"{np.abs(_all(of, 'off')).max():.0f}"),
+                  ("stated error, the middle one", lambda of, k: f"{np.median(_all(of, 'stated')):.1f}")])]
+    lines += ["", "## 4. When it is known", "", "From the true foot to the arrival of the last sample that was needed, ms, the simulated sensor's own "
+              f"delay included. Not in it: up to a block's length ({BLOCK_MS} ms here), the card's own delay, and the work.", "",
+              *_rows(even, [("half are known within; 95 % within",
+                             lambda of, k: f"{np.median(_all(of, 'known')):.0f}; {np.percentile(_all(of, 'known'), 95):.0f}")])]
+    lines += ["", "## 5. Not measured", "", "Of the whole session, %, all sessions of a sort together, by the reason said. The breath's is one for both "
+              "starts.", "", "| Sessions | Sensor | Not measured (worst session) | " + " | ".join(
+                  w.name.lower() for w in Why if w is not Why.NONE) + " |", "|---|---|---:|" + "---:|" * (len(Why) - 1)]
+    for name, of in even:
+        for sensor, kind in (("pulse", Kind.BEAT), ("breath", Kind.BREATH_IN)):
+            why = np.array([s["why_s"] for s in of[kind]]) / tb.SECONDS
+            lines.append(f"| {name} | {sensor} | {_pct(1 - why[:, 0].mean())} ({_pct(1 - why[:, 0].min())}) | " + " | ".join(
+                _pct(x) for x in why.mean(0)[1:]) + " |")
+    lines += ["", "## 6. The next one, foretold", "", "`next`: the first foot still to come when an event is found, against the nearest true one. `at(0.5)`: the "
+              "moment half way between two feet, asked for when an event is found; it is not given for breaths out.", "", *_rows(even, [
+                  ("`next`: 95 % lie within, ms", lambda of, k: f"{_p95(_all(of, 'next_off')):.0f}"),
+                  ("its stated error, the middle one, ms", lambda of, k: f"{np.median(_all(of, 'next_stated')):.0f}"),
+                  ("within twice the stated error, %; worst session", lambda of, k: f"{_pct(_within(_all(of, 'next_off'), 2 * _all(of, 'next_stated')))}; "
+                   f"{_pct(min(_within(s['next_off'], 2 * s['next_stated']) for s in of))}"),
+                  ("`at(0.5)`: 95 % lie within, ms; within twice the stated, %", lambda of, k: "–" if k is Kind.BREATH_OUT else
+                   f"{_p95(_all(of, 'half_off')):.0f}; {_pct(_within(_all(of, 'half_off'), 2 * _all(of, 'half_stated')))}")])]
+
+    def rests(times: float):
+        """Coverage were the sensors' true delays wrong by `times` what they are in the simulation; ARITHMETIC on the same events."""
+        def text(of, k):
+            return _pct(float(np.concatenate([np.abs(s["off"] + (times - 1) * s["wrong"]) <= 2 * s["stated"] for s in of]).mean()))
+        return text
+
+    def noise_alone(of, k):
+        return _pct(float(np.concatenate([np.abs(s["off"] - s["wrong"]) <= 2 * np.sqrt(np.maximum(s["stated"] ** 2 - s["delay_error"] ** 2, 0))
+                                          for s in of]).mean()))
+    lines += ["", "## 7. What the stated error stands on", "", "Within twice the stated error, %, worked out from the same events (ARITHMETIC): the simulated "
+              "sensors' delays are wrong by as much as their files say (5 ms and 25 ms, one standard deviation, both ASSUMED).", "", *_rows([(new, by[new])], [
+                  ("as simulated", rests(1)), ("were the delays exact, with the same stated error", rests(0)),
+                  ("were they exact, and only the noise's part stated", noise_alone),
+                  ("were they wrong by 1.5 times what the files say", rests(1.5)),
+                  ("by twice what the files say", rests(2))])]
+    lines += ["", "## 8. Blocks that arrive unevenly", "", f"The new standard sessions again. *Uneven*: each block late by an even chance of 0 to {LATE_MS:g} ms (ASSUMED). "
+              f"*Once*: one block of the session late by {HELD_MS:g} ms, and those behind it at the same moment. The card's delay is not stated, so what "
+              "is late on average is in the times.", "", *HEAD]
+    for name, how in (("even", new), *((h, h) for h in ways[1:4])):
+        lines += _limits(name, by[how], missed)
+    arriving = [("even", by[new]), *((h, by[h]) for h in ways[1:4])]
+    lines += ["", *_rows(arriving, [
+        ("told less true: the middle one; 95 % within, ms", lambda of, k: f"{np.median(_all(of, 'off')):+.1f}; {_p95(_all(of, 'off')):.1f}"),
+        ("stated error, the middle one, ms", lambda of, k: f"{np.median(_all(of, 'stated')):.2f}"),
+        (f"within twice it, %, were {LATE_MS / 2:g} ms, the mean lateness when uneven, taken off (ARITHMETIC)", lambda of, k: _pct(
+            _within(_all(of, "off") - LATE_MS / 2, 2 * _all(of, "stated")), 2) if of is not by[new][k] and of is not by["once"][k] else "–"),
+        ("half are known within; 95 % within, ms", lambda of, k: f"{np.median(_all(of, 'known')):.0f}; {np.percentile(_all(of, 'known'), 95):.0f}"),
+        ("`next`: 95 % within, ms; within twice the stated, %", lambda of, k: f"{_p95(_all(of, 'next_off')):.0f}; "
+         f"{_pct(_within(_all(of, 'next_off'), 2 * _all(of, 'next_stated')))}")])]
+    lines += ["", "What the arrival alone moves, the same events told evenly and not, ms:", "", *_rows(arriving[1:], [
+        ("mean; one standard deviation; the most", lambda of, k: "{0:.2f}; {1:.2f}; {2:.1f}".format(*(lambda m: (m.mean(), m.std(), m.max()))(
+            np.concatenate([b["times"] - a["times"] for a, b in zip(by[new][k], of)]) * 1000)))])]
+    lines += ["", f"One block held up by {HELD_MS:g} ms, seen many times: one about every {HELD_EVERY_S:g} s, all others even. No event was lost or added, and no "
+              "stated error changed.", "", "| | Blocks held up | Events moved | By, the middle one, ms | The most, ms | By over 10 ms | By over 25 ms |",
+              "|---|---:|---:|---:|---:|---:|---:|", *(f"| {NAMES[k]} | {_moved(by[new][k], by['often'][k], NEW)} |" for k in Kind)]
+    lines[at:at] = ["", "**Missed, in this section or section 8:**" + ("" if missed else " none."), *([""] if missed else []), *(f"- {m}" for m in missed)]
+    return lines
+
+
+# ---- How long it takes -----------------------------------------------------------------------------------------------
 
 
 def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ask.add_argument("--machine", required=True, help="the kind of machine, never its name")
+    ask.add_argument("--found", action="store_true", help="what is found and how well, not how long it takes")
     ask.add_argument("--runs", type=int, default=20)
     ask.add_argument("--out", type=Path, required=True)
     args = ask.parse_args()
+    if args.found:
+        args.out.write_text("\n".join(found_tables(args.machine)) + "\n")
+        return
     lines = [f"# Simulation: how long `Body` takes a block ({datetime.date.today()})", "",
              f"**Not the rig's: {args.machine}, in ordinary use, on simulated signals.** Written by `tools/measure_body.py --runs "
              f"{args.runs}`: {SECONDS:g} s in blocks of {BLOCK_MS} ms, each block's shortest time of {args.runs} runs. It says what the "

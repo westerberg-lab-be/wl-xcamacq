@@ -328,6 +328,8 @@ int say_body(std::map<std::string, std::string>& args) {
   const auto setting = [&](const char* key) { return set.at(key).get<double>(); };
   const BodySettings settings{setting("slowest"),  setting("fastest"),          setting("rise_least"), setting("jump"),
                               setting("quiet_ms"), setting("barcode_quiet_ms"), setting("wait_ms")};
+  // How much later than evenly each of the card's blocks arrived, ns; none given: not at all.
+  const auto late_ns = ask.value("late_ns", std::vector<std::int64_t>{});
   const auto gaps = ask.at("gaps").get<std::vector<std::array<std::uint64_t, 2>>>();
 
   daq::FileDaq card(ask.at("daq").get<std::string>());
@@ -350,7 +352,7 @@ int say_body(std::map<std::string, std::string>& args) {
     const json& save = ask.at("save");
     const BodySensor sensor = pulse ? BodySensor::pulse : BodySensor::breath;
     const std::vector<bodymsg::SensorEntry> entries{
-        bodymsg::sensor_entry(sensor, save.at("sensor_file").get<std::string>(), f)};
+        bodymsg::sensor_entry(sensor, save.at("sensor_file").get<std::string>(), f, settings)};
     kept.emplace(save.at("path").get<std::string>(), entries);
     teller.emplace(sensor, save.at("run").get<std::uint32_t>(), !card.facts().delay_ms);
     const json& both = save.at("lab");
@@ -375,6 +377,7 @@ int say_body(std::map<std::string, std::string>& args) {
     const daq::Next next = card.next(std::chrono::nanoseconds(0));
     const auto* b = std::get_if<daq::Block>(&next);
     if (!b) break;
+    const std::int64_t late = late_ns.empty() ? 0 : late_ns.at(b->index);
     // What lies between the gaps, each piece a block that arrived with its own last sample.
     std::uint64_t from = b->first_sample;
     const std::uint64_t end = from + b->frames;
@@ -390,7 +393,7 @@ int say_body(std::map<std::string, std::string>& args) {
       }
       const auto frames = static_cast<std::uint32_t>(to - from);
       feed({b->index, from,
-            b->arrived_ns - daq::sample_ns(end - 1, card.facts().rate_hz) + daq::sample_ns(to - 1, card.facts().rate_hz),
+            b->arrived_ns + late - daq::sample_ns(end - 1, card.facts().rate_hz) + daq::sample_ns(to - 1, card.facts().rate_hz),
             frames, b->samples.subspan((from - b->first_sample) * width, frames * width)});
       from = to;
     }

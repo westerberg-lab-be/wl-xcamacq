@@ -649,6 +649,29 @@ def test_the_cards_delay_is_taken_off_or_the_times_are_said_to_be_arrivals(tmp_p
         assert got[8] is (delay_ms is None)
 
 
+def arrivals(late_ms, block_frames: int, card=CARD) -> list[int]:
+    """How much later than evenly each block arrives, ns, when block k is held up by `late_ms[k]`: never before the one ahead of it."""
+    block_ns = block_frames / card.rate_hz * 1e9
+    even = np.arange(len(late_ms)) * block_ns
+    return np.round(np.maximum.accumulate(even + np.asarray(late_ms) * 1e6) - even).astype(np.int64).tolist()
+
+
+@pytest.mark.parametrize("channel, facts, settings", [("PULSE", PULSE, HEART), ("BREATH", BREATH, BREATHS)])
+def test_blocks_that_arrive_unevenly_move_the_times_and_nothing_else(tmp_path, channel, facts, settings):
+    """The times follow the arrival, as sound's do: by no more than the lateness, and the stated error does not know of it."""
+    body = _body(seconds=60.0)
+    late = np.random.default_rng(4).uniform(0, 5, 6000)
+    late[3000] = 50.0
+    even = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20)
+    uneven = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20, late_ns=arrivals(late, 20))
+    moved = np.array([(b[2] - a[2]) / 1e6 for a, b in zip(even["events"], uneven["events"])])
+    assert len(even["events"]) == len(uneven["events"]) > 20
+    told = [[(e[0], e[1], e[4], e[6], e[7], e[9]) for e in said["events"]] for said in (even, uneven)]
+    assert told[0] == told[1]  # number, stated errors, period
+    held = np.array([abs(e[2] - START_NS - 30.0e9) < 0.1e9 for e in even["events"]])
+    assert moved.min() >= -0.001 and moved[~held].max() <= 5.001 and moved.max() <= 50.001 and moved[~held].std() > 0.5
+
+
 @pytest.mark.parametrize("facts, wait", [(PULSE, 100), (BREATH, 200)])
 def test_both_languages_make_the_same_filter(tmp_path, facts, wait):
     body = _body(seconds=0.1)
@@ -682,20 +705,38 @@ def _pairs(true, sent, reach):
     return pairs
 
 
+BASE_MS = 100.0  # added to both sensors' delays, so that no true one is below 0
+
+
+def wrong_ms(seed: int) -> tuple[float, float]:
+    """By how much the pulse's and the breath's true delay differ from their files, ms: as much as the files say. Over 20 seeds a
+    normal distribution with the file's `delay_error_ms`, taken at 20 even steps, so that no luck of the draw decides."""
+    return tuple(NormalDist().inv_cdf(((seed * step) % SEEDS + 0.5) / SEEDS) * facts.delay_error_ms
+                 for step, facts in ((7, PULSE), (3, BREATH)))
+
+
+def drawn(script: Script, seed: int) -> tuple[simbody.Body, bodyref.SensorFacts, bodyref.SensorFacts]:
+    """A session of `SECONDS` with sensors that are wrong by `wrong_ms`, and what the finder is given as their files."""
+    pulse, breath = (replace(f, delay_ms=f.delay_ms + BASE_MS) for f in (PULSE, BREATH))
+    truly = (replace(f, delay_ms=f.delay_ms + wrong) for f, wrong in zip((pulse, breath), wrong_ms(seed)))
+    return _body(script, SECONDS, seed, *truly), pulse, breath
+
+
+def owed_of(true: np.ndarray, kind: Kind, script: Script) -> np.ndarray:
+    """Which true events are owed: all but the first nine, those of the last two seconds, which may be found after the end, and
+    for a breath those from a drop of juice to the ninth after it dried, which the contract does not send."""
+    owed = (np.arange(len(true)) >= START) & (true < SECONDS - 2.0)
+    for e in script.events:
+        if e.kind == "juice" and kind is not Kind.BEAT:
+            dry = int(np.searchsorted(true, e.end_s))
+            owed &= (true < e.start_s - 0.5) | (np.arange(len(true)) >= dry + START)
+    return owed
+
+
 def _session(seed: int) -> dict:
-    """One seed's standard session: for each kind its counts, how far each found event was off, and its stated error.
-
-    The sensors' files are wrong by as much as they say: over the seeds, the true delay lies about the file's as a normal
-    distribution with the file's `delay_error_ms`, taken at 20 even steps, so that no luck of the draw decides."""
-
-    def missed(step):
-        return NormalDist().inv_cdf(((seed * step) % SEEDS + 0.5) / SEEDS)
-
+    """One seed's standard session: for each kind its counts, how far each found event was off, and its stated error."""
     script = simbody.standard(SECONDS, seed)
-    base = 100.0  # ms, added to both so that no true delay is below 0
-    pulse, breath = (replace(f, delay_ms=f.delay_ms + base) for f in (PULSE, BREATH))
-    body = _body(script, SECONDS, seed, replace(pulse, delay_ms=pulse.delay_ms + missed(7) * pulse.delay_error_ms),
-                 replace(breath, delay_ms=breath.delay_ms + missed(3) * breath.delay_error_ms))
+    body, pulse, breath = drawn(script, seed)
     out = {}
     code = body.volts["BARCODE_RAW"]
     for channel, facts, settings, kinds in (
@@ -707,17 +748,13 @@ def _session(seed: int) -> dict:
         for kind, true in kinds.items():
             events = [e for e in run.events if e.kind is kind]
             pairs = _pairs(true, [e.time_s for e in events], REACH_S[kind])
-            owed = (np.arange(len(true)) >= START) & (true < SECONDS - 2.0)  # the last may be found after the end
-            for e in script.events:
-                if e.kind == "juice" and kind is not Kind.BEAT:  # by the contract not measured until eight more came
-                    dry = int(np.searchsorted(true, e.end_s))
-                    owed &= (true < e.start_s - 0.5) | (np.arange(len(true)) >= dry + START)
+            owed = owed_of(true, kind, script)
             halves = [said for k, said in run.halves if k is kind and said is not None and said.time_s < SECONDS - 1]
             told = [e for e in events if e.next_s is not None and e.next_s < SECONDS - 1]
             out[kind] = {
                 "owed": int(owed.sum()), "found": sum(bool(owed[i]) for i, _ in pairs), "sent": len(events),
                 "false": len(events) - len(pairs), "cpp_ns": furthest, "off": [(events[j].time_s - true[i]) * 1000 for i, j in pairs],
-                "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - base / 1000 for e in events],
+                "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - BASE_MS / 1000 for e in events],
                 "next_off": _off_ms([e.next_s for e in told], true).tolist(), "next_stated": [e.next_error_ms for e in told],
                 "ahead": [round((e.next_s - e.time_s) / (e.period_ms / 1000)) for e in told],
                 "half_off": _off_ms([h.time_s for h in halves], (true[1:] + true[:-1]) / 2).tolist(),

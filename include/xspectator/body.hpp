@@ -58,6 +58,9 @@ struct BodyChange {
   bool operator==(const BodyChange&) const = default;
 };
 
+/// Throws std::invalid_argument naming the setting that cannot be, as `Body` does.
+void check_settings(const BodySettings& settings);
+
 struct Predicted {
   std::int64_t time_ns = 0;
   float error_ms = 0;

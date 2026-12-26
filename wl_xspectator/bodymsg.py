@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
 
-from wl_xspectator.bodyref import Why
+from wl_xspectator.bodyref import Kind as Found
+from wl_xspectator.bodyref import Settings, Why
 from wl_xspectator.message import UNKNOWN_ERROR
 
 MAGIC, FILE_MAGIC = b"XSBM", b"XSBF"
@@ -65,6 +66,10 @@ class Sensor(IntEnum):
 
 #: Each sensor's channel of the acquisition card, and its number among the card's channels.
 CHANNELS = {Sensor.PULSE: ("PULSE", 4), Sensor.BREATH: ("BREATH", 5)}
+#: What each sensor's finder looks for.
+KINDS = {Sensor.PULSE: (Found.BEAT,), Sensor.BREATH: (Found.BREATH_IN, Found.BREATH_OUT)}
+#: The finder's settings in the file's header, in this order.
+SETTINGS = ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms", "wait_ms")
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,7 @@ class SensorFile:
     sensor: Sensor
     file: str  # its file's name, without its folder
     sha256: str  # of that file's bytes
+    settings: Settings  # what the finder was made with
 
 
 @dataclass(frozen=True)
@@ -169,6 +175,11 @@ class Session:
     sensors: tuple[SensorFile, ...]
     messages: tuple[Message, ...]
     missing: int  # how many messages the sequence numbers say were made between these and are not here
+
+
+def _number(value: float) -> str:
+    """The shortest form of 6 digits or more, as C writes `%g`, that reads back as the same number."""
+    return next(text for digits in range(6, 18) if float(text := f"{value:.{digits}g}") == value)
 
 
 def _header_json(sensors: Sequence[SensorFile]) -> bytes:
@@ -183,15 +194,24 @@ def _header_json(sensors: Sequence[SensorFile]) -> bytes:
             size = 0
         _require(0 < size <= MAX_FILE_NAME_BYTES and not any(c < " " or c in "\x7f/\\" for c in s.file), f"file {s.file!r}")
         _require(len(s.sha256) == 64 and set(s.sha256) <= set("0123456789abcdef"), f"sha256 {s.sha256!r}")
+        _require(s.settings.kinds == KINDS[s.sensor], f"the settings of the sensor {s.sensor.name} are another's")
         channel, number = CHANNELS[s.sensor]
-        entries.append({"sensor": s.sensor.name.lower(), "channel": channel, "number": number, "file": s.file, "sha256": s.sha256})
-    return json.dumps({"sensors": entries}, ensure_ascii=True, separators=(",", ":")).encode()
+        entry = json.dumps({"sensor": s.sensor.name.lower(), "channel": channel, "number": number, "file": s.file, "sha256": s.sha256},
+                           ensure_ascii=True, separators=(",", ":"))
+        settings = ",".join(f'"{name}":{_number(getattr(s.settings, name))}' for name in SETTINGS)
+        entries.append(f'{entry[:-1]},"settings":{{{settings}}}}}')
+    return f'{{"sensors":[{",".join(entries)}]}}'.encode()
 
 
 def file_header(sensors: Sequence[SensorFile]) -> bytes:
     """The file's first bytes."""
     body = _header_json(sensors)
     return _FILE.pack(FILE_MAGIC, VERSION, 0, len(body), zlib.crc32(body)) + body
+
+
+def _sensor(e: dict) -> SensorFile:
+    sensor = Sensor[e["sensor"].upper()]
+    return SensorFile(sensor, e["file"], e["sha256"], Settings(KINDS[sensor], **{k: float(v) for k, v in e["settings"].items()}))
 
 
 def _read_header(data: bytes, path) -> tuple[tuple[SensorFile, ...], int]:
@@ -208,9 +228,9 @@ def _read_header(data: bytes, path) -> tuple[tuple[SensorFile, ...], int]:
         raise CutShort(f"{path}: cut short, inside its header", None)
     _require(zlib.crc32(body) == crc, f"{path}: the checksum is not the header's")
     try:
-        sensors = tuple(SensorFile(Sensor[e["sensor"].upper()], e["file"], e["sha256"]) for e in json.loads(body)["sensors"])
+        sensors = tuple(_sensor(e) for e in json.loads(body)["sensors"])
         same = _header_json(sensors) == body
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
         raise FormatError(f"{path}: the header's JSON is not the contract's: {e}") from None
     _require(same, f"{path}: the header's JSON is not in its canonical form")
     return sensors, _FILE.size + size

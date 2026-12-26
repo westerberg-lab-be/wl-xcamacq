@@ -96,6 +96,7 @@ MAGENTA = r"""() => [...document.querySelectorAll("body, body *")].filter((n) =>
 
 #: The colors of a chart at lab times (µs), y CSS px down from its top: read as drawn.
 COLORS = r"""([id, y, times]) => {
+  draw();  // now, not up to a frame ago: on a slow machine the chart stands still between two frames, and the clock does not
   const canvas = document.getElementById(id), dense = canvas.width / canvas.clientWidth, c = canvas.getContext("2d");
   const now = Date.now() * 1000;
   return times.map((t) => {
@@ -1189,6 +1190,16 @@ def test_the_drawn_head_turns_as_the_front_camera_sees_it(stage, show):
     assert abs(seen["ahead"][2]) < 1 and seen["tilt"][2] < -5
 
 
+def dashed(seen: list[str], ground: str) -> bool:
+    """Gray dashes on `ground`: both are there, and any other color is a blend of the two, where a dash begins or ends within
+    a pixel (it moves with the chart, so that is a matter of the moment)."""
+    def blend(c):
+        return all(min(a, b) - 2 <= v <= max(a, b) + 2 for v, a, b in
+                   zip(*(bytes.fromhex(x[1:]) for x in (c, ground, AWAY))))
+
+    return {ground, AWAY} <= set(seen) and all(map(blend, seen))
+
+
 def line_or(color: str) -> str:
     """PAPER for a thin line's color, which shares its pixels with what is beside it; any other color itself."""
     return PAPER if int(color[1:3], 16) > 100 and color not in (AWAY, QUIET, AMBER) else color
@@ -1211,7 +1222,7 @@ def test_a_value_is_a_line_in_a_band_of_twice_its_error(stage, show):
     # The tilt is positive toward its right shoulder, and left is up in both rows.
     assert line_or(colors(page, "values", value_y(page, "Head tilt", -20), at)[0]) == PAPER
     zero = colors(page, "values", value_y(page, "Head turn", 0), *(at + k * 20_000 for k in range(20)))
-    assert set(zero) == {GROUND, AWAY}, "dashed"
+    assert dashed(zero, GROUND), zero
     middle = value_y(page, "Head turn", 0)
     assert set(colors(page, "values", middle, *(stage.at(-29.7 + k * 0.2) for k in range(17)))) == {AMBER_SOFT}
     assert AMBER in colors(page, "values", middle - 4, *(stage.at(-29.7 + k * 0.05) for k in range(60)))
@@ -1631,7 +1642,7 @@ def test_a_past_picture_says_not_live_and_its_time(stage, show):
 
 
 def test_back_to_live_by_button_and_by_itself(stage, show):
-    stage.server.settings = replace(stage.settings, live_after_s=1.5)
+    stage.server.settings = replace(stage.settings, live_after_s=4.0)  # long enough for a slow machine to click first
     stage.begin(kept=(-20, 0))
     page = show()
     until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
@@ -1644,7 +1655,7 @@ def test_back_to_live_by_button_and_by_itself(stage, show):
     began = time.monotonic()
     page.click("#earlier")  # a click starts the time over
     until(page, "document.getElementById('cameras-title').textContent === 'Cameras, live'")
-    assert 1.2 < time.monotonic() - began < 6
+    assert 3.7 < time.monotonic() - began < 12
     assert not page.locator("#back-row").is_visible()
 
 

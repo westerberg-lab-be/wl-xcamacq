@@ -1,6 +1,6 @@
 # Simulation: how well heartbeats and breaths are found, the tables (2026-12-26)
 
-Written by `tools/measure_body.py --found` at commit `d6dfa51e2b75` on a laptop (Apple M3 Max). **Simulated signals: no sensor, no card and no animal.** What the numbers mean and what they cannot show: [the record](2026-12-26-beats-and-breaths.md).
+Written by `tools/measure_body.py --found` at commit `a60ba7f0f3d4` on a laptop (Apple M3 Max). **Simulated signals: no sensor, no card and no animal.** What the numbers mean and what they cannot show: [the record](2026-12-26-beats-and-breaths.md).
 
 C++'s `Body` on 20 sessions of 10 minutes of each sort, a card of 2000 samples a second, blocks of 10 ms. Seeds 0 to 19 are the tests', on which the settings were chosen; the new ones, 40 to 59, were drawn for this and for all other sorts.
 
@@ -39,8 +39,6 @@ All sessions of a sort together; in brackets the worst single session, and how m
 - restless, beat: false, of those sent 2.24 % (limit at most 2 %)
 - restless, breath in: false, of those sent 2.15 % (limit at most 2 %)
 - restless, breath out: within twice the stated error 89.70 % (limit 90 to 99 %)
-- uneven, breath out: within twice the stated error 89.92 % (limit 90 to 99 %)
-- uneven and once, breath out: within twice the stated error 89.92 % (limit 90 to 99 %)
 
 ## 2. How many there were, and what is not owed
 
@@ -164,7 +162,7 @@ Within twice the stated error, %, worked out from the same events (ARITHMETIC): 
 
 ## 8. Blocks that arrive unevenly
 
-The new standard sessions again. *Uneven*: each block late by an even chance of 0 to 5 ms (ASSUMED). *Once*: one block of the session late by 50 ms, and those behind it at the same moment. The card's delay is not stated, so what is late on average is in the times.
+The new standard sessions again. *Uneven*: each block late by an even chance of 0 to 5 ms (ASSUMED). *Once*: one block of the session late by 50 ms, and those behind it at the same moment. The samples are placed by the card's own count, which the least late blocks tie to the program's clock.
 
 | Sessions | | Limit | Beat | Breath in | Breath out |
 |---|---|---|---:|---:|---:|
@@ -172,54 +170,57 @@ The new standard sessions again. *Uneven*: each block late by an even chance of 
 | even | false, of those sent, % | at most 2 | 0.37 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
 | even | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.76 (99.4; 0) | 99.59 (98.8; 0) | 99.78 (99.4; 0) |
 | even | within twice the stated error, % | 90 to 99 | 94.62 (33.7; 13) | 94.83 (55.7; 12) | 91.35 (9.2; 14) |
-| uneven | found, of those owed, % | at least 95 | 96.74 (93.5; 2) | 98.44 (95.2; 0) | 98.43 (94.9; 1) |
-| uneven | false, of those sent, % | at most 2 | 0.36 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
-| uneven | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.79 (99.4; 0) | 99.59 (98.8; 0) | 99.75 (99.4; 0) |
-| uneven | within twice the stated error, % | 90 to 99 | 93.30 (32.1; 14) | 94.59 (45.4; 13) | **MISSED** 89.92 (6.9; 14) |
+| uneven | found, of those owed, % | at least 95 | 96.73 (93.5; 2) | 98.44 (95.2; 0) | 98.43 (94.9; 1) |
+| uneven | false, of those sent, % | at most 2 | 0.37 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
+| uneven | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.77 (99.4; 0) | 99.59 (98.8; 0) | 99.78 (99.4; 0) |
+| uneven | within twice the stated error, % | 90 to 99 | 94.70 (36.2; 13) | 94.86 (56.6; 12) | 91.32 (9.2; 14) |
 | once | found, of those owed, % | at least 95 | 96.73 (93.5; 2) | 98.44 (95.2; 0) | 98.43 (94.9; 1) |
 | once | false, of those sent, % | at most 2 | 0.37 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
 | once | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.76 (99.4; 0) | 99.59 (98.8; 0) | 99.78 (99.4; 0) |
 | once | within twice the stated error, % | 90 to 99 | 94.62 (33.7; 13) | 94.83 (55.7; 12) | 91.35 (9.2; 14) |
-| uneven and once | found, of those owed, % | at least 95 | 96.74 (93.5; 2) | 98.44 (95.2; 0) | 98.43 (94.9; 1) |
-| uneven and once | false, of those sent, % | at most 2 | 0.36 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
-| uneven and once | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.78 (99.4; 0) | 99.59 (98.8; 0) | 99.75 (99.4; 0) |
-| uneven and once | within twice the stated error, % | 90 to 99 | 93.28 (32.1; 14) | 94.60 (45.4; 13) | **MISSED** 89.92 (6.9; 14) |
+| uneven and once | found, of those owed, % | at least 95 | 96.73 (93.5; 2) | 98.44 (95.2; 0) | 98.43 (94.9; 1) |
+| uneven and once | false, of those sent, % | at most 2 | 0.37 (0.8; 0) | 0.34 (1.0; 0) | 0.39 (1.2; 0) |
+| uneven and once | within 25 ms (beat), 100 ms (breath), % | at least 95 | 99.77 (99.4; 0) | 99.59 (98.8; 0) | 99.78 (99.4; 0) |
+| uneven and once | within twice the stated error, % | 90 to 99 | 94.70 (36.2; 13) | 94.86 (56.6; 12) | 91.32 (9.2; 14) |
 
 | Sessions | | Beat | Breath in | Breath out |
 |---|---|---:|---:|---:|
 | even | told less true: the middle one; 95 % within, ms | -1.2; 10.4 | -0.3; 50.6 | +13.6; 58.4 |
 | even | stated error, the middle one, ms | 5.08 | 25.20 | 25.36 |
-| even | within twice it, %, were 2.5 ms, the mean lateness when uneven, taken off (ARITHMETIC) | – | – | – |
 | even | half are known within; 95 % within, ms | 145; 155 | 310; 356 | 382; 445 |
 | even | `next`: 95 % within, ms; within twice the stated, % | 38; 93.4 | 397; 92.6 | 304; 92.3 |
-| uneven | told less true: the middle one; 95 % within, ms | +1.4; 10.9 | +2.4; 51.2 | +16.2; 60.9 |
+| uneven | told less true: the middle one; 95 % within, ms | -1.1; 10.3 | -0.2; 50.5 | +13.7; 58.5 |
 | uneven | stated error, the middle one, ms | 5.08 | 25.20 | 25.36 |
-| uneven | within twice it, %, were 2.5 ms, the mean lateness when uneven, taken off (ARITHMETIC) | 93.60 | 94.92 | 91.26 |
-| uneven | half are known within; 95 % within, ms | 147; 158 | 312; 358 | 385; 448 |
-| uneven | `next`: 95 % within, ms; within twice the stated, % | 38; 93.5 | 396; 92.6 | 304; 92.3 |
+| uneven | half are known within; 95 % within, ms | 145; 155 | 310; 356 | 382; 445 |
+| uneven | `next`: 95 % within, ms; within twice the stated, % | 38; 93.4 | 397; 92.6 | 304; 92.3 |
 | once | told less true: the middle one; 95 % within, ms | -1.2; 10.4 | -0.3; 50.6 | +13.6; 58.4 |
 | once | stated error, the middle one, ms | 5.08 | 25.20 | 25.36 |
-| once | within twice it, %, were 2.5 ms, the mean lateness when uneven, taken off (ARITHMETIC) | – | – | – |
 | once | half are known within; 95 % within, ms | 145; 155 | 310; 356 | 382; 445 |
 | once | `next`: 95 % within, ms; within twice the stated, % | 38; 93.4 | 397; 92.6 | 304; 92.3 |
-| uneven and once | told less true: the middle one; 95 % within, ms | +1.4; 10.9 | +2.4; 51.2 | +16.2; 60.9 |
+| uneven and once | told less true: the middle one; 95 % within, ms | -1.1; 10.3 | -0.2; 50.5 | +13.7; 58.5 |
 | uneven and once | stated error, the middle one, ms | 5.08 | 25.20 | 25.36 |
-| uneven and once | within twice it, %, were 2.5 ms, the mean lateness when uneven, taken off (ARITHMETIC) | 93.58 | 94.93 | 91.26 |
-| uneven and once | half are known within; 95 % within, ms | 147; 158 | 312; 358 | 385; 448 |
-| uneven and once | `next`: 95 % within, ms; within twice the stated, % | 38; 93.5 | 396; 92.6 | 304; 92.3 |
+| uneven and once | half are known within; 95 % within, ms | 145; 155 | 310; 356 | 382; 445 |
+| uneven and once | `next`: 95 % within, ms; within twice the stated, % | 38; 93.4 | 397; 92.6 | 304; 92.3 |
 
-What the arrival alone moves, the same events told evenly and not, ms:
+What the arrival alone moves, the same events told evenly and not. *Often*: one block about every 20 s late by 50 ms, 560 in all. *Card slow* and *fast*: its clock runs 100 ppm behind or ahead of the program's, and the blocks are uneven; off is then from where the event truly was on the program's clock. No event was lost or added, and no stated error changed.
 
-| Sessions | | Beat | Breath in | Breath out |
-|---|---|---:|---:|---:|
-| uneven | mean; one standard deviation; the most | 2.58; 1.39; 5.0 | 2.59; 1.39; 5.0 | 2.59; 1.38; 5.0 |
-| once | mean; one standard deviation; the most | 0.00; 0.24; 40.7 | 0.01; 0.53; 43.1 | 0.00; 0.00; 0.0 |
-| uneven and once | mean; one standard deviation; the most | 2.59; 1.47; 50.0 | 2.59; 1.50; 49.9 | 2.59; 1.39; 17.0 |
-
-One block held up by 50 ms, seen many times: one about every 20 s, all others even. No event was lost or added, and no stated error changed.
-
-| | Blocks held up | Events moved | By, the middle one, ms | The most, ms | By over 10 ms | By over 25 ms |
-|---|---:|---:|---:|---:|---:|---:|
-| Beat | 560 | 95 | 32.3 | 50.0 | 75 | 58 |
-| Breath in | 560 | 16 | 25.4 | 50.0 | 11 | 8 |
-| Breath out | 560 | 22 | 24.6 | 47.1 | 17 | 11 |
+| Sessions | | Events | Mean, ms | One standard deviation, ms | The most, ms | By over 1 ms |
+|---|---|---:|---:|---:|---:|---:|
+| uneven | Beat | 28782 | 0.09 | 0.05 | 0.29 | 0 |
+| uneven | Breath in | 6675 | 0.09 | 0.05 | 0.29 | 0 |
+| uneven | Breath out | 6695 | 0.09 | 0.05 | 0.28 | 0 |
+| once | Beat | 28782 | 0.00 | 0.00 | 0.00 | 0 |
+| once | Breath in | 6675 | 0.00 | 0.00 | 0.00 | 0 |
+| once | Breath out | 6695 | 0.00 | 0.00 | 0.00 | 0 |
+| uneven and once | Beat | 28782 | 0.09 | 0.05 | 0.29 | 0 |
+| uneven and once | Breath in | 6675 | 0.09 | 0.05 | 0.29 | 0 |
+| uneven and once | Breath out | 6695 | 0.09 | 0.05 | 0.28 | 0 |
+| often | Beat | 28782 | 0.00 | 0.00 | 0.01 | 0 |
+| often | Breath in | 6675 | 0.00 | 0.00 | 0.01 | 0 |
+| often | Breath out | 6695 | 0.00 | 0.00 | 0.01 | 0 |
+| card slow, uneven | Beat | 28782 | 0.03 | 0.00 | 0.05 | 0 |
+| card slow, uneven | Breath in | 6675 | 0.04 | 0.00 | 0.09 | 0 |
+| card slow, uneven | Breath out | 6695 | 0.05 | 0.00 | 0.11 | 0 |
+| card fast, uneven | Beat | 28782 | 0.10 | 0.06 | 0.41 | 0 |
+| card fast, uneven | Breath in | 6675 | 0.08 | 0.06 | 0.36 | 0 |
+| card fast, uneven | Breath out | 6695 | 0.08 | 0.06 | 0.37 | 0 |

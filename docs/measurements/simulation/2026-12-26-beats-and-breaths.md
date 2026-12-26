@@ -4,12 +4,14 @@
 involved.** It says whether the finder does what its contract says and whether its stated errors are honest, if the simulation is right. It does not say
 how well beats and breaths will be found on a real animal.
 
-- **Made by** `tools/measure_body.py --found` at commit `d6dfa51e2b75`, on a laptop (Apple M3 Max). All numbers are in
+- **Made by** `tools/measure_body.py --found` at commit `a60ba7f0f3d4`, on a laptop (Apple M3 Max). All numbers are in
   [the tables](2026-12-26-beats-and-breaths-tables.md), whose sections (§) are named below.
 - **What was run:** the C++ finder, `Body`, the one that will run live; not the Python reference. 20 sessions of ten minutes of each sort, a card of 2000
   samples a second, blocks of 10 ms. What the finder is and what the simulation holds: [the contract](../../contracts/beats-and-breaths.md).
 - **The limits were set before any result,** in the plan, for the *standard* session. Nothing in the simulation or the settings was changed after this
   measurement. The tests' seeds (0 to 19) are those on which the settings had been chosen; the new ones (40 to 59) had not been drawn before.
+- **Measured twice on this day.** First at `d6dfa51e2b75`, when a sample's time was its block's arrival; a late block then moved the beats in it, and one limit was missed. The
+  samples are now placed by the card's own count. The old numbers stand beside the new under "Uneven arrival"; with even arrival nothing changed.
 - **How long the finder works** is another record: [2026-12-26-body-time.md](2026-12-26-body-time.md).
 
 ## The sorts of animals
@@ -23,7 +25,7 @@ how well beats and breaths will be found on a real animal.
 
 ## Against the limits
 
-**In the standard session every limit is held when the card's blocks arrive evenly.** All 20 new sessions together (§1):
+**In the standard session every limit is held, whether the card's blocks arrive evenly or 0 to 5 ms late.** All 20 new sessions together, blocks even (§1):
 
 | | Limit | Beat | Breath in | Breath out |
 |---|---|---:|---:|---:|
@@ -34,12 +36,10 @@ how well beats and breaths will be found on a real animal.
 
 The tests' own seeds give nearly the same (§1), and what the Python reference gave on them. **Breaths out are the closest to a limit,** 91.3 and 91.8 where 90 is needed.
 
-**Limits missed:**
-1. **Breaths out with blocks that arrive unevenly: 89.92 % within twice the stated error; the limit is 90.** See "Uneven arrival" below.
-2. **The restless animal** misses six of its twelve numbers: beats found 84.8 % and breaths 93.6 and 94.0 (limit 95); false 2.24 % of beats and 2.15 % of breaths
-   in (limit 2); breaths out within twice the stated error 89.7 % (limit 90). The limits were set for the standard session, so this breaks no promise, but **an animal that moves
-   every 12 s loses about one beat in six.** Most of that is said, not hidden: the pulse is then not measured 14.6 % of the time, mostly while eight new beats are
-   waited for (§5).
+**Limits missed, by the restless animal only:** six of its twelve numbers. Beats found 84.8 % and breaths 93.6 and 94.0 (limit 95); false 2.24 % of beats and 2.15 % of breaths
+in (limit 2); breaths out within twice the stated error 89.7 % (limit 90). The limits were set for the standard session, so this breaks no promise, but **an animal that moves
+every 12 s loses about one beat in six.** Most of that is said, not hidden: the pulse is then not measured 14.6 % of the time, mostly while eight new beats are
+waited for (§5). The first measurement missed one more, breaths out with uneven blocks (89.92 %); that is mended ("Uneven arrival").
 
 **The worst single session** (new seeds, standard): 93.5 % of beats found, 95.2 % of breaths in and 94.9 % of breaths out; at most 1.2 % false. So a single session can
 lie under a limit that the 20 together hold: 2 of 20 did for beats and 1 for breaths out.
@@ -96,23 +96,33 @@ The last line says that the noise the finder sees in the signal is not enough by
 
 ## Uneven arrival
 
-A sample's time is taken from the arrival of its block, as sound's is, so a block that is late moves the beats in it. Tried on the new standard sessions (§8): each block late by an even chance of 0 to 5 ms
-(ASSUMED; no card was measured), and one block a session late by 50 ms with those behind it.
+A sample's place is its number in the card's own count, and the least late blocks say where that count lies on the program's clock ([the contract](../../contracts/beats-and-breaths.md), "The card's clock").
+Before, it was the arrival of its block. Tried on the new standard sessions (§8): each block late by an even chance of 0 to 5 ms (ASSUMED; no card was measured), one block about every
+20 s late by 50 ms with those behind it (560 in all), and a card whose clock runs 100 ppm fast or slow, its blocks uneven too. The limits were set before the change.
 
-- **Blocks 0 to 5 ms late move every event by 2.6 ms on average, give or take 1.4, and never by more than 5.** 95 % of beats then lie within 10.9 ms instead of 10.4. Nothing is lost or added.
-- **The stated error does not change by it:** it stays 5.1 ms for a beat, since the finder cannot see that a block was late. So fewer times lie within twice it: beats 93.3 % instead of
-  94.6, breaths in 94.6 instead of 94.8, **breaths out 89.92 instead of 91.35, under the limit of 90.** The limit stays; the cure is asked for in XA-040.
-- **That miss is the lateness's mean, not its unevenness** (ARITHMETIC): with 2.5 ms taken off every time, 91.3 % of breaths out lie within twice the stated error again. A card whose delay is
-  measured and stated in its file (`delay_ms`) has that taken off; until then the times are marked as placed by arrival.
-- **One block 50 ms late** changes no limit's number, being one moment in ten minutes. Seen 560 times (§8), it moved a beat in 95 of them, by up to 50 ms, 58 times by more than 25;
-  a breath in 16 and a breath out 22 times. **Such a beat is wrong by up to 50 ms and says ± 5.**
+| | Limit | Before, by arrival: beat / in / out | Now, by the card's count: beat / in / out |
+|---|---|---:|---:|
+| blocks 0 to 5 ms late: within twice the stated error, % | 90 to 99 | 93.30 / 94.59 / **89.92, missed** | 94.70 / 94.86 / 91.32 |
+| the same: events moved, on average, ms | – | 2.58 / 2.59 / 2.59 | 0.09 / 0.09 / 0.09 |
+| the same: the most, ms | – | 5.0 / 5.0 / 5.0 | 0.29 / 0.29 / 0.28 |
+| the same: 95 % of times lie within, ms | – | 10.9 / 51.2 / 60.9 | 10.3 / 50.5 / 58.5 |
+| one block 50 ms late: the most an event moved, ms | 1 | 50.0 / 50.0 / 47.1 | 0.01 / 0.01 / 0.01 |
+| the same: events moved by over 25 ms | – | 58 / 8 / 11 | 0 / 0 / 0 |
+| card's clock 100 ppm slow: the most an event is off, ms | 2 | not measured | 0.05 / 0.09 / 0.11 |
+| card's clock 100 ppm fast: the same | 2 | not measured | 0.41 / 0.36 / 0.37 |
+
+- With even blocks 94.62 / 94.83 / 91.35 % lie within twice the stated error, before and now. No event was lost or added in any of these, and no stated error changed.
+- **The stated error holds nothing of the card's clock.** What is left, up to 0.41 ms, is small beside the 5 ms ASSUMED for the clip.
+- **Not mended, since it cannot be seen here:** a delay that every block shares stays in every time until the card's file states it (`delay_ms`).
+- **A sudden step** between the card's count and the program's clock (samples lost and not counted, say) is noticed after about a second, by the tests; events told before then keep their wrong times.
+- **Sound is still placed by arrival** (XA-040).
 
 ## What is ASSUMED
 
 - **The sensors' delay errors,** 5 and 25 ms (above), on which every stated error rests.
 - The waves' shapes, the drift, how movement looks and how strong it is, the noise, the mains' hum, how juice cools the probe and dries.
 - How often each animal moves, and that a moving animal's heart and breath go on as before.
-- The finder's settings (`rise_least`, `jump`, the waits) and how late a card's blocks are.
+- The finder's settings (`rise_least`, `jump`, the waits), how late a card's blocks are, and that its clock and the program's run apart by 100 ppm at most.
 - The sensors' circuits: the clip's is COMPUTED from its maker's schematic of 2012, the probe's from its stated time constant.
 
 The heart's and the breath's rates are from [the research note](../../research/2026-12-25-devices-pulse-breath.md).
@@ -125,5 +135,5 @@ The heart's and the breath's rates are from [the research note](../../research/2
 3. **The shape of a real wave,** its second wave above all: whether one beat is ever told as two.
 4. **What movement, chewing, licking and juice really do** to both signals, and whether they are then "not measured" and never false beats.
 5. **How often it is not measured in a real session,** and whether waiting for eight beats after each disturbance costs too much.
-6. **How evenly a real card's blocks arrive,** on the rig's computer under full load, and the card's own delay.
+6. **How evenly a real card's blocks arrive,** on the rig's computer under full load, how far its clock and the computer's run apart, whether it ever loses samples without counting them, and the card's own delay.
 7. **How far a real heart and breath can be foretold.**

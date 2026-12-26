@@ -53,6 +53,7 @@ const last = (list) => list[list.length - 1];
 let page = null;         // /table's answer, once there is a table
 let steps = new Map();   // number -> step, a little more than the last minute
 let newest = null, newestAt = 0;  // the newest step, and when it came (performance.now): of a table before, its times alone hold
+let free = null;         // whether the head is free, as the newest step said it, kept until one says otherwise; null: none has yet
 let runs = [];           // the whole session as this page saw it: {from, to, on: [states], why: [3 whys]}, axis time
 let basis = null;        // lab time less axis time
 let ahead = null;        // axis time less this browser's steady clock, from the live steps
@@ -111,6 +112,7 @@ function keep(step) {
   if (current() === null || step.step >= newest.step) {
     if (newest === null || step.step > newest.step) newestAt = performance.now();  // reading it again does not make it new
     newest = step;
+    free = step.head !== null;
     if (step.lab_us) basis = step.lab_us - step.step * STEP;
   }
 }
@@ -775,8 +777,8 @@ function sayGaps() {
 
 // ---- The free head ----------------------------------------------------------------------------------------------------
 
-/** With the head posted the message has no head, and the eyes keep their place. */
-const headFree = () => newest !== null && newest.head !== null;
+/** With the head posted the message has no head, and the eyes keep their place. The table does not say which of the two it is. */
+const headFree = () => free === true;
 
 /** Whether the head's error is above what the signal file allows (`error_most`). The camera program judged it: the head's
  *  signals that "looking away" reads are then not measured, too rough. Without `[looking_away]` nothing here can tell. */
@@ -852,10 +854,9 @@ function sayStill(silent) {
 
 /** The free head's panel, in the eyes' place. What is not measured is so at once: the last angles are never left standing. */
 function sayHead(now) {
-  const free = headFree();
-  $("head").hidden = !free;
-  $("eyes").hidden = free;
-  if (!free) return;
+  $("head").hidden = !headFree();
+  $("eyes").hidden = free !== false;  // no step yet: neither is claimed, for a free head has no eye tracker
+  if (!headFree()) return;
   const step = current(), silent = step === null || present() === null || now - (newest.step + 1) * STEP > LATE;
   const {state, why, deg, deg_error, provisional, side} = silent ? {state: UNKNOWN, why: NO_DATA, side: null} : step.head;
   const known = state !== UNKNOWN, rough = known && tooRough(step.states[2]), away = known && step.states[2].state === ON;

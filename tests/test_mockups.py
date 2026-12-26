@@ -1488,6 +1488,35 @@ def test_a_first_step_of_a_new_table_counts_whatever_its_number(stage, show):
     until(page, "newest.head.deg[0] === -40 && newest.table_id === page.table.table_id")
 
 
+def test_a_restart_keeps_the_free_heads_panel(stage, show):
+    """A new run, and no step of it yet: the head is still free, and not measured. The eye tracker is off then."""
+    stage.begin(head=lambda t: head(12, 0, 0, 1))
+    page = show(script="""window.eyesSeen = 0; document.addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+        if (!document.getElementById('eyes').hidden) ++window.eyesSeen; }).observe(document.body, {subtree: true, childList: true, attributes: true}));""")
+    comes(page, lambda: text(page, "#head-pill"), "Measured")
+    page.evaluate("window.eyesSeen = 0")
+    stage.end()
+    stage.server.store.add_message(m.pack_table(replace(stage.table, run=next(RUNS))))
+    comes(page, lambda: text(page, "#head-note"), "Not measured: no data")
+    assert page.locator("#head").is_visible() and page.locator("#eyes").is_hidden()
+    assert page.locator("#value-labels .lab").count() == 3 and "Head no data" in text(page, "#gaps")
+    stage.begin(head=lambda t: head(12, 0, 0, 1), first=-1.0)
+    comes(page, lambda: text(page, "#head-pill"), "Measured")
+    assert page.evaluate("window.eyesSeen") == 0
+    # The next run's first step says that the head is posted: then the eyes come.
+    stage.begin(head=lambda t: None, first=-1.0)
+    comes(page, lambda: page.locator("#eyes").is_visible(), True)
+    assert page.locator("#head").is_hidden() and page.locator("#value-labels .lab").count() == 0
+
+
+def test_before_any_step_neither_the_eyes_nor_the_head_is_claimed(stage, show):
+    """The table does not say whether the head is free, and a free head has no eye tracker."""
+    stage.begin(until=-100.0)
+    page = show()
+    page.wait_for_timeout(150)
+    assert page.locator("#eyes").is_hidden() and page.locator("#head").is_hidden()
+
+
 # ---- Pictures, and looking back ---------------------------------------------------------------------------------------
 
 

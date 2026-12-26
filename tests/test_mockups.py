@@ -1286,6 +1286,28 @@ def test_the_name_is_reached_and_pressed_by_key(stage, show):
     assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Show Loud noise"
 
 
+def test_the_last_row_hidden_by_key_hands_the_focus_to_show_all(stage, show):
+    """Not to the name of the row before it, where Space would zoom."""
+    stage.begin()
+    page = show()
+    comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
+    page.focus("[aria-label='Show Head tilt']")
+    page.keyboard.press("Space")
+    assert page.evaluate("document.activeElement.id") == "show-all" and text(page, "#hidden-count") == "1 row hidden"
+    page.keyboard.press("Enter")
+    assert page.locator(".labels .lab").count() == 16
+
+
+def test_the_focus_stays_with_its_row_when_the_table_changes(stage, show):
+    """Space must not hide or zoom another row than the one that was reached."""
+    stage.begin()
+    page = show()
+    page.focus("[aria-label='Show Voice']")
+    stage.server.store.add_message(m.pack_table(replace(stage.table, signals=stage.table.signals[::-1])))
+    until(page, "page.table.signals[0].name !== 'tongue_out'")
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Show Voice"
+
+
 def test_a_zoomed_row_with_a_gap_and_one_with_no_value(stage, show):
     dead = {"voice": (2, 4, None)}
     stage.begin(signals=lambda t: {"moving": (2, 1, None)} | dead if -30 <= t < -26 else dead, head=lambda t: HEAD_LOST)

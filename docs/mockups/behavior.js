@@ -1157,10 +1157,11 @@ function rowLabel(row) {
 }
 
 /** Lays out the rows that are not hidden. Called again when the table, the zoom, what is hidden or the head's being free
- *  changes; what had the keyboard's focus keeps it, or passes it to what stands there now. */
+ *  changes. The row that had the keyboard's focus keeps it, or passes it to the one that stands there now; after the last
+ *  one it goes to "Show all". */
 function layRows() {
   const controls = () => [...$("minute").querySelectorAll(".labels input, .labels button")];
-  const focus = controls().indexOf(document.activeElement);
+  const held = document.activeElement, focus = controls().indexOf(held), kept = focus < 0 ? null : rows.find((r) => r.label && r.label.contains(held));
   rows = [...signalRows(), ...(headFree() ? headRows() : [])];
   if (zoomed && !rows.some((r) => r.key === zoomed.key)) zoomed = null;
   for (const row of rows) row.pieces = [];
@@ -1191,7 +1192,10 @@ function layRows() {
   const gone = rows.filter((r) => hidden.has(r.key)).length;
   say($("hidden-count"), gone ? `${gone} ${gone === 1 ? "row" : "rows"} hidden` : "");
   $("show-all").hidden = !gone;
-  if (focus >= 0) (all[Math.min(focus, all.length - 1)] || $("show-all")).focus({preventScroll: true});
+  if (focus < 0) return;
+  const same = kept && rows.find((r) => r.label && r.key === kept.key);
+  const next = same ? same.label.querySelector(held.tagName) : all[focus] || (gone ? $("show-all") : last(all));
+  if (next) next.focus({preventScroll: true});
 }
 
 function layShares() {

@@ -437,7 +437,10 @@ def make() -> Session:
         status = tuple(run.status[s].tolist())
         present = sum(1 << k for k, what in enumerate(status) if what not in message.STATUS_NO_FRAME)
         features, _ = sound.features(start, start + exposure_ns)
-        said = signals.step(s, points[s], status, _head_of(deg[s], error[s], bool(found[s])), features)
+        # The points it rests on, as `HeadFit` takes them: the shape's, measured, at or above the floor.
+        seen = [slot for slot, k in signals.head_points if status[slot] == message.Status.MEASURED
+                and np.isfinite(points[s, k]).all() and points[s, k, 2] >= signal_set.head.likelihood_floor]
+        said = signals.step(s, points[s], status, _head_of(deg[s], error[s], bool(found[s]), seen), features)
         middle = start + exposure_ns // 2
         records.append(message.Record(
             set=s, mid_rig_ns=middle, rig_error_ns=0, mid_lab_ns=FOLDER_LAB_US * 1000 + middle, lab_error_ns=0,
@@ -469,13 +472,13 @@ def make() -> Session:
                    tuple((s.camera.width_px, s.camera.height_px) for s in rig.slots), deg)
 
 
-def _head_of(deg: np.ndarray, error: np.ndarray, found: bool) -> message.Head:
-    """The made-up head as the signals read it: its place never moves, and it rests on the same points in every set."""
+def _head_of(deg: np.ndarray, error: np.ndarray, found: bool, seen: list[int]) -> message.Head:
+    """The made-up head as the signals read it. Its place never moves; `seen` has the slot of each point it rests on."""
     if not found:
         return message.Head(why=message.Why.LIKELIHOOD)
     noise = tuple(map(float, NOISE_SHARE * error))
     fit = tuple(map(float, 0.5 * error))
-    return message.Head(0, 0, 0, 0b10011, 20, 0, (0.0,) * 3, (0.5,) * 3, (0.3,) * 3, (0.1,) * 3,
+    return message.Head(0, 0, 0, sum(1 << slot for slot in set(seen)), len(seen), 0, (0.0,) * 3, (0.5,) * 3, (0.3,) * 3, (0.1,) * 3,
                         tuple(map(float, deg)), tuple(map(float, error)), fit, noise)
 
 

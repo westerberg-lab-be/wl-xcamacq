@@ -87,6 +87,15 @@ is written first from the contract; the C++ must give the same events in replay,
 - [ ] See them fail. Implement `simbody`, then `bodyref`. Never change a limit to pass: if one is missed, stop and report it.
 - [ ] Commit.
 
+### Task 2b: A beat told sooner (added 2026-12-26, after Task 2's numbers)
+
+Task 2 keeps every limit, but its linear-phase filter waits 700 ms, so a beat is told 0.85 s after its foot and the next foot still to come is 2 to 5 beats on. A task that asks for a point in the beat needs the next beat from the one just past.
+
+- **The filter gets a wait of its own,** `wait_ms` in the settings, instead of (L - 1) / 2: the fixed FIR looks `wait_ms` ahead and as far back as it needs. Its target below the band is a causal high-pass (its shift of slow waves is accepted, since the foot is made by the high ones), above the band the low-pass of today.
+- **Limits, set before any result [call]:** all of the Global Constraints, unchanged; the mean foot moves by less than 5 ms from 90 to 300 a minute (Task 2's limit); **half of the beats are told within 250 ms of their foot, 95 % within 350 ms, at 120 a minute;** the next foot still to come is then the next or the one after.
+- **Breaths** use the same way of building the filter; they are told no later than today.
+- **Also taken from Task 2's report:** the breath sensor's file may give breaths out their own `delay_out_ms` and `delay_out_error_ms` (left out, they are those of breaths in); `delay_error_ms` is defined as the whole scatter against a trusted sensor, and the contract says that the stated error stands on it.
+
 ### Task 3: The same in C++
 
 **Files:** Create `include/xspectator/body.hpp`, `src/body.cpp`, `tests/cpp/body_test.cpp`. Modify `tests/cpp/replay.cpp`, `tests/test_body.py`, `CMakeLists.txt`.
@@ -102,7 +111,7 @@ struct Predicted { std::int64_t time_ns; float error_ms; };
 class Body {  // one for the pulse, one for the breath
  public:
   Body(BodySensor sensor, const daq::DaqFacts&, const SensorFacts&, const BodySettings&);
-  std::span<const BodyEvent> block(const daq::Block&, bool barcode_alive) noexcept;  // the events this block completed
+  std::span<const BodyEvent> block(const daq::Block&) noexcept;  // the events this block completed; it feeds a BarcodeAlive of its own, sample by sample
   BodyWhy why() const noexcept;   // none while measured
   std::optional<Predicted> at(double phase, std::int64_t after_ns) const noexcept;  // the first such moment after `after_ns`
   void lost() noexcept;           // the card is gone

@@ -285,7 +285,7 @@ It is started and stopped with the session from wl-xcon's console. The camera PC
 The rules are wl-xsavefile's, in its storage design of 2026-12-25 (`docs/superpowers/specs/2026-12-25-storage-and-tape-design.md`
 there, §4, §7, §9; approved by the PI, as its session reports). At `original` the video leaves the storage server after a
 month, once both tapes are good, without waiting for the offline pass; it is restored if the pass comes later. The offline
-pass is wl-xeval's (to be renamed wl-xgameover). This program records the full video either way.
+pass is wl-xgameover's (named wl-xeval until 2026-12-25, and so elsewhere in this document). This program records the full video either way.
 
 **What each neighbor must change**
 

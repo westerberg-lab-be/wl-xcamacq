@@ -149,6 +149,13 @@ std::optional<std::string> table_json(const PageTable& t, std::uint32_t id) {
           : s.line == LineKind::level    ? ",\"line\":\"level\"}"
                                          : ",\"line\":\"none\"}");
   });
+  w.raw(",\"head_still\":");
+  if (t.head_still) {
+    w.require(std::find(names.begin(), names.end(), *t.head_still) != names.end());
+    w.name(*t.head_still);
+  } else {
+    w.raw("null");
+  }
   w.raw(",\"states\":");
   w.list(kStates, [&](const char* s) { w.name(s); });
   std::vector<std::string_view> roles;

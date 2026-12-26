@@ -95,9 +95,9 @@ def test_the_bytes_are_these():
     """Written out by hand, so that the code cannot move the format without this file saying so."""
     cameras = tuple(p.PageCamera(role, (), ()) for role in ("a", "b", "c", "d", "e"))
     cameras = (p.PageCamera("a", ("é",), (None,)),) + cameras[1:]
-    table = p.PageTable(7, (p.SignalEntry("s", "level"),), cameras)
+    table = p.PageTable(7, (p.SignalEntry("s", "level"),), cameras, "s")
     without = (
-        b'{"v":2,"kind":"table","run":7,"step_ms":50,"signals":[{"name":"s","line":"level"}],'
+        b'{"v":2,"kind":"table","run":7,"step_ms":50,"signals":[{"name":"s","line":"level"}],"head_still":"s",'
         b'"states":["drowsy","restless","looking_away"],"cameras":[{"role":"a","keypoints":["\\u00e9"],'
         b'"floors":[null]},{"role":"b","keypoints":[],"floors":[]},{"role":"c","keypoints":[],"floors":[]},'
         b'{"role":"d","keypoints":[],"floors":[]},{"role":"e","keypoints":[],"floors":[]}]}'
@@ -292,6 +292,10 @@ def _changed(name: str, change) -> bytes:
     (lambda: _changed("table_example", lambda d: d.update(step_ms=100)), "step_ms"),
     (lambda: _changed("table_example", lambda d: d.update(table_id=1)), "table_id"),
     (lambda: _changed("table_example", lambda d: d["signals"][0].update(line="dB")), "line"),
+    (lambda: _without("table_example", "head_still"), "missing key 'head_still'"),
+    (lambda: _changed("table_example", lambda d: d.update(head_still="still")), "head_still is 'still'"),
+    (lambda: _changed("table_example", lambda d: d.update(head_still=["head_still"])), "head_still is"),
+    (lambda: _changed("table_example", lambda d: d.update(head_still="")), "head_still is ''"),
     (lambda: _changed("step_example", lambda d: d.update(table_id=0)), "table_id"),
     (lambda: _bytes("step_example").replace(b",", b", ", 1), "canonical"),
     (lambda: _bytes("step_example").replace(b'"v":2,"kind":"step"', b'"kind":"step","v":2'), "canonical"),
@@ -325,10 +329,17 @@ def test_a_wrong_message_is_refused_by_name(data, match):
     (dict(cameras=(p.PageCamera("a", tuple(f"k{i}" for i in range(37)), (None,) * 37),) + TABLE.cameras[1:]),
      "keypoints: 37"),
     (dict(run=2**32), "run"),
+    (dict(head_still="another"), "head_still is 'another'"),
 ])
 def test_a_table_past_a_limit_is_refused(change, match):
     with pytest.raises(p.PageFormatError, match=match):
         p.pack_table(dataclasses.replace(TABLE, **change))
+
+
+def test_a_table_may_have_no_still_signal():
+    table = dataclasses.replace(TABLE, head_still=None)
+    assert b'"head_still":null,"states"' in p.pack_table(table) and p.unpack(p.pack_table(table)).head_still is None
+    assert p.table_id(table) != p.table_id(TABLE) and TABLE.head_still == "head_still"
 
 
 def test_a_step_is_read_only_by_its_own_table():

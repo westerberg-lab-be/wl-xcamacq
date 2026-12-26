@@ -145,7 +145,7 @@ off_after_ms = 0.0
     table, steps, judged = _both(tmp_path, path, run, inputs, data, lab_ns=lab)
 
     assert len(steps) == 40 * 20 - 1, "one step each 50 ms but the last"
-    assert {s.line for s in table.signals} == {"confidence", "level"}
+    assert {s.line for s in table.signals} == {"confidence", "level"} and table.head_still is None
     by_name = {s.name: s.line for s in table.signals}
     assert by_name["nested"] == "confidence" and by_name["both_heard"] == "level" and by_name["licking"] == "confidence"
     assert by_name["face_to_screen"] == "confidence"

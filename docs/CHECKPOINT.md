@@ -84,7 +84,7 @@ both again (below).
 - **Done on `head-tracking-1`: its Task 9.** A whole simulated session, boards to heads, against the truth (`tools/measure_head.py`,
   `tests/test_head_session.py`; the record: `docs/measurements/simulation/2026-12-25-head.md`). The stated errors hold there.
 - **Built on `page-head`: its Task 10, the head on the behavior page**, as the PI approved the sketch, with rows that zoom and rows that hide.
-  All of it but "still": the page message does not say which signal judges it (XA-032).
+  The page message's table names the signal that says whether the head is still.
 - **Done on `head-tracking-1`: the whole-build review's fixes to head tracking.** The head is sent with its total error and, beside it, the noise
   in it, which leaves the shape's own errors out (the PI, 2026-12-25). A third, the fit's error, is for comparing heads on other points; the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
   turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).

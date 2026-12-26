@@ -193,6 +193,8 @@ class Stage:
         run = next(RUNS)
         self.table = replace(table or self.session.table, run=run)
         number = m.table_id(self.table)
+        names = {s.name for s in self.table.signals}  # a rig's settings name none that its table has not
+        self.server.store.settings = replace(self.settings, signals={n: s for n, s in self.settings.signals.items() if n in names})
         calm = (off(), off(), off(5))
         store = self.server.store
 
@@ -205,7 +207,10 @@ class Stage:
             for entry in self.table.signals:
                 level = entry.line == "level"
                 state, why, value = said.get(entry.name, (0, 0, -60.0 if level else 0.9))
-                rows.append(m.PageSignal(state, why, value, -40.0 if level else 0.5))
+                if entry.line == "none":
+                    rows.append(m.PageSignal(state, why, None, None))
+                else:
+                    rows.append(m.PageSignal(state, why, value, -40.0 if level else 0.5))
             at = self.zero + k * 50_000 if lab else 0
             judged = [replace(s, out=o) for s, o in zip(states(t) if states else calm, (*out(t), ())[:3])]
             if judged[1].state != 2:
@@ -518,6 +523,7 @@ SCENES = {
     "body-out": (body_out, None), "some-out": (some_out, None), "blocked": (blocked, None),
     "late-today": (late_today, None), "simulated": (simulated, None),
     "eyes": (eyes_stay, None), "turned": (turned_away, None), "unsure": (unsure_head, None), "head-lost": (lost_head, None),
+    "still": (lambda stage: stage.begin(signals=lambda t: {STILL: (1, 0, None)}), None),
     "zoomed": (three_s_gap, zoomed_row), "zoomed-head": (lost_head, zoomed_head), "zoomed-none": (lost_camera, zoomed_row),
     "hidden": (three_s_gap, three_hidden), "all-hidden": (lost_camera, all_hidden), "simulated-zoomed": (simulated, zoomed_head),
 }
@@ -592,9 +598,9 @@ def test_the_page_is_plain_and_takes_no_markup_from_data():
 
 
 def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show, monkeypatch):
-    """With the head posted. A free head's three rows push the cameras' foot out of so low a window: rows can be hidden."""
-    begin = stage.begin
-    monkeypatch.setattr(stage, "begin", lambda **how: begin(**{**how, "head": lambda t: None}))
+    """With the head posted. A free head's rows push the cameras' foot out of so low a window: rows can be hidden."""
+    begin, posted = stage.begin, without_still(stage.session.table)
+    monkeypatch.setattr(stage, "begin", lambda **how: begin(**{**how, "head": lambda t: None, "table": posted}))
     for scene in (two_states, lost_camera, no_answer, body_out, some_out, blocked):
         scene(stage)
         page = show()
@@ -613,7 +619,7 @@ def test_more_than_16_signals_scroll_in_their_box(stage, show):
     stage.begin(table=replace(stage.session.table, signals=stage.session.table.signals + more))
     page = show()
     box = page.evaluate("(() => { const s = document.getElementById('scroll'); return [s.clientHeight, s.scrollHeight]; })()")
-    assert 16 * 19 <= box[0] < 16 * 19 + 20 and box[1] >= 20 * 19
+    assert 16 * 19 <= box[0] <= 16 * 19 + 4 * 5 and box[1] >= 21 * 19, "16 rows, with the spaces between their groups"
     assert "extra_7" in page.locator("#labels .lab").all_text_contents(), "a signal with no label shows its own name"
     widths = page.evaluate("['rows', 'state'].map((id) => document.getElementById(id).clientWidth)")
     assert widths[0] == widths[1], "one time axis"
@@ -1086,7 +1092,51 @@ def test_the_heads_situations_are_said(stage, show, begin, says, kind):
     assert page.locator("#head-pill").get_attribute("class") == f"pill {kind}"
     assert page.locator("#head-drawn .nohead").count() == (says[0] == "Not measured")
     assert page.locator("#head-drawn .skull").count() == (0 if says[0] == "Not measured" else 3)
-    assert text(page, "#head-still") == "not known", "the message does not say which signal judges it"
+
+
+STILL = "head_still"
+
+
+def without_still(table):
+    return replace(table, signals=tuple(s for s in table.signals if s.name != STILL), head_still=None)
+
+
+def still(page) -> tuple[str, str]:
+    """What the panel says of it, and what pointing at it does."""
+    return text(page, "#head-still"), page.locator("#head-still").get_attribute("title") or ""
+
+
+@pytest.mark.parametrize("begin, says, why", [
+    (dict(signals=lambda t: {STILL: (1, 0, None)} if t > -4 else {}), "yes, for [4-7] s", ""),
+    (dict(signals=lambda t: {STILL: (1, 0, None)} if t > -4 else {STILL: (2, 7, None)}), "yes, for [4-7] s", ""),
+    (dict(signals=lambda t: {STILL: (1, 0, None)}), "yes, for over 1 min", ""),
+    (dict(signals=lambda t: {STILL: (1, 0, None)}, first=-20.0), "yes, for over 2[0-3] s", ""),  # as far as this page sees
+    (dict(signals=lambda t: {STILL: (1, 0, None)}, missing=lambda t: -9 <= t < -8), "yes, for ([89]|1[01]) s", ""),
+    (dict(), "no, moving", ""),
+    (dict(signals=lambda t: {STILL: (2, 10, None)}), "not measured", "hidden by the stereoscope"),
+])
+def test_the_panel_says_whether_the_head_is_still_and_for_how_long(stage, show, begin, says, why):
+    stage.begin(**begin)
+    page = show()
+    comes(page, lambda: bool(re.fullmatch(says, still(page)[0])) and still(page)[1] == why, True)
+    page.click("[aria-label='Show Head still']")  # its row is one like any other, and hiding it changes the row alone
+    page.wait_for_timeout(200)
+    assert re.fullmatch(says, still(page)[0]), still(page)
+
+
+def test_a_silence_is_not_a_still_head(stage, show):
+    stage.begin(signals=lambda t: {STILL: (1, 0, None)})
+    page = show()
+    comes(page, lambda: still(page)[0], "yes, for over 1 min")
+    stage.end()
+    comes(page, lambda: still(page), ("not measured", "no data"), 2.0)
+
+
+def test_with_no_signal_for_it_nothing_is_said_of_still(stage, show):
+    stage.begin(table=without_still(stage.session.table))
+    page = show()
+    comes(page, lambda: panel(page)[0], "Measured")
+    assert page.locator("#head-still-line").is_hidden() and "Still" not in page.locator("#head").inner_text()
 
 
 def test_a_state_with_a_rough_source_out_makes_the_head_unsure(stage, show):
@@ -1273,17 +1323,17 @@ def test_hidden_rows_leave_the_chart_and_come_back(stage, show):
     comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
     assert page.locator("#show-all").is_hidden() and text(page, "#hidden-count") == ""
     three_hidden(page)
-    assert page.locator("#labels .lab").count() == 10 and page.locator("#value-labels .lab").count() == 2
-    comes(page, lambda: page.locator("#rows").bounding_box()["height"], 10 * 19 + 2 * 5)
+    assert page.locator("#labels .lab").count() == 11 and page.locator("#value-labels .lab").count() == 2
+    comes(page, lambda: page.locator("#rows").bounding_box()["height"], 11 * 19 + 3 * 5)
     # A choice is kept for the next visit, by the row's name.
     page.reload()
     comes(page, lambda: text(page, "#hidden-count"), "3 rows hidden")
     names = page.locator(".labels .lab").all_text_contents()
-    assert len(names) == 12 and not any(n.startswith(("Mouth open", "Loud noise", "Head tilt")) for n in names)
+    assert len(names) == 13 and not any(n.startswith(("Mouth open", "Loud noise", "Head tilt")) for n in names)
     page.click("#show-all")
-    assert page.locator(".labels .lab").count() == 15 and page.locator("#show-all").is_hidden()
+    assert page.locator(".labels .lab").count() == 16 and page.locator("#show-all").is_hidden()
     page.reload()
-    comes(page, lambda: page.locator(".labels .lab").count(), 15)
+    comes(page, lambda: page.locator(".labels .lab").count(), 16)
     assert page.locator("[aria-label*='State']").count() == 1 and page.locator("[aria-label='Show State']").count() == 0
 
 
@@ -1294,10 +1344,10 @@ def test_hidden_rows_leave_the_chart_and_come_back(stage, show):
 def test_a_browser_that_keeps_nothing_shows_every_row(stage, show, script):
     stage.begin()
     page = show(script=script)
-    comes(page, lambda: page.locator(".labels .lab").count(), 15)
+    comes(page, lambda: page.locator(".labels .lab").count(), 16)
     assert text(page, "#hidden-count") == ""
     page.click("[aria-label='Show Voice']")
-    assert page.locator(".labels .lab").count() == 14 and text(page, "#hidden-count") == "1 row hidden"
+    assert page.locator(".labels .lab").count() == 15 and text(page, "#hidden-count") == "1 row hidden"
 
 
 def test_every_row_hidden(stage, show):
@@ -1305,17 +1355,17 @@ def test_every_row_hidden(stage, show):
     page = show()
     comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
     all_hidden(page)
-    assert text(page, "#hidden-count") == "15 rows hidden" and page.locator("#show-all").is_visible()
+    assert text(page, "#hidden-count") == "16 rows hidden" and page.locator("#show-all").is_visible()
     assert page.evaluate("document.activeElement.id") == "show-all"
     page.wait_for_timeout(150)
     # Its drawing alone: the state, the strip, the words and the shares go on.
     assert chips(page) == ["NOT MEASURED"] and colors(page, "state", 7, stage.at(-12)) == [AMBER_SOFT]
-    assert page.locator("#shares .kv").count() == 12
+    assert page.locator("#shares .kv").count() == 13
     gaps = text(page, "#gaps")
     for name in ("Left hand raised", "Moving", "In the chair", "Voice", "Loud noise"):
         assert name in gaps
     page.click("#show-all")
-    assert page.locator(".labels .lab").count() == 15
+    assert page.locator(".labels .lab").count() == 16
 
 
 def test_a_hidden_rows_gap_is_still_named(stage, show):
@@ -1517,7 +1567,8 @@ def test_the_session_has_what_the_page_must_show(session):
                                             frozenset({"looking_away"}), frozenset({"restless", "looking_away"})}
     whys = {n: {s.signals[i].why for s in session.steps} for i, n in enumerate(e.name for e in session.table.signals)}
     assert 1 in whys["moving"] and 4 in whys["voice"] and 7 in whys["hand_up_left"]
-    assert all(any(s.signals[i].state == 1 for s in session.steps) for i in range(12)), "every signal is on at some time"
+    assert all(any(s.signals[i].state == 1 for s in session.steps) for i in range(13)), "every signal is on at some time"
+    assert session.table.head_still == "head_still" and whys["head_still"] == {0, 1, 7, 11}
     heads = [s.head for s in session.steps]
     assert {(h.state, h.side) for h in heads} >= {(0, None), (0, "left"), (2, None), (2, "left")} and all(h.provisional for h in heads)
     assert {o.why for s in session.steps if s.head.state == 0 for o in s.states[2].out} == {11}, "a head too rough to say"

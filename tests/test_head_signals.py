@@ -598,6 +598,17 @@ def test_the_page_has_the_side_and_no_line(tmp_path):
     assert _python_steps(table, path, s) == got[1:]
 
 
+def test_the_page_is_told_the_first_still_signal_of_the_file(tmp_path):
+    added = "".join(f"[signal.{name}]\n" + SIGNALS.read_text().split("[signal.still]\n")[1].split("[signal.")[0] for name in ("first", "second"))
+    path = tmp_path / "two_more.toml"
+    path.write_text(SIGNALS.read_text().replace("[signal.in_place]", added.replace("[signal.second]", "[signal.a_later]") + "[signal.in_place]")
+                    .replace("[signal.still]", "[signal.sitting]"))
+    table = the_table(signalsref.signal_names(path))
+    judge(tmp_path, script([head()] * 20), path, steps_file=tmp_path / "steps.jsonl")
+    told = pagemsg.unpack((tmp_path / "steps.jsonl").read_bytes().splitlines()[0])
+    assert told.head_still == "sitting" and told == linesref.page_table(signalsref.load(path, table), table, rp.STEPS_RUN)
+
+
 def test_with_both_sides_on_the_page_has_no_side(tmp_path):
     """The holds of two signals can overlap: turned to its right while the left one is still held on."""
     heads = [head(turn=80.0)] * 10 + [head(turn=-80.0)] * 20

@@ -40,7 +40,7 @@ def example_table() -> p.PageTable:
         p.PageCamera("body_r", (), ()),
         p.PageCamera("face_f", (), ()),
     )
-    return p.PageTable(RUN, tuple(p.SignalEntry(*s) for s in SIGNALS), cameras)
+    return p.PageTable(RUN, tuple(p.SignalEntry(*s) for s in SIGNALS), cameras, "head_still")
 
 
 def escapes_table() -> p.PageTable:
@@ -53,7 +53,7 @@ def escapes_table() -> p.PageTable:
         p.PageCamera("body_r", (), ()),
         p.PageCamera("face_f", (), ()),
     )
-    return p.PageTable(2**32 - 1, (p.SignalEntry("signäl", "level"),), cameras)
+    return p.PageTable(2**32 - 1, (p.SignalEntry("signäl", "level"),), cameras, "signäl")
 
 
 def table_numbers() -> p.PageTable:

@@ -821,6 +821,25 @@ function drawHead(box, deg) {
   box.replaceChildren(...parts.sort((p, q) => p[0] - q[0]).map((p) => p[1]));
 }
 
+/** "yes, for 4 s", counted back over the steps held; "over" when it was on in all of them. A missing step ends the count. */
+function forHowLong(i) {
+  let first = newest.step;
+  for (let s = steps.get(first - 1); s && s.signals[i][0] === ON; s = steps.get(first - 1)) --first;
+  const long = Math.floor((newest.step - first + 1) * STEP / 1e6), over = first === steps.keys().next().value ? "over " : "";
+  return long < 1 ? "yes" : `yes, for ${over}${long < 60 ? `${long} s` : `${Math.floor(long / 60)} min`}`;
+}
+
+/** Whether the head is still, by the signal the table names for it; no line without one. */
+function sayStill(silent) {
+  const i = page.table.signals.findIndex((s) => s.name === page.table.head_still), box = $("head-still");
+  $("head-still-line").hidden = i < 0;
+  if (i < 0) return;
+  const [state, why] = silent ? [UNKNOWN, NO_DATA] : newest.signals[i];
+  say(box, state === UNKNOWN ? "not measured" : state === ON ? forHowLong(i) : "no, moving");
+  box.className = state === UNKNOWN ? "num quiet" : "num";
+  box.title = state === UNKNOWN ? WHY[why] : "";
+}
+
 /** The free head's panel, in the eyes' place. What is not measured is so at once: the last angles are never left standing. */
 function sayHead(now) {
   const free = headFree();
@@ -834,7 +853,7 @@ function sayHead(now) {
   say(pill, !known ? "Not measured" : rough ? "Unsure" : side ? `Turned ${side}` : "Measured");
   pill.className = `pill ${!known || rough ? "warn" : side ? "neutral" : "ok"}`;
   HEAD_ANGLES.forEach(([name], axis) => say($(`head-${name}`), known ? angleWords(axis, [signed(axis, deg[axis]), deg_error[axis]]) : "–"));
-  // "Still" stays "not known": the page message does not say which of its signals is the one that judges it.
+  sayStill(silent);
   say($("head-note"), !known ? `Not measured: ${WHY[why]}${side ? `. Last seen turned ${side}` : ""}`
     : rough ? "Large error: more than the signals allow" : away ? "Looking away from the screen" : "");
   $("head-shape").hidden = !provisional;

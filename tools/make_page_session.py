@@ -10,7 +10,7 @@ settings of `tests/fixtures/page/`. The pictures are a simple drawn animal under
 
 **Made up here, because they are not this repository's to work out:** what wl-xcon will give the page (its rewards, "not
 drinking", the eye tracker's share of drowsy, the session before these minutes, the numbers of the recording), and
-the free head: its angles, their errors, and with them "looking away" (`HEAD`; no head is fitted here). The front picture
+the free head: its angles, their errors (from which "head still" is judged as any signal is), and with them "looking away" (`HEAD`; no head is fitted here). The front picture
 turns by the same angles, the side ones do not. `console_at` gives them; the page asks for them at
 `/mock/console.json` and `/mock/rewards.json`, which are the mock-up's own and no contract.
 
@@ -35,7 +35,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from wl_xspectator import linesref, message, pagemsg, signalsref, simrig, simsound, statesref
-from wl_xspectator.headshape import rotation
+from wl_xspectator.calibration import _parsed
+from wl_xspectator.headshape import Shape, rotation
 from wl_xspectator.page import Settings, load_settings
 from wl_xspectator.page import server as page_server
 from wl_xspectator.page.source import write_folder
@@ -46,6 +47,7 @@ from wl_xspectator.simsound import Tone
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "page"
 DAQ = ROOT / "tests" / "fixtures" / "daq" / "small.toml"
+HEAD_FILES = ROOT / "tests" / "fixtures" / "calibration" / "example.json", ROOT / "tests" / "fixtures" / "head" / "shape.json"
 PAGE = ROOT / "docs" / "mockups"
 
 SECONDS = 180.0
@@ -64,6 +66,7 @@ STEPS_LOST = ((143.0, 144.0), (147.0, 150.0))  # the camera program sent nothing
 HEAD = ((0, (-4, -3, 2)), (14, (25, -2, 4)), (19, (-5, -3, -1)), (46, (-18, 6, -3)), (58, (12, -8, 2)), (76, (58, -4, -2)),
         (101, (6, -3, 1)), (124, (-24, 10, 8)), (132, (3, -12, 0)), (152, (14, -12, -3)), (166, (-9, 2, 2)))
 HEAD_ERROR = 2.0
+NOISE_SHARE = 0.2  # of its error, new in each set
 HEAD_ROUGH = (124.0, 132.0)  # its error is far larger: more than the made-up signals allow
 HEAD_LOST = ((28.0, 31.5), (62.0, 63.0), (86.0, 94.0))  # no head could be told from the points; the last while turned left
 HAND_HIDDEN = (120.0, 124.0)  # the left hand, in the left body camera
@@ -413,7 +416,11 @@ def make() -> Session:
     deg, error, found = _head(times, SEED)
     points = _keypoints(run, times, SEED, deg, found)
     signal_file = FIXTURES / "signals.toml"
-    table = signalsref.table_of(run, signalsref.signal_names(signal_file))
+    # A head's signal is judged only beside a calibration and a shape. These are the test files' own, the calibration another
+    # rig's (so it is not checked against this one): "head still" reads neither, and no head is found with them here.
+    calibration, shape = _parsed(HEAD_FILES[0]), Shape.load(HEAD_FILES[1])
+    table = replace(signalsref.table_of(run, signalsref.signal_names(signal_file)),
+                    head=message.HeadEntry(shape.label, calibration.id))
     signal_set = signalsref.load(signal_file, table)
     facts = simsound.load_daq(DAQ)
     samples = simsound.interleave(facts, simsound.fill(run, facts, SEED, SOUNDS))
@@ -422,7 +429,7 @@ def make() -> Session:
     exposure_ns = round(rig.slots[0].camera.exposure_ms * 1e6)
     cuts = np.cumsum([0] + [len(n) for n in run.names])
 
-    on = signalsref.SignalsRig(tuple(s.every for s in rig.slots), None, None)
+    on = signalsref.SignalsRig(tuple(s.every for s in rig.slots), calibration, shape)
     signals, lines = signalsref.Signals(signal_set, rate, on), linesref.Lines(signal_set)
     records, drawn = [], []
     for s in range(run.sets):
@@ -430,7 +437,7 @@ def make() -> Session:
         status = tuple(run.status[s].tolist())
         present = sum(1 << k for k, what in enumerate(status) if what not in message.STATUS_NO_FRAME)
         features, _ = sound.features(start, start + exposure_ns)
-        said = signals.step(s, points[s], status, message.Head(), features)
+        said = signals.step(s, points[s], status, _head_of(deg[s], error[s], bool(found[s])), features)
         middle = start + exposure_ns // 2
         records.append(message.Record(
             set=s, mid_rig_ns=middle, rig_error_ns=0, mid_lab_ns=FOLDER_LAB_US * 1000 + middle, lab_error_ns=0,
@@ -462,6 +469,16 @@ def make() -> Session:
                    tuple((s.camera.width_px, s.camera.height_px) for s in rig.slots), deg)
 
 
+def _head_of(deg: np.ndarray, error: np.ndarray, found: bool) -> message.Head:
+    """The made-up head as the signals read it: its place never moves, and it rests on the same points in every set."""
+    if not found:
+        return message.Head(why=message.Why.LIKELIHOOD)
+    noise = tuple(map(float, NOISE_SHARE * error))
+    fit = tuple(map(float, 0.5 * error))
+    return message.Head(0, 0, 0, 0b10011, 20, 0, (0.0,) * 3, (0.5,) * 3, (0.3,) * 3, (0.1,) * 3,
+                        tuple(map(float, deg)), tuple(map(float, error)), fit, noise)
+
+
 def _filled(step: pagemsg.PageStep, now, deg, error, found: bool) -> pagemsg.PageStep:
     """The step with the states it carries, its times counted from the session's start, and the made-up head. What the
     head's signals would say follows from it, as `states.md` has it: `facing_screen` and the two `turned`."""
@@ -481,7 +498,7 @@ def _filled(step: pagemsg.PageStep, now, deg, error, found: bool) -> pagemsg.Pag
     else:
         away = pagemsg.PageState(0, 0, 0, ())
     if found:
-        three = [tuple(map(float, v)) for v in (deg, error, 0.2 * error)]
+        three = [tuple(map(float, v)) for v in (deg, error, NOISE_SHARE * error)]
         head = pagemsg.PageHead(0, 0, *three, True, turned)
     else:
         head = pagemsg.PageHead(2, 7, None, None, None, True, turned)

@@ -62,3 +62,7 @@ group = "Sound"
 [signal.shaking]
 label = "Shaking"
 group = "Sound"
+
+[signal.head_still]
+label = "Head still"
+group = "Head"

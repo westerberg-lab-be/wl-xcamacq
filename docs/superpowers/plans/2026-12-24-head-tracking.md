@@ -264,7 +264,7 @@ corners), and writes the file with `rms_px` a camera. `tools/calibrate.py --chec
   the plan of beats and breaths, which brings their messages; everything here is made so that they are only more rows of the same kind.
 - [x] **The head panel** stands in the side column in place of the eyes when the head is free (the message has a head; with a posted head the eyes stay): the drawn head as the front camera sees it, turn, nod and tilt in words
   ("14° left ± 2°", the total error), still or moving, "provisional" for a shape from video. Four situations as in the sketch: measured, turned left or right, unsure (the error is larger than the signal file's limit), not measured with its reason and the side last seen.
-  **Open:** "still or moving" says "not known" until the page is told which signal judges it (XA-032).
+  "Still or moving" is the first signal of kind `head_still`, which the page message's table names.
 - [x] **Three rows** (turn, nod, tilt), 30 px high, under the signals: the value as a line, a gray band of twice the total error, zero dashed, a gap of more than 2 s dashed amber. Two lines of name: what it is, and its range.
 - [x] **The fifth picture:** face front, square, between the two side pictures.
 - [x] **Zoom (the PI):** a click on a row's name zooms its up-and-down axis, for every row, signals too: the row grows to 120 px and its range shrinks to what the last minute holds, band included, with the range's ends written at the axis. A second click, or Escape, puts it back. One row at a time.

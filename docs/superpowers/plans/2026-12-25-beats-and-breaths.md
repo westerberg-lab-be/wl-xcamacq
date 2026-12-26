@@ -14,6 +14,8 @@ is written first from the contract; the C++ must give the same events in replay,
 
 **Starts from:** `main` with head tracking merged. Closes XA-027.
 
+**Changed on 2026-12-26 (the PI):** a task may ask for any point in the beat, and both starts of a breath are found, in and out.
+
 ## Global Constraints
 
 - Simulation only. No number for a sensor is in the code: it comes from the sensor's file (`sensors/<name>.toml`), and the example file says that nothing in it was measured.
@@ -22,7 +24,7 @@ is written first from the contract; the C++ must give the same events in replay,
 - Times are placed as sound is (`daq::sample_ns`, `delay_ms`, "by arrival" when the delay is not stated), then the sensor's delay is taken off.
 - US English, public repository, no home paths or names. No timing claim without a record under `docs/measurements/`.
 - Animal's rates: heart 90 to 300 a minute, breath 10 to 90 a minute. They are settings with these examples, not constants.
-- **Limits, set before any result [call]:** in the simulated standard session, at least 95 % of beats and of breaths are found; at most 2 % of those sent are false; 95 % of beats lie within 25 ms and of breaths within
+- **Limits, set before any result [call]:** in the simulated standard session, at least 95 % of beats and of each start of a breath are found; at most 2 % of those sent are false; 95 % of beats lie within 25 ms and of breaths within
   100 ms of the truth. 95 % of true times lie within twice the stated error, by the head's rule (90 to 99 passes).
 
 ## Review Focus
@@ -58,7 +60,7 @@ is written first from the contract; the C++ must give the same events in replay,
 **Files:** Create `wl_xspectator/simbody.py`, `wl_xspectator/bodyref.py`, `tests/test_body.py`. Modify `docs/contracts/beats-and-breaths.md`.
 
 **Interfaces, produced:**
-- `simbody.draw(script, pulse: SensorFacts, breath: SensorFacts, daq, seconds, seed) -> Body` with `Body.volts: dict[str, ndarray]`, `Body.beats_s`, `Body.breaths_s` (the true times: the foot of each pulse wave; the start of each breath in).
+- `simbody.draw(script, pulse: SensorFacts, breath: SensorFacts, daq, seconds, seed) -> Body` with `Body.volts: dict[str, ndarray]`, `Body.beats_s`, `Body.breaths_s` (the true times: the foot of each pulse wave; the start of each breath in and of each breath out).
   The script holds rate over time, rate jumps, clip off, juice drops, movement bursts, lost blocks, box off, and lamp light leaking in. The sensor's circuit is applied to the clean wave by its zeros and poles.
 - `bodyref.find(volts, rate_hz, facts, settings, barcode, gaps) -> list[Event]`, `Event(time_s, error_ms, found_s, next_s, next_error_ms)`, and `bodyref.spans(...)`, the stretches that are not measured with their `Why`.
 
@@ -67,9 +69,11 @@ is written first from the contract; the C++ must give the same events in replay,
 2. Undo the sensor: one linear-phase target (low-pass at `band_high_hz`, high-pass at `band_low_hz`) divided by the circuit's response, made into a FIR of odd length L at load, by least squares on a fixed frequency grid. Its delay is the target's, (L - 1) / 2 samples, and
   is taken off with `delay_ms`. A sensor that cannot be undone within 5 % over its band is refused at load.
 3. **Beat:** its time is the foot, where the tangent at the steepest rise meets the lowest value before it. A rise counts when it is over half the median of the last eight rises, and later than the shortest beat allowed after the last.
-4. **Breath:** the temperature falls when air goes in. Its time is where the fall starts, by the same rule on the turned signal, with the breath's own limits.
+4. **Breath:** the temperature falls when air goes in and rises when it goes out. `breath_in` is where the fall starts and `breath_out` where the rise starts, by the same rule on the signal and on the turned signal, with the breath's own limits. They take
+   turns: two of a kind in a row mean that one was missed, and the second is sent with that mark. Each kind has its own stated error, since the probe may warm more slowly than it cools.
 5. **Error stated:** from the noise of the signal in the last quiet stretch, divided by the slope, together with the sensor's delay's own error from its file (`delay_error_ms`, a required key added in this task).
-6. **Next one:** the last time plus the median of the last five intervals; its error is the root mean square of the last ten predictions' misses. Before ten, no prediction is sent.
+6. **Any point of the next beat:** `at(phase)`, phase from 0 to below 1, is the next beat's predicted foot plus `phase` times the median of the last five intervals; also for the beat now running, when that time is still to come. Its error is the root mean square of what the last
+   ten predictions missed at that phase (between two feet the true phase is by even division). Before ten, no prediction is sent. **Phase 0 is the foot of the pulse at the ear, not the heart's contraction,** which comes earlier by a time that is not known for our animals and is stated nowhere as known.
 7. **Not measured, with its reason:** card lost; sentinel; no barcode; `flat` (no rise in the longest beat allowed); `clipped` (at `volts_low` or `volts_high`); `unsteady` (three of the last eight intervals outside the allowed rates); `starting` (fewer than eight events since the last gap).
 
 - [ ] Write the failing tests, one for each line of Review Focus, one for each reason in 7, `test_the_standard_session_keeps_its_limits` (10 min, 20 seeds, the Global Constraints' limits), and
@@ -83,15 +87,18 @@ is written first from the contract; the C++ must give the same events in replay,
 
 **Interfaces, produced:**
 ```cpp
-enum class BodyKind : std::uint8_t { beat = 1, breath = 2 };
+enum class BodyKind : std::uint8_t { beat = 1, breath_in = 2, breath_out = 3 };
+enum class BodySensor : std::uint8_t { pulse, breath };
 enum class BodyWhy : std::uint8_t { none, card, sentinel, no_barcode, flat, clipped, unsteady, starting };
 struct BodyEvent { BodyKind kind; std::uint64_t number; std::int64_t time_ns, found_ns; float error_ms;
-                   std::optional<std::int64_t> next_ns; float next_error_ms; bool by_arrival; };
+                   std::optional<std::int64_t> next_ns; float next_error_ms; float period_ms; bool by_arrival, one_missed; };
+struct Predicted { std::int64_t time_ns; float error_ms; };
 class Body {  // one for the pulse, one for the breath
  public:
-  Body(BodyKind kind, const daq::DaqFacts&, const SensorFacts&, const BodySettings&);
+  Body(BodySensor sensor, const daq::DaqFacts&, const SensorFacts&, const BodySettings&);
   std::span<const BodyEvent> block(const daq::Block&, bool barcode_alive) noexcept;  // the events this block completed
   BodyWhy why() const noexcept;   // none while measured
+  std::optional<Predicted> at(double phase, std::int64_t after_ns) const noexcept;  // the first such moment after `after_ns`
   void lost() noexcept;           // the card is gone
 };
 ```
@@ -102,7 +109,7 @@ class Body {  // one for the pulse, one for the breath
 
 **Files:** Create `include/xspectator/body_message.hpp`, `src/body_message.cpp`, `wl_xspectator/bodymsg.py`, `docs/contracts/body-message.md`, `tests/test_body_message.py`, golden files. Modify `tests/cpp/replay.cpp`.
 
-**Interfaces, produced:** one fixed 64-byte message per event or change of `why` (kind, number, time on the lab clock, when found, error, next, its error, why, flags), with version and checksum by the rules of `signals-message.md`; `encode` and `decode` in both languages. The
+**Interfaces, produced:** one fixed 64-byte message per event or change of `why` (kind, number, time on the lab clock, when found, error, next, its error, the period, why, flags), with version and checksum by the rules of `signals-message.md`; `encode` and `decode` in both languages. The
 session's file `body.bin` is the same messages in order, after a header naming the sensors' files with their SHA-256. A second finding made later goes into a folder of its own, never over this one (wl-xsavefile's rule). The channel's name and number are in the header.
 
 - [ ] Failing tests: golden bytes in both languages; every field out of range refused; `body.bin` cut short is read up to its last whole message and says so. Implement, commit.

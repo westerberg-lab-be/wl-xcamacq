@@ -20,7 +20,7 @@ built.** Parts and prices were read on 2026-12-25 at sellers' and makers' pages;
 | Heart and breath rate without contact | to replace the clip one day | when proven | radar, face cameras |
 | Face, ears, hands, grooming, movement in every image | state and covariates | drowsy, restless | the five cameras |
 | Booth climate and door | conditions | no | the multitap's small board |
-| Handler (code), time in the chair, days since the last session, lights on | covariates | no | the session form |
+| Handler (a code, `^H[1-9][0-9]{0,2}$`, such as H3; anything else is refused where it is typed and where it is read), time in the chair, days since the last session, lights on | covariates | no | the session form |
 
 Already saved by others: the eye tracker's unsmoothed 1000/s (wl-xgaze) and the trial events (wl-xcon).
 
@@ -55,8 +55,13 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **All seven are saved as numbers** by the sync box's computer, about 500 a second, each with its lab time.
 - **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
   signals. The recording card stays the PXIe-6353 with room for a second.
-  From the add-on board's input the delay is constant (calculated by wl-xmultitap and wl-sync, both designs still open): pulse about 1.23 ms to the recording card and 1.26 ms to the camera computer, breath probe
-  1.53 and 1.56 ms. The sensors' own delays come on top.
+  From the add-on board's input the delay is constant (CALCULATED by wl-sync, its `breakout-rev-b` at 195654d, 2026-12-26; no board exists): to the camera computer 1.26 ms for the pulse and 1.56 ms for the breath probe, up to
+  0.02 ms on top, and a slot of 0 to 10 µs that its firmware must hold constant; to the recording card about 0.03 ms less. The sensors' own delays come on top. The two outputs are insulated BNCs, each with its own filter, and no supply may ever be put on them.
+- **The camera computer's input card:** six signals, high impedance, set to ±10 V, since -5.0 V ("not measured", at or below -4.90 V) is the very edge of a ±5 V range. The planned MCC USB-1608GX is no longer made. **Proposed [call]: NI PCIe-6341.** From its maker's sheet and shop page, read
+  2026-12-26: 16 inputs, 16 bits, ±10 V, 500 kS/s over all channels together (six at 50 kS/s need 300), more than 10 GΩ, a small slot, 1,418 USD, 12 to 13 weeks. **Linux:** NI's compatibility list, read 2026-12-26, supports the PCIe-6341 on Ubuntu 24.04 from its drivers of 2024 Q4 on, and the 2026 Q4 drivers name 6.17 as the least kernel there;
+  the USB-6341 is not supported on Linux.
+  **Its slot, as wl-xcon proposes for its computer design (not decided; it goes to the PI):** one network card with two 25G ports instead of a camera card and a fiber card, one port for the cameras alone, the other to the rig's switch. The cameras' side allows it: five cameras send about 8.7 Gb/s over one 10G fiber (COMPUTED).
+  To prove in the four-hour bench test (XA-008): no picture lost while the other port is busy. The heat camera takes a port of the board itself.
 - **Which seven are sent** is chosen when a session opens, saved with it, and fixed until it ends. If the hub's link falls back to half speed, all seven are "not measured".
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).
@@ -66,7 +71,7 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **Finding beats and breaths** runs on the camera computer, in C++. It sends the time of each, or "not measured" with the reason. To follow a beat closely a task
   needs a prediction of the next one; its error is measured before use.
 - **A missing sensor warns and the session goes on.** Its data say "not measured", never a number.
-- **Labeled from the first pictures on:** three points on each ear; inner and outer brow; both lids and corners of each eye; both nostrils and the nose tip; lip corners and middles; jaw
+- **Labeled first, by one person in a few days (the PI, 2026-12-26):** the points of the eyes, nose, mouth, ears and hands in the list below. The others follow later. **The whole list:** three points on each ear; inner and outer brow; both lids and corners of each eye; both nostrils and the nose tip; lip corners and middles; jaw
   tip; tongue tip; throat; shoulders, elbows, wrists, fingertips; knees and feet. Lab members mark them in the lab's tool.
 
 ## 4. Order of work
@@ -95,7 +100,7 @@ single beats. The numbers are this document's **[call]**: for one animal, over 1
 
 **Breath: in front of the nostril only, on top of the juice tube** (the PI). One shaped piece holds the juice tube and, above it, the probe, so that the animal gets one thing in front of its face and
 the probe always sits in the same place. It gives way when pushed and is used only in head-fixed sessions. If the signal there is not good enough, the data go to the PI before anything else is tried; nothing goes
-inside the nostril. **The piece is stainless steel** (the PI: monkeys break plastic), and so is a guard around the thin probe, which an animal could bite through **[call]**. This session
+inside the nostril. **The piece is stainless steel** (the PI: monkeys break plastic), and so is a guard around the thin probe, which an animal could bite through **[call]**. It is held by the rig and comes in one size (the PI, 2026-12-26), so in some animals the breath signal may be weak; its place is set at the rig for each animal. **From wl-xreward (2026-12-26), for the drawing:** filling and emptying the line never run with an animal at the spout, so moving it away must be easy, and plain to see, while an animal sits there; away from the animal it needs a place where up to about 20 mL a press runs into a cup; and the drawing states the height of the spout's opening above the floor, since a bottle that stands higher can let juice run by itself through a burst or loose tube. This session
 designs all of it, the spout included. Steel at the mouth may join the animal electrically to the juice line and the holder, beside electrodes in the brain: how it is kept apart, or tied to one
 ground, is settled before anything is made. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
 

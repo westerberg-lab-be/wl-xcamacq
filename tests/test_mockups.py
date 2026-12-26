@@ -1317,6 +1317,41 @@ def test_a_zoomed_range_changes_in_steps(stage, show):
     assert seen == {("13° left", "8° left")}
 
 
+def test_a_zoomed_range_narrows_once_the_minute_no_longer_needs_it(stage, show):
+    """Not at the moment a high value leaves at the left, but within a few seconds: `SETTLE_MS`."""
+    stage.begin(head=lambda t: head(40 if t < -55 else 10, 0, 0, 1))
+    page = show()
+    page.get_by_role("button", name="Head turn").click()
+    comes(page, lambda: ends(page), ["45° left", "5° left"])
+    comes(page, lambda: ends(page), ["12° left", "8° left"], seconds=14)
+
+
+def test_a_threshold_outside_a_zoomed_range_is_not_drawn_at_its_edge(stage, show):
+    stage.begin(signals=lambda t: {"moving": (0, 0, 0.75)})
+    page = show()
+    page.get_by_role("button", name="Moving").click()
+    comes(page, lambda: ends(page), ["0.80", "0.70"])
+    page.wait_for_timeout(100)
+    top, times = page.evaluate("rows.find((r) => r.name === 'Moving').top"), [stage.at(-40 + k * 0.05) for k in range(60)]
+    for foot in (113, 114):  # the threshold, 0.5, is under the range's foot
+        assert set(colors(page, "rows", top + foot, *times)) == {GROUND}
+
+
+@pytest.mark.parametrize("zoomed", [False, True])
+def test_no_line_crosses_the_row_where_a_turn_goes_past_180_degrees(stage, show, zoomed):
+    """From 179 degrees left to 179 right is a turn of 2 degrees, not one through 0."""
+    stage.begin(head=lambda t: head(179 if round(t) % 2 else -179, 0, 0, 0.1))
+    page = show()
+    comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
+    if zoomed:
+        zoomed_head(page)
+        comes(page, lambda: ends(page), ["200° left", "200° right"])
+    page.wait_for_timeout(100)
+    quarter = page.evaluate("rows.find((r) => r.name === 'Head turn').high") / 4
+    times = [stage.at(-40 + k * 0.01) for k in range(400)]  # four times past 180 degrees
+    assert set(colors(page, "values", quarter, *times)) == {GROUND}
+
+
 def test_hidden_rows_leave_the_chart_and_come_back(stage, show):
     stage.begin()
     page = show()

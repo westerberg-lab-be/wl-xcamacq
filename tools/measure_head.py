@@ -219,7 +219,8 @@ def scanned(rig: Rig, seed: int, heads: np.ndarray, rng) -> dict:
     true = hr.draw(heads)
     seen = true.moved(noise(rng, true.pixels.shape, rig.settings.point_px))
     return {"heads": {s: compare(rig.fit(seen.only(s)), rig.fit(true.only(s)), heads) for s in CAMERAS},
-            "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "far enough": far_enough(rig, [seed, 4])}
+            "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "far enough": far_enough(rig, [seed, 4]),
+            "flickering": flickering(rig, np.random.default_rng([seed, 5]))}
 
 
 def design_cells(rig: Rig, count: int, rng) -> dict[tuple[int, int], Off]:
@@ -243,14 +244,16 @@ SIGNALS = {
     "turning, 50 deg/s over 0.2 s": {"kind": "head_turning", "faster_deg_s": 50, "window_ms": 200, "way": "any"},
     "turning, 5 deg/s over 0.5 s": {"kind": "head_turning", "faster_deg_s": 5, "window_ms": 500, "way": "any"},
 }
+ERROR_MOST = 2.0  # of each of them, mm and degrees
 WANDER_S = (0.0, 0.1, 1.0, 10.0)
+MOST = np.array([30, 30, 30, 60, 25, 15])  # a pose at rest is up to so far from straight, mm and degrees
 POSES, POSE_S, SETTLE_S = 3, 6.0, 1.0  # each pose is held so long; its first second still looks back at the one before
 
 
 def signal_states(rig: Rig, drawn: hr.Drawn) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """The heads found over sets that follow each other, and each signal's state and reason."""
     short = [f"s{k}" for k in range(len(SIGNALS))]
-    keys = {"error_most": 2.0, "on_after_ms": 0.0, "off_after_ms": 0.0}
+    keys = {"error_most": ERROR_MOST, "on_after_ms": 0.0, "off_after_ms": 0.0}
     text = rp.toml_text(rp.SOUND, {k: {**rule, **keys} for k, rule in zip(short, SIGNALS.values())})
     text += hr.head_text(rig.settings).removeprefix(rp.toml_text(rp.SOUND, {}))
     found = rig.fit(drawn, the_table=rig.table(short), text=text)
@@ -268,9 +271,8 @@ def without_front(drawn: hr.Drawn) -> hr.Drawn:
 def at_rest(rig: Rig, poses: int, rng, wander=WANDER_S) -> dict:
     """A head that holds still at each of some poses, by how fast the points' errors wander, and with the front camera in
     every set or every second one: how often each signal says what, and the chance error."""
-    most = np.array([30, 30, 30, 60, 25, 15])
     each = int(POSE_S * RATE)
-    heads = np.repeat(rng.uniform(-most, most, (poses, 6)), each, axis=0)
+    heads = np.repeat(rng.uniform(-MOST, MOST, (poses, 6)), each, axis=0)
     counts = np.tile(np.arange(each) >= SETTLE_S * RATE, poses)
     true, out = hr.draw(heads), {}
     for wander_s in wander:
@@ -283,6 +285,16 @@ def at_rest(rig: Rig, poses: int, rng, wander=WANDER_S) -> dict:
             turn_off = short_way(found["deg"][:, 0].astype(float) - clean["deg"][:, 0])  # NaN where one was not measured
             out[wander_s, half] = compare(found, clean, heads), state[counts], turn_off.reshape(-1, round(RATE)).mean(axis=1)
     return out
+
+
+def flickering(rig: Rig, rng, share: float = 0.05) -> np.ndarray:
+    """A head at rest, as `at_rest` holds it, seen by the side cameras alone, each point under the floor in this share of the sets, each by itself:
+    each signal's state."""
+    each = int(POSE_S * RATE)
+    true = hr.draw(np.repeat(rng.uniform(-MOST, MOST, (POSES, 6)), each, axis=0)).only((LEFT, RIGHT))
+    seen = true.moved(noise(rng, true.pixels.shape, rig.settings.point_px))
+    seen = dataclasses.replace(seen, seen=seen.seen & (rng.random(seen.seen.shape) >= share))
+    return signal_states(rig, seen)[1][np.tile(np.arange(each) >= SETTLE_S * RATE, POSES)]
 
 
 def turning(rig: Rig, rng, deg_s: float = 100.0) -> tuple[np.ndarray, np.ndarray]:
@@ -307,11 +319,16 @@ def turning_session(rig: Rig, rng, deg_s: float = 100.0) -> list[tuple[np.ndarra
     return out
 
 
+#: How many errors of a difference the turn below goes beyond the promised one. At just the promised movement the errors decide, and "off" is an even
+#: chance. One normal error in ten is below -1.28, so with this 90 of 100 are off, the test's limit, even if every head's error were the
+#: largest. It is this measurement's, and no part of the contract.
+MARGIN = 1.2816
+
+
 def least_turn(within_deg: float, for_ms: float, fit_deg: float) -> float:
-    """How fast, degrees a second, a head must turn for `head_still` to promise "off" (docs/contracts/signals.md): over `for_ms` by `within_deg`
-    and 5 errors of a difference more, by the largest fit error stated, and by one set's turn, which the window may miss."""
-    sets = round(for_ms / 1000 * RATE)
-    return (within_deg + signalsref.BEYOND_NOISE * np.sqrt(2) * fit_deg) / (sets - 1) * RATE
+    """How fast, degrees a second, a head must turn for `head_still` to be "off" in 90 of 100 sets: over `for_ms` by `within_deg` and 5 errors of a
+    difference more, as docs/contracts/signals.md promises it, and by `MARGIN` of them, all by the largest fit error stated."""
+    return (within_deg + (signalsref.BEYOND_NOISE + MARGIN) * np.sqrt(2) * fit_deg) / for_ms * 1000
 
 
 LOOSE = "still, 10 mm and 10 deg over 0.2 s"
@@ -319,13 +336,18 @@ LOOSE = "still, 10 mm and 10 deg over 0.2 s"
 
 def far_enough(rig: Rig, seed) -> tuple[float, list[np.ndarray]]:
     """A head that turns at 100 degrees a second, or as much faster as `LOOSE` needs to promise "off", by the largest fit error of the turn that the session itself states: the
-    speed, and what `LOOSE` says with the front camera in every set and in every second one."""
+    speed, and what `LOOSE` says with the front camera in every set and in every second one. Refused where that error is above
+    `error_most`: there the signal promises nothing, and a faster turn would only hide an error stated far too large."""
     rule, turn, name = SIGNALS[LOOSE], NUMBERS.index("turn"), list(SIGNALS).index(LOOSE)
-    deg_s, least = 0.0, 100.0
+    deg_s, least, most = 0.0, 100.0, least_turn(rule["within_deg"], rule["for_ms"], ERROR_MOST)
     while least > deg_s:  # again when the faster turn stated a larger error, for the contract then asks for more
         deg_s = least
         session = turning_session(rig, np.random.default_rng(seed), deg_s)
-        least = least_turn(rule["within_deg"], rule["for_ms"], max(fit[turn] for _, fit in session))
+        largest = max(fit[turn] for _, fit in session)
+        least = least_turn(rule["within_deg"], rule["for_ms"], largest)
+        if least > most:
+            raise ValueError(f"the session states a fit error of the turn of {largest:.2f} degrees, above the signal's error_most of {ERROR_MOST:g}: "
+                             f"it promises nothing there, and no turn of more than {most:.0f} degrees a second is tried")
     return deg_s, [states[:, name] for states, _ in session]
 
 
@@ -351,7 +373,7 @@ def one_rig(seed: int, heads: int) -> dict:
                "of the calibration": np.array([*of.place_error_mm, *(of.direction_error_deg[k] for k in (1, 0, 2))]),
                "of the zero": np.array([*(zero.zero_error_mm,) * 3, *zero.zero_error_deg]),
                "cases": cases(rig, hr.random_heads(heads, seed + 1000), rng), "design": design_cells(rig, heads // 5, rng),
-               "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "blocked": stereoscope(rig, rng)}
+               "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "blocked": stereoscope(rig, rng), "flickering": flickering(rig, np.random.default_rng([seed, 6]))}
         rough = learn(rig.folder, rig.calibration, seed, DESIGN_PX)
         out["design, 1 mm"] = design_cells(rough, heads // 5, rng)
         out["scan"] = scanned(rig, seed, hr.random_heads(heads, seed + 2000), np.random.default_rng([seed, 3]))
@@ -495,15 +517,19 @@ def tables(rigs: list[dict], heads: int) -> str:
     add("\nA head at rest, as in section 8: on / off / not measured, of 100 sets.\n\n" + rest_table([r["scan"]["rest"] for r in rigs]))
     add("\nA head that turns at 100 degrees a second, as in section 9.\n\n" + turning_table([r["scan"]["turning"] for r in rigs]))
     fast = [r["scan"]["far enough"] for r in rigs]
-    add(f"\nA head that turns as fast as the contract needs to promise \"off\" for {LOOSE}, worked out for each rig from the largest fit error of its own session: "
+    add(f"\nA head that turns as far as the contract needs to promise \"off\" for {LOOSE}, and {MARGIN:.2f} errors of a difference more, worked out for each rig from the largest fit error of its own session: "
         f"{min(f[0] for f in fast):.0f} to {max(f[0] for f in fast):.0f} degrees a second. The rule: off in more than 90 of 100 sets.\n\n"
         "| Front camera | on / off / not measured | the lowest rig's off |\n|---|---:|---:|")
     for k, name in enumerate(("every set", "every second set")):
         states = [f[1][k] for f in fast]
         add(f"| {name} | {' / '.join(f'{100 * (np.concatenate(states) == v).mean():.1f}' for v in (1, 0, 2))} | "
             f"{100 * min((s == 0).mean() for s in states):.1f} |")
-    false = sum(int((states[:, k] == (0 if name.startswith("still") else 1)).sum()) for r in rigs for rest in (r["rest"], r["scan"]["rest"])
-                for _, states, _ in rest.values() for k, name in enumerate(SIGNALS))
+    add("\nA head at rest, seen by the side cameras alone, each point under the likelihood's floor in 5 of 100 sets, each by itself.\n\n| Shape | "
+        + " | ".join(SIGNALS) + " |\n|---|" + "---:|" * len(SIGNALS))
+    for name, of in (("from a scan", [r["scan"] for r in rigs]), ("from video", rigs)):
+        add(f"| {name} | {said(np.concatenate([r['flickering'] for r in of]))} |")
+    false = sum(int((states[:, k] == (0 if name.startswith("still") else 1)).sum()) for r in rigs for rest in (r, r["scan"])
+                for states in (*(s for _, s, _ in rest["rest"].values()), rest["flickering"]) for k, name in enumerate(SIGNALS))
     add(f"\nSections 8 and 11 together: sets in which a head at rest was said to move or to turn: {false}.")
     return "\n".join(lines) + "\n"
 

@@ -129,6 +129,12 @@ session's file `body.bin` is the same messages in order, after a header naming t
 
 - [ ] Failing tests: golden bytes in both languages; every field out of range refused; `body.bin` cut short is read up to its last whole message and says so. Implement, commit.
 
+**Added after Task 3 (2026-12-26):**
+- **No prediction from an input that has stopped:** `Body::at(phase, after_ns)` and the reference's `at` answer none when `after_ns` is later than the last sample taken by more than the longest interval allowed (60 s / `slowest`), the time after which silence would be `flat`. `lost()` stays the way to say so at once. In the contract, with a test in both languages.
+- **The first state is written too:** a session's file begins with a message saying `why` at its start (`card`), so that no stretch is without a reason.
+- **An event is never written after a change that makes it unmeasured, of the same millisecond:** events first, then `unsteady`. A reader who goes by the order never finds an event inside an unmeasured stretch.
+- **The lab clock not known** is said in the message as elsewhere (`lab_us` 0 in the page's messages), never by a made-up time.
+
 ### Task 5: The record and the documents
 
 **Files:** Create `tools/measure_body.py`, `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`. Modify `docs/backlog.md`, `docs/CHECKPOINT.md`, `docs/asks/` (what wl-xcon must take: the message, and a line "heart" and "breath" for the behavior page, its look is approved, 2026-12-26).

@@ -481,6 +481,29 @@ def test_where_the_points_are_not_known_in_every_set_the_fits_error_counts(tmp_p
     assert said["still"][30] == (NM, 11) == said["turning"][30]
 
 
+def test_a_point_exactly_at_the_floor_is_one_the_head_rests_on(tmp_path):
+    """As `HeadFit` takes it. Were it not counted, the points would not be known, and the turn not be told from a jump between points."""
+    s = script([head(**FIXED)] * 30 + [head(turn=12.0, **FIXED)], seen=[0.0] * 31)
+    first = np.flatnonzero(s.points[0, :, 2] == rp.LIKELY)[0]
+    s.points[:, first, 2] = signalsref.load(SIGNALS, the_table()).head.likelihood_floor
+    said = judge(tmp_path, s)
+    assert said["still"][30] == (OFF, 0) and said["turning"][30] == (ON, 0)
+
+
+@pytest.mark.parametrize("status", [Status.NOT_DUE, Status.BLOCKED])
+def test_a_camera_that_was_not_measured_gives_the_head_no_points(tmp_path, status):
+    """Whatever its keypoints say: `HeadFit` does not take them."""
+    heads = [head(**FIXED)] * 30 + [head(turn=12.0, **FIXED)]
+    without = np.zeros(message.SLOTS, np.uint8)
+    without[[2, 3]], without[FRONT] = Status.NOT_DUE, status
+    s, all_there = script(heads, seen=[0.0] * 31, status=without), script(heads, seen=[0.0] * 31)
+    front = slice(2 * s.points.shape[1] // 3, None)  # the last of the three face cameras in the table
+    assert np.isnan(s.points[:, front, 0]).all() and (all_there.points[:, front, 2] == rp.LIKELY).any()
+    s.points[:, front] = all_there.points[:, front]
+    said = judge(tmp_path, s)
+    assert said["still"][30] == (OFF, 0) and said["turning"][30] == (ON, 0)
+
+
 def test_the_error_a_comparison_goes_by_is_held_against_error_most(tmp_path):
     """`error_most` is 2 here. Heads on the same points are held to it by their noise; heads on other points by the fit's error, also of a set that
     is not the last; and the lowest reason is still the one given."""

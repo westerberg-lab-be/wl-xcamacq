@@ -102,6 +102,8 @@ def test_a_head_at_rest_is_never_said_to_move(request, which):
 
 @pytest.mark.parametrize("which", ["rig", "scanned"])
 def test_a_head_that_turns_fast_is_said_to_turn(request, which):
+    # The limit of 90 is held on this one rig. In the hardest setup, a scan's shape and the front camera in every second set, 2 of 20 trial rigs miss
+    # it, the lowest with 84.8 (docs/measurements/simulation/2026-12-25-head.md); this rig does not. The rest is "not measured".
     rig = request.getfixturevalue(which)
     for states in mh.turning(rig, np.random.default_rng(74)):
         said = dict(zip(mh.SIGNALS, states.T))

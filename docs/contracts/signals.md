@@ -97,11 +97,16 @@ Five kinds read the head of the set (`head-fit.md`): where the skull points, **n
 calibration, a head shape and `[head]`, a face camera in the table, and `turned` both side ones. The table must name the
 calibration and the shape they are given: else `Signals` refuses, as `head.calibration` or `head.shape`.
 
-**How the errors enter.** Each number of the head comes with its total error and the noise in it, each one standard deviation
-(`signals-message.md`). **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`. **What is judged as a
-change uses the noise:** `head_still` and `head_turning`, since the fixed offset is in both heads alike and cancels (all but a small part when a camera comes or goes, `head-fit.md`). That one is the "error" of
-each kind below. An error above `error_most` makes the signal not measured, too rough (11). Below it, the condition is judged by the numbers as they are, but noise never counts as a
-movement: a difference of two heads is one only from 5 of its own standard deviations beyond the setting (`kBeyondNoise`).
+**How the errors enter.** Each number of the head comes with three errors, each one standard deviation: the total, in it the fit's, and in that the noise
+(`signals-message.md`).
+- **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`.
+- **What is judged as a change compares heads,** `head_still` and `head_turning`. **Heads on the same points are compared by the noise:** the same cameras, the same
+  number of points used, and none left out in either. Any others are compared by the fit's error, since the shape's points are off by other amounts, and that does not cancel. The two
+  errors are taken as independent: on the safe side, since the points they share make the true difference smaller.
+- **An error above `error_most`** makes the signal not measured, too rough (11). It is held against the error that the comparison goes by. In one set that is the noise; when the
+  heads compared do not all rest on the same points, it is the fit's error, of each of them.
+- Below it, the condition is judged by the numbers as they are, but noise never counts as a movement: a difference of two heads is one only from 5 of its own standard
+  deviations beyond the setting (`kBeyondNoise`).
 
 - **`facing`.** The head line starts at the head's place and points to `(sin turn × cos nod, sin nod, cos turn × cos nod)`; a
   tilt does not move it. It is on when the line meets the screen's plane inside `area` (even-odd rule), and off when it meets
@@ -116,7 +121,11 @@ movement: a difference of two heads is one only from 5 of its own standard devia
 - **`head_in`.** On inside the box, its faces included. Its error is the largest of the three of the place.
 - **`head_still`.** Over the last `for_ms`, each of x, y, z, turn, nod and tilt (the angles the short way round) stayed within
   its `within`, from lowest to highest. **Off** as soon as one moved by more than that and by 5 errors of a difference more (`5
-  × √2 × ` its largest error in that time). In between it cannot be told: not measured (11).
+  × √2 × ` the largest error in that time). In between it cannot be told: not measured (11).
+  - **By which error:** first the heads that rest on the same points as the last one, by their noise: a movement among them is off, whatever the others say. Then all heads of the
+    time: by their noise when all rest on the same points, else by the fit's error, for which one set on other points is enough.
+  - **A fast turn can read "not measured" here while `head_turning` says "on":** "off" is promised only from `within + 5 × √2 ×` the fit's error. With a scan's shape and the side
+    cameras alone (a fit error of 1.1 to 1.5 degrees in simulation) that is 18 to 21 degrees within `for_ms` when `within_deg` is 10; a head at 100 degrees a second turns 20 in 200 ms. It is never "on" for that.
   - **It is on only when the head was measured, and well enough, in every set of the time that a face camera was due in,** back
     to the first such set at or before `for_ms` ago. **No other gap is allowed, not one set:** what the head did there is not
     known. A single set without a head so takes "still" away until it is older than `for_ms`.
@@ -127,7 +136,8 @@ movement: a difference of two heads is one only from 5 of its own standard devia
 - **`head_turning`.** The turn now against the oldest head of the last `window_ms`: `any` takes how far apart they are, the
   short way round; `toward` and `away` how much nearer to, or farther from, the direction of the screen's center the turn is,
   both seen from where the head is now. **On** when that is more than `faster_deg_s` times the time between them and 5 errors
-  of the difference more; not measured (11) between the two; else off. So a short window needs a faster turn: at 0.8 degrees of
+  of the difference more; not measured (11) between the two; else off. The error is the noise when the two rest on the same points, else the fit's. When it is faster than that by the
+  numbers, but the two rest on different points, the oldest head of the window on the same points as the last one can show it too, by the noise and over its own time. So a short window needs a faster turn: at 0.8 degrees of
   error, 200 ms adds 28 degrees a second. A nod is no turn. With no earlier head in the window it is not measured, with the
   lowest reason of the window, or 1.
 - **`head_turning` is not judged over a gap** longer than its window: what is on the other side of one is not compared.
@@ -307,8 +317,8 @@ Python tests hold C++ to the judge (preflight F9). Each set is a record: u64 set
 file, C++ computes the features itself and the record's are not read. It writes one record a set: the features as f32,
 a u8 that is 1 when placed by arrival, and each signal's u8 state, u8 why and u16 changes. With `--steps` it also
 writes the page's messages (`page-message.md`), one a line, and `--lab` gives each set's middle in lab time (i64 ns, 0
-unknown). `--every` is how often each slot is due, and `--heads` has each set's head (the 80 bytes of a pulse record from
+unknown). `--every` is how often each slot is due, and `--heads` has each set's head (the 104 bytes of a pulse record from
 `head_state` on). With `--head` the head fit (`head-fit.md`) finds each set's head from its keypoints, by `--calibration` (and
-`--rig`, its rig's cameras) and `--shape`, and writes it to that file as the same 80 bytes; the signals read that head. With
+`--rig`, its rig's cameras) and `--shape`, and writes it to that file as the same 104 bytes; the signals read that head. With
 `--states` those messages carry the states (`states.md`), judged against the usual in `--usual`; with `--day` as well,
 that file is saved with the session added. The records are the same bytes with and without them.

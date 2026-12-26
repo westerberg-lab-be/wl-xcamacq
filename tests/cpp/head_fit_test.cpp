@@ -76,8 +76,8 @@ bool same(const message::Head& a, const message::Head& b) {
     return true;
   };
   return a.state == b.state && a.why == b.why && a.flags == b.flags && a.cameras == b.cameras && a.used == b.used &&
-         a.left_out == b.left_out && alike(a.mm, b.mm) && alike(a.mm_error, b.mm_error) && alike(a.mm_noise, b.mm_noise) &&
-         alike(a.deg, b.deg) && alike(a.deg_error, b.deg_error) && alike(a.deg_noise, b.deg_noise);
+         a.left_out == b.left_out && alike(a.mm, b.mm) && alike(a.mm_error, b.mm_error) && alike(a.mm_fit, b.mm_fit) && alike(a.mm_noise, b.mm_noise) &&
+         alike(a.deg, b.deg) && alike(a.deg_error, b.deg_error) && alike(a.deg_fit, b.deg_fit) && alike(a.deg_noise, b.deg_noise);
 }
 
 message::Head none(message::Why why) {
@@ -171,7 +171,8 @@ TEST(HeadFit, AllocatesNothingAndKeepsToItsRounds) {
         for (std::size_t i = 0; i < 3; ++i) {
           EXPECT_TRUE(std::isfinite(head.mm[i]) && std::isfinite(head.deg[i]));
           EXPECT_TRUE(head.mm_noise[i] > 0 && head.deg_noise[i] > 0);
-          EXPECT_TRUE(head.mm_error[i] > head.mm_noise[i] && head.deg_error[i] > head.deg_noise[i]);
+          EXPECT_TRUE(head.mm_fit[i] > head.mm_noise[i] && head.deg_fit[i] > head.deg_noise[i]);
+          EXPECT_TRUE(head.mm_error[i] > head.mm_fit[i] && head.deg_error[i] > head.deg_fit[i]);
         }
       } else {
         EXPECT_TRUE(same(head, none(message::Why::likelihood)));

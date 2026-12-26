@@ -91,7 +91,7 @@ def test_the_total_errors_hold(cv2, tmp_path, made_from):  # noqa: F811
 def test_a_head_at_rest_is_never_said_to_move(request, which):
     """Also when the points' errors wander, and with the front camera in every second set: "still" is never off, "turning" never on.
     What cannot be told is not measured. With a scan's shape the head jumps a little when a camera comes or goes: other points, whose
-    fixed errors are others. This rig's jumps are too small to matter; in a few rigs a tight "still" is then falsely off (XA-031)."""
+    fixed errors are others. Over 20 rigs: `test_a_head_at_rest_is_not_off_when_the_front_camera_comes_and_goes`."""
     rig = request.getfixturevalue(which)
     for (wander_s, half), (off, states, _) in mh.at_rest(rig, 1, np.random.default_rng(73), (0.0, 1.0)).items():
         assert len(states) == 500 and len(off.noise) > 500, (wander_s, half)
@@ -105,7 +105,18 @@ def test_a_head_that_turns_fast_is_said_to_turn(request, which):
     for states in mh.turning(rig, np.random.default_rng(74)):
         said = dict(zip(mh.SIGNALS, states.T))
         assert (said["turning, 50 deg/s over 0.2 s"] == 1).mean() > 0.9
-        assert (said["still, 10 mm and 10 deg over 0.2 s"] == 0).mean() > 0.9
+        assert not (said[mh.LOOSE] == 1).any(), "it may be not measured, and is never still"
+
+
+@pytest.mark.parametrize("which", ["rig", "scanned"])
+def test_a_head_that_turns_far_enough_is_not_still(request, which):
+    """The contract promises "off" only for a movement of more than `within` and 5 errors of a difference more. With the side cameras alone and a scan's
+    shape that is 10 and 8 to 10.6 degrees, and at 100 degrees a second the head turns 20 in the window: "not measured" is then the right answer (the test
+    above). So the turn here is worked out from the contract, by the largest fit error that the session itself states."""
+    deg_s, said = mh.far_enough(request.getfixturevalue(which), 74)
+    for states in said:
+        assert len(states) > 500
+        assert (states == 0).mean() > 0.9, deg_s
 
 
 def test_with_the_stereoscope_in_nothing_is_known(rig):

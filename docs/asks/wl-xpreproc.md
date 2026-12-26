@@ -60,8 +60,8 @@ withdrawn**, before any file was written by it. New in it, and so to expect in o
 - **Five cameras,** slots 0 to 4; slot 4 is the front face camera, with a video of its own.
 - **Two camera statuses:** 5 *not due* (no picture was meant to be taken in that set: not a lost frame) and 6 *blocked*
   (something of the rig stands in its view); and two reasons for "not measured": 10 *blocked*, 11 *too rough*.
-- **The head's place and angles** a set (`head_mm`, `head_deg`), each with its total error (`head_mm_error`, `head_deg_error`) and
-  the part of it that is new in each set (`head_mm_noise`, `head_deg_noise`),
+- **The head's place and angles** a set (`head_mm`, `head_deg`), each with its total error (`head_mm_error`, `head_deg_error`),
+  the part of it that heads on other points need not share (`head_mm_fit`, `head_deg_fit`), and the part of that that is new in each set (`head_mm_noise`, `head_deg_noise`),
   its state and reason (`head_state`, `head_why`), whether its shape is provisional (`head_flags`), and what it was judged
   from (`head_cameras`, `head_used`, `head_left_out`). Not measured is NaN with its reason, never a zero. The table names the
   head shape and the calibration (`head`: `shape`, `calibration`). Without either it always says not measured.

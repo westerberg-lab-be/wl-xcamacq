@@ -84,7 +84,7 @@ both again (below).
 - **Done on `head-tracking-1`: its Task 9.** A whole simulated session, boards to heads, against the truth (`tools/measure_head.py`,
   `tests/test_head_session.py`; the record: `docs/measurements/simulation/2026-12-25-head.md`). The stated errors hold there.
 - **Done on `head-tracking-1`: the whole-build review's fixes to head tracking.** The head is sent with its total error and, beside it, the noise
-  in it, which leaves the shape's own errors out (the PI, 2026-12-25; **open: a false "off" of a tight "still", XA-031**); the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
+  in it, which leaves the shape's own errors out (the PI, 2026-12-25). A third, the fit's error, is for comparing heads on other points; the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
   turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).
 - **Approved as a design: the sensor suite** (heartbeat, breath, force, heat camera, radar trial, day notes; `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`), with its bench
   tests (`2026-12-25-sensor-bench-tests.md` beside it). The parts are on the lab's order list, for the PI to order. Nothing goes on an animal before the PI approves its §5 as built.

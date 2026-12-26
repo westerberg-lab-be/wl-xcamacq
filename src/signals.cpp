@@ -396,12 +396,16 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
   for (std::size_t i = 0; i < 3; ++i) {
     now.at[i] = head.mm[i];
     now.at[i + 3] = head.deg[i];
-    // Between two heads the fixed offset cancels, and the noise is left; against the world all of it counts.
+    // Between two heads on the same points every fixed error cancels, and the noise is left; against the world all of it counts.
     const bool change = rule.kind == RuleKind::head_still || rule.kind == RuleKind::head_turning;
     now.error[i] = change ? head.mm_noise[i] : head.mm_error[i];
     now.error[i + 3] = change ? head.deg_noise[i] : head.deg_error[i];
+    now.fit[i] = head.mm_fit[i];
+    now.fit[i + 3] = head.deg_fit[i];
   }
-  for (std::size_t i = 0; i < 6; ++i) measured = measured && std::isfinite(now.at[i]) && std::isfinite(now.error[i]);
+  now.on = {head.cameras, head.used, head.left_out};
+  for (std::size_t i = 0; i < 6; ++i)
+    measured = measured && std::isfinite(now.at[i]) && std::isfinite(now.error[i]) && std::isfinite(now.fit[i]);
   bool lost = false;  // no head was found, with the pictures there
   if (keypoints.size() != keypoints_) {
     now.why = 3;
@@ -481,9 +485,11 @@ Signals::Raw Signals::still(std::size_t r, const Seen& now, std::span<const std:
   keep(ring, now);
   if (now.why) return {false, now.why};
   // Back over every set a face camera was due in, to the first at or before `for_ms` ago.
-  std::array<double, 6> low{}, high{}, error = now.error;  // from now's
+  std::array<double, 6> low{}, high{}, fit = now.fit;  // from now's
+  // The same of the heads that rest on the points now's rests on: those show a movement by their noise, whatever the others do.
+  std::array<double, 6> low_same{}, high_same{}, noise = now.error;
   std::uint8_t gap = 0;
-  bool whole = false;
+  bool whole = false, cancels = now.same_points(now);
   for (std::uint64_t ago = 1; ago < ring.size() && ago <= now.set && !whole; ++ago) {
     const std::uint64_t set = now.set - ago;
     const Seen& seen = ring[static_cast<std::size_t>(set % ring.size())];
@@ -494,19 +500,33 @@ Signals::Raw Signals::still(std::size_t r, const Seen& now, std::span<const std:
       gap = lower(gap, came ? seen.why : std::uint8_t{1});
       continue;
     }
+    const bool same = now.same_points(seen);
+    cancels = cancels && same;
     for (std::size_t i = 0; i < 6; ++i) {
       const double off = i < 3 ? seen.at[i] - now.at[i] : short_way(seen.at[i] - now.at[i]);
       low[i] = std::min(low[i], off);
       high[i] = std::max(high[i], off);
-      error[i] = std::max(error[i], seen.error[i]);
+      fit[i] = std::max(fit[i], seen.fit[i]);
+      if (!same) continue;
+      low_same[i] = std::min(low_same[i], off);
+      high_same[i] = std::max(high_same[i], off);
+      noise[i] = std::max(noise[i], seen.error[i]);
     }
   }
   if (!whole) gap = lower(gap, 1);  // the run is not that old
+  const auto moved = [&](std::size_t i, double apart, double e) {
+    return apart > (i < 3 ? rule.within_mm : rule.within_deg) + kBeyondNoise * std::sqrt(2.0) * e;
+  };
+  for (std::size_t i = 0; i < 6; ++i)
+    if (moved(i, high_same[i] - low_same[i], noise[i])) return {false, 0};  // it moved, whatever the gaps hide
+  const std::array<double, 6>& error = cancels ? noise : fit;
+  if (!cancels && *std::max_element(fit.begin(), fit.end()) > rule.error_most)  // one head on other points is enough
+    return {false, lower(gap, 11)};
   bool unsure = false;
   for (std::size_t i = 0; i < 6; ++i) {
-    const double within = i < 3 ? rule.within_mm : rule.within_deg, apart = high[i] - low[i];
-    if (apart > within + kBeyondNoise * std::sqrt(2.0) * error[i]) return {false, 0};  // it moved, whatever the gaps hide
-    unsure = unsure || apart > within;
+    const double apart = high[i] - low[i];
+    if (moved(i, apart, error[i])) return {false, 0};
+    unsure = unsure || apart > (i < 3 ? rule.within_mm : rule.within_deg);
   }
   const std::uint8_t why = lower(gap, unsure ? std::uint8_t{11} : std::uint8_t{0});
   return {why == 0, why};
@@ -519,20 +539,32 @@ Signals::Raw Signals::turning(std::size_t r, const Seen& now) noexcept {
   keep(ring, now);
   if (now.why) return {false, now.why};
   const Seen* then = nullptr;  // the oldest head of the window
-  for (const Seen& seen : ring)
-    if (seen.used && !seen.why && seen.set < now.set && now.set - seen.set <= back && (!then || seen.set < then->set))
-      then = &seen;
-  if (!then) return {false, gap_why(ring, now.set, back)};
-  double turned = std::abs(short_way(now.at[3] - then->at[3]));
-  if (rule.way != Way::any) {  // by how much it is nearer the screen's center, seen from where the head is now
-    const double middle = degrees(std::atan2(screen_[0] - now.at[0], screen_[2] - now.at[2]));
-    turned = std::abs(short_way(then->at[3] - middle)) - std::abs(short_way(now.at[3] - middle));
-    if (rule.way == Way::away) turned = -turned;
+  const Seen* same = nullptr;  // the oldest that rests on the points now's rests on
+  for (const Seen& seen : ring) {
+    if (!seen.used || seen.why || seen.set >= now.set || now.set - seen.set > back) continue;
+    if (!then || seen.set < then->set) then = &seen;
+    if (now.same_points(seen) && (!same || seen.set < same->set)) same = &seen;
   }
-  const double least = rule.faster_deg_s * (static_cast<double>(now.set - then->set) / rate_hz_);
-  const double noise = std::sqrt(now.error[3] * now.error[3] + then->error[3] * then->error[3]);
-  if (turned > least + kBeyondNoise * noise) return {true, 0};
-  return {false, static_cast<std::uint8_t>(turned > least ? 11 : 0)};
+  if (!then) return {false, gap_why(ring, now.set, back)};
+  // How far it turned since `old` beyond the rule's own speed, the way asked.
+  const auto beyond = [&](const Seen& old) {
+    double turned = std::abs(short_way(now.at[3] - old.at[3]));
+    if (rule.way != Way::any) {  // by how much it is nearer the screen's center, seen from where the head is now
+      const double middle = degrees(std::atan2(screen_[0] - now.at[0], screen_[2] - now.at[2]));
+      turned = std::abs(short_way(old.at[3] - middle)) - std::abs(short_way(now.at[3] - middle));
+      if (rule.way == Way::away) turned = -turned;
+    }
+    return turned - rule.faster_deg_s * (static_cast<double>(now.set - old.set) / rate_hz_);
+  };
+  const auto noise = [](double a, double b) { return kBeyondNoise * std::sqrt(a * a + b * b); };
+  const double over = beyond(*then);
+  // Over the whole window it is faster, and heads on the same points show that it is no jump between points.
+  if (over > 0 && same && beyond(*same) > noise(now.error[3], same->error[3])) return {true, 0};
+  if (same != then) {
+    if (std::max(now.fit[3], then->fit[3]) > rule.error_most) return {false, 11};
+    if (over > noise(now.fit[3], then->fit[3])) return {true, 0};
+  }
+  return {false, static_cast<std::uint8_t>(over > 0 ? 11 : 0)};
 }
 
 /// By the last direction and by the side camera that sees more of the head; not measured where they do not agree, nor without

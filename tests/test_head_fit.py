@@ -68,7 +68,7 @@ def errors_off(found: np.ndarray, heads: np.ndarray) -> tuple[np.ndarray, np.nda
 def assert_none(found: np.ndarray, why: int = Why.LIKELIHOOD) -> None:
     """Not measured, for `why`, with no number, no camera and no count."""
     assert (found["state"] == State.NOT_MEASURED).all() and (found["why"] == why).all()
-    for key in ("mm", "mm_error", "mm_noise", "deg", "deg_error", "deg_noise"):
+    for key in ("mm", "mm_error", "mm_fit", "mm_noise", "deg", "deg_error", "deg_fit", "deg_noise"):
         assert np.isnan(found[key]).all()
     for key in ("cameras", "used", "left_out"):
         assert (found[key] == 0).all()
@@ -176,6 +176,7 @@ def test_with_noise_the_reference_says_the_same(tmp_path, slots):
         assert np.abs(cpp["mm"] - said.mm) == pytest.approx(np.zeros(3), abs=0.1 * min(said.mm_noise))
         assert np.abs((cpp["deg"] - said.deg + 180) % 360 - 180) == pytest.approx(np.zeros(3), abs=0.1 * min(said.deg_noise))
         assert (*cpp["mm_noise"], *cpp["deg_noise"]) == pytest.approx((*said.mm_noise, *said.deg_noise), rel=0.01)
+        assert (*cpp["mm_fit"], *cpp["deg_fit"]) == pytest.approx((*said.mm_fit, *said.deg_fit), rel=0.01)
         assert (*cpp["mm_error"], *cpp["deg_error"]) == pytest.approx((*said.mm_error, *said.deg_error), rel=0.01)
     assert measured >= 5
 
@@ -271,6 +272,19 @@ def test_the_claimed_errors_hold(tmp_path, slots):
     within = (z < 2).mean(axis=0)
     assert (within > 0.93).all() and (within < 0.99).all(), within
     assert (z > 4).any(axis=1).mean() <= 0.003
+
+
+def test_the_fits_error_leaves_out_what_the_calibration_and_the_zero_are_off_by(tmp_path):
+    """Those are in every head alike, whatever points it rests on. The same points, with and without them: the fit's error is the same, and
+    without them it is the total."""
+    drawn = noisy(hr.random_heads(300, seed=57), seed=58)
+    stated, without = fit(tmp_path, drawn), fit(tmp_path, drawn, **sure(tmp_path))
+    ok = stated["state"] == State.OFF
+    assert ok.sum() > 200
+    for of in ("mm", "deg"):
+        assert without[f"{of}_fit"][ok] == pytest.approx(stated[f"{of}_fit"][ok], rel=1e-4)
+        assert without[f"{of}_error"][ok] == pytest.approx(without[f"{of}_fit"][ok], rel=0.01)
+        assert (stated[f"{of}_error"][ok] > stated[f"{of}_fit"][ok]).all() and (stated[f"{of}_fit"][ok] > stated[f"{of}_noise"][ok]).all()
 
 
 @pytest.mark.parametrize("slots", [(FRONT,), (LEFT, RIGHT), FACES], ids=lambda s: "".join(map(str, s)))

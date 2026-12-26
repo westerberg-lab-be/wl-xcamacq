@@ -138,14 +138,14 @@ def _out_dtype(features: int, signals: int) -> np.dtype:
                      ("signals", [("state", "u1"), ("why", "u1"), ("changes", "<u2")], (signals,))])
 
 
-_HEAD = np.dtype([("bytes", "u1", (6,)), ("zero", "<u2"), ("numbers", "<f4", (18,))])  # as a pulse record's 80 bytes
+_HEAD = np.dtype([("bytes", "u1", (6,)), ("zero", "<u2"), ("numbers", "<f4", (24,))])  # as a pulse record's 104 bytes
 
 
 def head_bytes(heads: list[message.Head]) -> bytes:
     out = np.zeros(len(heads), _HEAD)
     for i, h in enumerate(heads):
         out["bytes"][i] = (h.state, h.why, h.flags, h.cameras, h.used, h.left_out)
-        out["numbers"][i] = (*h.mm, *h.mm_error, *h.mm_noise, *h.deg, *h.deg_error, *h.deg_noise)
+        out["numbers"][i] = (*h.mm, *h.mm_error, *h.mm_fit, *h.mm_noise, *h.deg, *h.deg_error, *h.deg_fit, *h.deg_noise)
     return out.tobytes()
 
 

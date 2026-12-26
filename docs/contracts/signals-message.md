@@ -96,8 +96,8 @@ needs to write nothing; it refuses a table whose bytes are not in this form, so 
 
 ## A pulse record
 
-Given the table, a record is 124 bytes, then its parts in table order. Its length is
-**`124 + 12ΣK + 12ΣP + 4S + 4F`** (K keypoints a camera, P points a pair, S signals, F sound features), and the
+Given the table, a record is 148 bytes, then its parts in table order. Its length is
+**`148 + 12ΣK + 12ΣP + 4S + 4F`** (K keypoints a camera, P points a pair, S signals, F sound features), and the
 header's `bytes` is `records ×` that. Offsets below are from the record's start; the first record starts at 32.
 
 | Offset | Field | Type | Meaning |
@@ -121,10 +121,12 @@ header's `bytes` is `records ×` that. Offsets below are from the record's start
 | 50 | zero | u16 | 0 |
 | 52 | `head_mm` | 3 × f32 | the head's place: x, y, z, mm; NaN when not measured |
 | 64 | `head_mm_error` | 3 × f32 | its **total** error, mm, one standard deviation; NaN when not measured |
-| 76 | `head_mm_noise` | 3 × f32 | **the part of that error that is new in each set,** mm, one standard deviation; NaN when not measured |
-| 88 | `head_deg` | 3 × f32 | the head's direction: turn, nod, tilt, degrees; NaN when not measured |
-| 100 | `head_deg_error` | 3 × f32 | its **total** error, degrees, one standard deviation; NaN when not measured |
-| 112 | `head_deg_noise` | 3 × f32 | **the part of that error that is new in each set,** degrees, one standard deviation; NaN when not measured |
+| 76 | `head_mm_fit` | 3 × f32 | the **fit's** error: the part of the total that need not be the same in heads that rest on other points, mm, one standard deviation; NaN when not measured |
+| 88 | `head_mm_noise` | 3 × f32 | **the part of the fit's error that is new in each set,** mm, one standard deviation; NaN when not measured |
+| 100 | `head_deg` | 3 × f32 | the head's direction: turn, nod, tilt, degrees; NaN when not measured |
+| 112 | `head_deg_error` | 3 × f32 | its **total** error, degrees, one standard deviation; NaN when not measured |
+| 124 | `head_deg_fit` | 3 × f32 | the **fit's** error, degrees, one standard deviation; NaN when not measured |
+| 136 | `head_deg_noise` | 3 × f32 | **the part of the fit's error that is new in each set,** degrees, one standard deviation; NaN when not measured |
 
 **A slot's status** when its camera gave no keypoints: *not due* (5), this camera takes no picture in this set, as the
 rig is set, and nothing is wrong: its signals keep their state, reason and `changes`; *blocked* (6), something of the
@@ -135,13 +137,17 @@ the slot's `present` bit is 0.
 the animal to the screen, mm, right-handed. Angles in degrees: turn positive to its left, nod positive up, tilt
 positive toward its right shoulder; `R = Ry(turn) Rx(-nod) Rz(tilt)`, a point of the shape at `R p + t`, with `t` the
 place in `head_mm`. It is a head direction: where the head points, never where the eyes look. Every number carries its
-total error, and beside it the noise in it.
-- **The total error** (`head_mm_error`, `head_deg_error`) says how far the number may be from the truth. It holds the noise, what the shape's points are off by, and the
+total error, and beside it two parts of it: the fit's error, and in that the noise. **Noise ≤ fit ≤ total,** for each number.
+- **The total error** (`head_mm_error`, `head_deg_error`) says how far the number may be from the truth. It holds the fit's error and the
   fixed offset that the calibration and the shape's zero may leave, the same in every set. Use it for where the head is or points.
-- **The noise** (`head_mm_noise`, `head_deg_noise`) is only the part that differs from set to set. Use it to compare two heads of one session,
-  where the fixed offset cancels, as long as the same cameras (`head_cameras`) see it. It is never above the total, and alone it says nothing of how far off the truth is.
+- **The noise** (`head_mm_noise`, `head_deg_noise`) is only the part that differs from set to set. **Compare two heads of one session by it when they rest on
+  the same points:** the same `head_cameras`, the same `head_used`, and `head_left_out` 0 in both. Everything else is then off alike in both, and cancels. (The message
+  counts the points and does not name them, so "the same" is as far as it can tell.)
+- **The fit's error** (`head_mm_fit`, `head_deg_fit`) holds the noise and what the shape's points are off by. **Compare any other two heads of one session by it:** they
+  rest on other points, whose own errors do not cancel; what the calibration and the shape's zero are off by still does. Take the two errors as independent. That is on the
+  safe side, since the points that both rest on are off alike and make the true difference smaller. Neither says how far off the truth is.
 
-**A head that is not measured carries its reason and no number:** its eighteen numbers are NaN, and its cameras
+**A head that is not measured carries its reason and no number:** its twenty-four numbers are NaN, and its cameras
 and both counts 0, never the last value and never a zero that reads as one. How it is found, what its
 errors hold and when it is not measured: `head-fit.md`.
 
@@ -163,7 +169,7 @@ above 6; a slot measured (0) has no frame present, or one with no frame, lost, n
 4294967295; a slot not measured carries anything but NaN, NaN, 0, or a measured one a keypoint that is not finite with
 a likelihood from 0 to 1; a 3D point is neither all finite nor all NaN; a state or a reason is out of range, or they
 disagree; a sound feature is infinite. **For its head** it is refused when the state is not 0 or 2; the state and the reason
-disagree, or the reason is not one named above; a measured head has a number that is not finite, an error or a noise not above 0, a noise above its total error, no
+disagree, or the reason is not one named above; a measured head has a number that is not finite, one of its errors not above 0, a noise above the fit's error or that above the total, no
 camera or no point used, a camera named whose slot was not measured, or a table without a shape or a calibration; a head
 not measured carries a number, a camera or a count, or, under a table without a shape or a calibration, a reason other
 than 5 or 6. **A message is refused** when its two records are not newest first, or its
@@ -184,9 +190,9 @@ than 5 or 6. **A message is refused** when its two records are not newest first,
 
 ## Sizes (ARITHMETIC)
 
-`largest.bin`, every limit at once, two records: 32 + 2 × (124 + 12 × 180 + 12 × 96 + 4 × 64 + 4 × 32) = 32 + 2 ×
-3820 = **7672 bytes**. Its table message is 7998 bytes. The example table's pulses (5 × 12 keypoints, no points, 10
-signals, 6 features) are 940 bytes with one record and 1848 with two.
+`largest.bin`, every limit at once, two records: 32 + 2 × (148 + 12 × 180 + 12 × 96 + 4 × 64 + 4 × 32) = 32 + 2 ×
+3844 = **7720 bytes**. Its table message is 7998 bytes. The example table's pulses (5 × 12 keypoints, no points, 10
+signals, 6 features) are 964 bytes with one record and 1896 with two.
 
 ## The golden files (`tests/golden/message-v2/`)
 
@@ -203,4 +209,4 @@ signals, 6 features) are 940 bytes with one record and 1848 with two.
 | `no_head.bin` | under `table_escapes.bin`, which has no head: the head not measured, not calibrated |
 | `clock_unknown.bin` | the rig's clock not trusted, the errors and lab time unknown, times by arrival |
 | `skipped_saturated.bin` | `skipped` at 65535 |
-| `largest.bin` | every limit at once, under `largest_table.bin`: 7672 bytes |
+| `largest.bin` | every limit at once, under `largest_table.bin`: 7720 bytes |

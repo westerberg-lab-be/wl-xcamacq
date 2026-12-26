@@ -21,7 +21,7 @@ inline constexpr std::uint16_t kVersion = 2;
 inline constexpr std::size_t kHeaderBytes = 32;
 inline constexpr std::size_t kMaxBytes = 8192;
 inline constexpr std::size_t kMaxTableBytes = kMaxBytes - kHeaderBytes;  // 8160
-inline constexpr std::size_t kRecordFixedBytes = 124;
+inline constexpr std::size_t kRecordFixedBytes = 148;
 
 inline constexpr std::size_t kSlots = 5;
 inline constexpr std::size_t kMaxKeypoints = 36;  // a camera's
@@ -121,9 +121,11 @@ struct Head {
   std::uint8_t left_out = 0;  // points left out as far off the fit
   std::array<float, 3> mm = kNoNumbers;         // x, y, z
   std::array<float, 3> mm_error = kNoNumbers;   // the total error, one standard deviation
-  std::array<float, 3> mm_noise = kNoNumbers;   // the part of it that is new in each set
+  std::array<float, 3> mm_fit = kNoNumbers;     // the part of it that differs between heads on other points
+  std::array<float, 3> mm_noise = kNoNumbers;   // the part of that that is new in each set
   std::array<float, 3> deg = kNoNumbers;        // turn, nod, tilt
-  std::array<float, 3> deg_error = kNoNumbers;  // total and noise, as of the place
+  std::array<float, 3> deg_error = kNoNumbers;  // total, fit's and noise, as of the place
+  std::array<float, 3> deg_fit = kNoNumbers;
   std::array<float, 3> deg_noise = kNoNumbers;
 };
 

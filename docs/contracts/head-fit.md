@@ -80,10 +80,10 @@ ball around a place behind the eyes, half as far as the shape's farthest point i
 
 ## The errors
 
-Each number is sent with two, each one standard deviation: **the total error** (`mm_error`, `deg_error`), and **the noise** (`mm_noise`,
-`deg_noise`), the part of it that is new in each set.
+Each number is sent with three, each one standard deviation: **the total error** (`mm_error`, `deg_error`); in it **the fit's error** (`mm_fit`, `deg_fit`), the part that heads on other
+points need not share; and in that **the noise** (`mm_noise`, `deg_noise`), the part that is new in each set.
 
-**Both come** from the fit's own matrix, **times the misfit where that is above 1**: `sqrt(sum / (2 n - 6))` for n points used. The fit weighs
+**The last two come** from the fit's own matrix, **times the misfit where that is above 1**: `sqrt(sum / (2 n - 6))` for n points used. The fit weighs
 each point by all that is not known of it (above); how that leaves the six numbers is then worked out for its two parts apart:
 - **the noise** from `point_px` alone, each camera's own in each picture;
 - **the fit's error** from `point_px` and the shape's `error_mm` together. **A point's error in the shape is one error, whichever cameras see it.** Two
@@ -92,8 +92,8 @@ each point by all that is not known of it (above); how that leaves the six numbe
 - **The shape's errors are no noise:** the file is off by the same in every set (`test_the_noise_is_what_is_new_in_each_set`). With a shape from a scan
   they are the larger part of the fit's error; with one from video they are small.
 - **They stay the same only while the same points and cameras are used.** When a camera comes or goes, or a point is left out, the head
-  rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. **So a head at
-  rest can be falsely "off" for a tight `head_still`** (XA-031; the record says how often).
+  rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. **So two heads are compared by the noise
+  only on the same points, and else by the fit's error** (`signals.md`, "How the errors enter").
 - **"The rule" above compares heads by the fit's error,** as before the parts were told apart.
 - **The angles' errors are worked out at the head found:** the same small error of direction is `1 / cos(nod)` times
   as large in the turn.

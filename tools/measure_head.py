@@ -219,7 +219,7 @@ def scanned(rig: Rig, seed: int, heads: np.ndarray, rng) -> dict:
     true = hr.draw(heads)
     seen = true.moved(noise(rng, true.pixels.shape, rig.settings.point_px))
     return {"heads": {s: compare(rig.fit(seen.only(s)), rig.fit(true.only(s)), heads) for s in CAMERAS},
-            "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng)}
+            "rest": at_rest(rig, POSES, rng), "turning": turning(rig, rng), "far enough": far_enough(rig, [seed, 4])}
 
 
 def design_cells(rig: Rig, count: int, rng) -> dict[tuple[int, int], Off]:
@@ -285,17 +285,48 @@ def at_rest(rig: Rig, poses: int, rng, wander=WANDER_S) -> dict:
     return out
 
 
-def turning(rig: Rig, rng) -> tuple[np.ndarray, np.ndarray]:
-    """A head that turns to and fro at 100 degrees a second, 40 to each side: each signal's state in the sets whose last half
-    second held no turning back, and the same with the front camera in every second set."""
-    at = np.arange(3200)
-    phase = at % 160
+def turning(rig: Rig, rng, deg_s: float = 100.0) -> tuple[np.ndarray, np.ndarray]:
+    """A head that turns to and fro, 40 degrees to each side: each signal's state in the sets whose last half second held no turning
+    back, and the same with the front camera in every second set."""
+    return tuple(states for states, _ in turning_session(rig, rng, deg_s))
+
+
+def turning_session(rig: Rig, rng, deg_s: float = 100.0) -> list[tuple[np.ndarray, np.ndarray]]:
+    """`turning`'s states, and the largest fit error stated in that whole session for each of the six numbers."""
+    at, a_set = np.arange(3200), deg_s / RATE  # degrees a set
+    phase = at * a_set % 160.0
     heads = np.zeros((len(at), 6))
     heads[:, 3] = np.where(phase < 80, phase, 160 - phase) - 40.0
-    clear = ((phase >= 50) & (phase < 80)) | (phase >= 130)
+    clear = (phase % 80 >= RATE / 2 * a_set) & (at * a_set > 160)
     seen = hr.draw(heads)
     seen = seen.moved(noise(rng, seen.pixels.shape, rig.settings.point_px))
-    return tuple(signal_states(rig, drawn)[1][clear & (at > 160)] for drawn in (seen, without_front(seen)))
+    out = []
+    for drawn in (seen, without_front(seen)):
+        found, state, _ = signal_states(rig, drawn)
+        out.append((state[clear], np.nanmax(np.concatenate([found["mm_fit"], found["deg_fit"]], axis=1), axis=0)))
+    return out
+
+
+def least_turn(within_deg: float, for_ms: float, fit_deg: float) -> float:
+    """How fast, degrees a second, a head must turn for `head_still` to promise "off" (docs/contracts/signals.md): over `for_ms` by `within_deg`
+    and 5 errors of a difference more, by the largest fit error stated, and by one set's turn, which the window may miss."""
+    sets = round(for_ms / 1000 * RATE)
+    return (within_deg + signalsref.BEYOND_NOISE * np.sqrt(2) * fit_deg) / (sets - 1) * RATE
+
+
+LOOSE = "still, 10 mm and 10 deg over 0.2 s"
+
+
+def far_enough(rig: Rig, seed) -> tuple[float, list[np.ndarray]]:
+    """A head that turns at 100 degrees a second, or as much faster as `LOOSE` needs to promise "off", by the largest fit error of the turn that the session itself states: the
+    speed, and what `LOOSE` says with the front camera in every set and in every second one."""
+    rule, turn, name = SIGNALS[LOOSE], NUMBERS.index("turn"), list(SIGNALS).index(LOOSE)
+    deg_s, least = 0.0, 100.0
+    while least > deg_s:  # again when the faster turn stated a larger error, for the contract then asks for more
+        deg_s = least
+        session = turning_session(rig, np.random.default_rng(seed), deg_s)
+        least = least_turn(rule["within_deg"], rule["for_ms"], max(fit[turn] for _, fit in session))
+    return deg_s, [states[:, name] for states, _ in session]
 
 
 def stereoscope(rig: Rig, rng) -> tuple[int, int]:
@@ -463,6 +494,14 @@ def tables(rigs: list[dict], heads: int) -> str:
         add(f"| {words} | {few(root_mean_square(getattr(straight, part)))} |")
     add("\nA head at rest, as in section 8: on / off / not measured, of 100 sets.\n\n" + rest_table([r["scan"]["rest"] for r in rigs]))
     add("\nA head that turns at 100 degrees a second, as in section 9.\n\n" + turning_table([r["scan"]["turning"] for r in rigs]))
+    fast = [r["scan"]["far enough"] for r in rigs]
+    add(f"\nA head that turns as fast as the contract needs to promise \"off\" for {LOOSE}, worked out for each rig from the largest fit error of its own session: "
+        f"{min(f[0] for f in fast):.0f} to {max(f[0] for f in fast):.0f} degrees a second. The rule: off in more than 90 of 100 sets.\n\n"
+        "| Front camera | on / off / not measured | the lowest rig's off |\n|---|---:|---:|")
+    for k, name in enumerate(("every set", "every second set")):
+        states = [f[1][k] for f in fast]
+        add(f"| {name} | {' / '.join(f'{100 * (np.concatenate(states) == v).mean():.1f}' for v in (1, 0, 2))} | "
+            f"{100 * min((s == 0).mean() for s in states):.1f} |")
     false = sum(int((states[:, k] == (0 if name.startswith("still") else 1)).sum()) for r in rigs for rest in (r["rest"], r["scan"]["rest"])
                 for _, states, _ in rest.values() for k, name in enumerate(SIGNALS))
     add(f"\nSections 8 and 11 together: sets in which a head at rest was said to move or to turn: {false}.")

@@ -12,10 +12,12 @@ import numpy as np
 import pytest
 
 import head_replay as hr
+import measure_head as mh
 import signals_replay as rp
 import test_calibration as tc
 from test_signals import _refused_alike, _sections, _with, _without
 from wl_xspectator import linesref, message, pagemsg, signalsref, simrig
+from wl_xspectator.calibration import file_text
 from wl_xspectator.message import Status, Why
 
 SIGNALS = rp.FIXTURES / "signals" / "head.toml"
@@ -32,12 +34,14 @@ def the_table(names=NAMES) -> message.Table:
 
 
 def head(x=0.0, y=0.0, z=0.0, turn=0.0, nod=0.0, tilt=0.0, mm_error=0.2, deg_error=0.8,
-         mm_noise=None, deg_noise=None) -> message.Head:
-    """`mm_error` and `deg_error` are the total errors, all of it noise unless the noise is given."""
+         mm_fit=None, deg_fit=None, mm_noise=None, deg_noise=None, on=(0b10011, 20, 0)) -> message.Head:
+    """`on`: the cameras, the points used and those left out. `mm_error` and `deg_error` are the total errors, all of it noise unless the noise is
+    given, and all of it the fit's unless that is."""
     mm_noise, deg_noise = (e if n is None else n for n, e in ((mm_noise, mm_error), (deg_noise, deg_error)))
+    mm_fit, deg_fit = (e if f is None else f for f, e in ((mm_fit, mm_error), (deg_fit, deg_error)))
     numbers = [tuple(float(np.float32(v)) for v in three)
-               for three in ((x, y, z), (mm_error,) * 3, (mm_noise,) * 3, (turn, nod, tilt), (deg_error,) * 3, (deg_noise,) * 3)]
-    return message.Head(0, 0, 0, 0b10011, 20, 0, *numbers)
+               for three in ((x, y, z), (mm_error,) * 3, (mm_fit,) * 3, (mm_noise,) * 3, (turn, nod, tilt), (deg_error,) * 3, (deg_fit,) * 3, (deg_noise,) * 3)]
+    return message.Head(0, 0, 0, *on, *numbers)
 
 
 def none(why=Why.LIKELIHOOD) -> message.Head:
@@ -383,6 +387,93 @@ def test_against_the_world_the_total_error_counts_and_for_a_change_the_noise(tmp
         assert judge(tmp_path, script(heads, seen=[0.0] * 26))["still"][-1][0] == state
 
 
+SAME = (0b10011, 20, 0)
+OTHERS = {"a camera": (0b10001, 20, 0), "a point fewer": (0b10011, 19, 0), "a point left out": (0b10011, 20, 1)}
+FIXED = {"mm_error": 9.0, "deg_error": 9.0, "mm_fit": 1.5, "deg_fit": 1.5, "mm_noise": 0.2, "deg_noise": 0.2}
+# By the noise 1.41 more may pass, by the fit's error 10.61, and by the total, which never counts here, 63.6.
+
+
+@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+@pytest.mark.parametrize("where", ["the last", "one between"])
+def test_heads_on_other_points_are_still_by_the_fits_error(tmp_path, on, where):
+    """Their fixed errors are others and need not cancel, so what one of them alone shows is no movement within the fit's error. One set in the
+    window is enough. A movement beyond that is off all the same."""
+    for by, same, other in ((9.0, (ON, 0), (ON, 0)), (12.0, (OFF, 0), (NM, 11)), (20.5, (OFF, 0), (NM, 11)), (20.7, (OFF, 0), (OFF, 0))):
+        for of in (SAME, on):
+            for number in ("x", "tilt"):
+                k = 30 if where == "the last" else 20
+                heads = [head(**{number: by if s == k else 0.0}, **FIXED) for s in range(31)]
+                heads[k] = replace(heads[k], cameras=of[0], used=of[1], left_out=of[2])
+                said = judge(tmp_path, script(heads, seen=[0.0] * 31))["still"]
+                assert said[30] == (same if of == SAME else other), (by, of, number)
+
+
+@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+def test_heads_on_other_points_turn_by_the_fits_error(tmp_path, on):
+    """The last head and the oldest of the window, set 10 for set 30. When the oldest rests on other points, set 11 still shows the turn."""
+    for by, same, other in ((9.0, (OFF, 0), (OFF, 0)), (12.0, (ON, 0), (NM, 11)), (20.5, (ON, 0), (NM, 11)), (20.7, (ON, 0), (ON, 0))):
+        for k, then in ((None, same), (30, other), (10, same), (20, same)):
+            heads = [head(**FIXED)] * 30 + [head(turn=by, **FIXED)]
+            if k is not None:
+                heads[k] = replace(heads[k], cameras=on[0], used=on[1], left_out=on[2])
+            assert judge(tmp_path, script(heads, seen=[0.0] * 31))["turning"][30] == then, (by, k)
+
+
+@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+def test_among_heads_on_other_points_those_on_the_same_still_show_a_movement(tmp_path, on):
+    """Every second head rests on other points, with a jump of 5 degrees that is no movement. The heads that rest on the same points as the
+    last one tell a real movement from it by their noise, also when the fit's error is above `error_most`."""
+    rough = {**FIXED, "deg_fit": 2.1}
+    for errors, rest in ((FIXED, (ON, 0)), (rough, (NM, 11))):
+        def turn(s: int, by: float) -> message.Head:
+            return head(turn=by + 5.0 * (s % 2), **errors, on=on if s % 2 else SAME)
+        said = judge(tmp_path, script([turn(s, 12.0 if s > 40 else 0.0) for s in range(80)], seen=[0.0] * 80))
+        assert set(said["still"][20:41]) == {rest}
+        assert set(said["turning"][20:41:2]) == {(OFF, 0)}, "the oldest of its window is on the same points"
+        after = (OFF, 0) if on[2] == 0 else (NM, 11)
+        assert said["still"][41] == said["still"][43] == after and said["still"][42] == (OFF, 0)
+        assert said["turning"][42] == (ON, 0)
+
+
+def test_with_a_point_left_out_in_every_set_the_fits_error_counts(tmp_path):
+    """The message does not say which point it was, so it need not be the same one."""
+    out = [head(**FIXED, on=OTHERS["a point left out"])] * 30 + [head(turn=12.0, **FIXED, on=OTHERS["a point left out"])]
+    said = judge(tmp_path, script(out, seen=[0.0] * 31))
+    assert said["still"][30] == (NM, 11) == said["turning"][30]
+
+
+def test_the_error_a_comparison_goes_by_is_held_against_error_most(tmp_path):
+    """`error_most` is 2 here. Heads on the same points are held to it by their noise; heads on other points by the fit's error, also of a set that
+    is not the last; and the lowest reason is still the one given."""
+    rough = {**FIXED, "mm_fit": 2.1, "deg_fit": 2.1}
+    for name, answer in (("still", ON), ("turning", OFF)):
+        same = [head(**rough)] * 31
+        assert judge(tmp_path, script(same, seen=[0.0] * 31))[name][30] == (answer, 0)
+        for by in (0.0, 80.0):
+            heads = same[:30] + [head(turn=by, **FIXED, on=OTHERS["a camera"])]
+            assert judge(tmp_path, script(heads, seen=[0.0] * 31))[name][30] == (NM, 11)
+    heads = [head(**rough)] * 15 + [none()] + [head(**rough)] * 14 + [head(**rough, on=OTHERS["a camera"])]
+    assert judge(tmp_path, script(heads, seen=[0.0] * 31))["still"][30] == (NM, 7)
+
+
+def test_a_head_at_rest_is_not_off_when_the_front_camera_comes_and_goes(tmp_path):
+    """The heads that `HeadFit` finds, 20 rigs with a scan's shape, the front camera in every second set, 2 mm and 2 degrees over 0.5 s: the head
+    jumps when it rests on other points. The limit, 0 of 30,000 sets, is the coordinator's, from before this was built."""
+    off = turning = on = asked = 0
+    (tmp_path / "rig.calibration.json").write_text(file_text(tc.example()))
+    most = np.array([30, 30, 30, 60, 25, 15])
+    for seed in range(20):
+        rig, rng = mh.scan(tmp_path, tc.example(), seed, 2.0), np.random.default_rng([seed, 9])
+        true = hr.draw(np.repeat(rng.uniform(-most, most, (3, 6)), 600, axis=0))
+        _, state, _ = mh.signal_states(rig, mh.without_front(true.moved(mh.noise(rng, true.pixels.shape, 2.0))))
+        state = state[np.tile(np.arange(600) >= 100, 3)]  # the first second still looks back at the pose before
+        still = [name.startswith("still") for name in mh.SIGNALS]
+        off, turning = off + (state[:, still] == OFF).sum(), turning + (state[:, np.invert(still)] == ON).sum()
+        on, asked = on + (state[:, 0] == ON).sum(), asked + len(state)
+    assert asked == 30_000 and on > 0
+    assert (off, turning) == (0, 0)
+
+
 # ---- What all of them share -----------------------------------------------------------------------------------------
 
 
@@ -435,8 +526,10 @@ def test_random_heads_are_judged_alike(tmp_path):
     error = np.repeat(rng.choice([0.3, 0.8, 1.8, 5.0], n // 50, p=[0.4, 0.4, 0.15, 0.05]), 50)
     gone = np.abs(turn) > 110
     gone |= np.repeat(rng.random(n // 40) < 0.05, 40)
-    heads = [none(rng.choice([1, 2, 7])) if g else head(*p, t, 10 * math.sin(k / 90), 5 * math.sin(k / 70), e, e)
-             for k, (g, p, t, e) in enumerate(zip(gone, place, turn, error))]
+    fits, parts = (np.repeat(rng.choice([1.0, 0.2, 0.7], n // 50), 50) for _ in range(2))  # how much of the error is the fit's, and of that noise
+    ons = [((0b10011, 0b10001)[a], 20 - b, c) for a, b, c in (np.repeat(rng.random((n // 25, 3)) < 0.1, 25, axis=0)).astype(int).tolist()]
+    heads = [none(rng.choice([1, 2, 7])) if g else head(*p, t, 10 * math.sin(k / 90), 5 * math.sin(k / 70), e, e, e * fit, e * fit, e * fit * part, e * fit * part, on)
+             for k, (g, p, t, e, fit, part, on) in enumerate(zip(gone, place, turn, error, fits, parts, ons))]
     s = script(heads, seen=[None if g and rng.random() < 0.1 else t for g, t in zip(gone, turn)])
     s.status[np.arange(n) % 3 > 0, 0] = 5
     s.status[np.arange(n) % 2 > 0, 1] = 5
@@ -476,7 +569,7 @@ def test_the_signals_get_the_head_that_the_fit_finds(tmp_path):
                   more=[*hr.head_files(tmp_path), "--head", tmp_path / "found.bin"])
     found = np.frombuffer((tmp_path / "found.bin").read_bytes(), hr.FOUND)
     heads = [message.Head(*(int(f[k]) for k in ("state", "why", "flags", "cameras", "used", "left_out")),
-                          *(tuple(f[k].tolist()) for k in ("mm", "mm_error", "mm_noise", "deg", "deg_error", "deg_noise"))) for f in found]
+                          *(tuple(f[k].tolist()) for k in ("mm", "mm_error", "mm_fit", "mm_noise", "deg", "deg_error", "deg_fit", "deg_noise"))) for f in found]
     rp.assert_same(said, rp.python(signalsref.load(SIGNALS, table), RATE, inputs_of(s), heads=heads, rig=RIG))
     state = {name: said.state[:, k] for k, name in enumerate(table.signals)}
     assert (state["facing_screen"][:40] == ON).all() and (state["still"][20:40] == ON).all()

@@ -24,7 +24,7 @@ VERSION = 2
 HEADER_BYTES = 32
 MAX_BYTES = 8192
 MAX_TABLE_BYTES = MAX_BYTES - HEADER_BYTES  # 8160
-RECORD_FIXED_BYTES = 124
+RECORD_FIXED_BYTES = 148
 
 SLOTS = 5
 MAX_KEYPOINTS = 36  # a camera's
@@ -44,7 +44,7 @@ RECORD_SOUND_BY_ARRIVAL = 0x02  # record flag bit 1: the sound features are plac
 HEAD_PROVISIONAL = 0x01  # head flag bit 0: the head shape is provisional
 
 _HEADER = struct.Struct("<4sHBBIIqHHI")
-_FIXED = struct.Struct(f"<QqIIqHBB{SLOTS}B3s6BH18f")
+_FIXED = struct.Struct(f"<QqIIqHBB{SLOTS}B3s6BH24f")
 _SIGNAL = struct.Struct("<BBH")
 assert _HEADER.size == HEADER_BYTES and _FIXED.size == RECORD_FIXED_BYTES and _SIGNAL.size == 4
 
@@ -155,9 +155,11 @@ class Head:
     left_out: int = 0  # points left out as far off the fit
     mm: tuple[float, float, float] = _NO_NUMBERS  # x, y, z
     mm_error: tuple[float, float, float] = _NO_NUMBERS  # the total error, one standard deviation
-    mm_noise: tuple[float, float, float] = _NO_NUMBERS  # the part of it that is new in each set
+    mm_fit: tuple[float, float, float] = _NO_NUMBERS  # the part of it that differs between heads on other points
+    mm_noise: tuple[float, float, float] = _NO_NUMBERS  # the part of that that is new in each set
     deg: tuple[float, float, float] = _NO_NUMBERS  # turn, nod, tilt
-    deg_error: tuple[float, float, float] = _NO_NUMBERS  # total and noise, as of the place
+    deg_error: tuple[float, float, float] = _NO_NUMBERS  # total, fit's and noise, as of the place
+    deg_fit: tuple[float, float, float] = _NO_NUMBERS
     deg_noise: tuple[float, float, float] = _NO_NUMBERS
 
 
@@ -292,7 +294,7 @@ def table_id(table: Table) -> int:
 
 
 def record_bytes(table: Table) -> int:
-    """One record's length under `table`: 124 + 12ΣK + 12ΣP + 4S + 4F."""
+    """One record's length under `table`: 148 + 12ΣK + 12ΣP + 4S + 4F."""
     return (
         RECORD_FIXED_BYTES
         + 12 * sum(len(c.keypoints) for c in table.cameras)
@@ -399,7 +401,7 @@ def _pack_record(record: Record, table: Table) -> bytes:
                 record.set, record.mid_rig_ns, record.rig_error_ns, record.lab_error_ns, record.mid_lab_ns,
                 record.skipped, record.flags, record.present, *record.status,
                 bytes(3), head.state, head.why, head.flags, head.cameras, head.used, head.left_out, 0,
-                *head.mm, *head.mm_error, *head.mm_noise, *head.deg, *head.deg_error, *head.deg_noise,
+                *head.mm, *head.mm_error, *head.mm_fit, *head.mm_noise, *head.deg, *head.deg_error, *head.deg_fit, *head.deg_noise,
             )
         ]
         if len(record.keypoints) != SLOTS:
@@ -435,8 +437,8 @@ def _as_f32(value: float) -> float:
 
 
 def _check_head(head: Head, status: Sequence[int], table: Table) -> None:
-    errors, noise = (*head.mm_error, *head.deg_error), (*head.mm_noise, *head.deg_noise)
-    numbers = (*head.mm, *head.deg, *errors, *noise)
+    errors, fit, noise = (*head.mm_error, *head.deg_error), (*head.mm_fit, *head.deg_fit), (*head.mm_noise, *head.deg_noise)
+    numbers = (*head.mm, *head.deg, *errors, *fit, *noise)
     if head.flags & ~HEAD_PROVISIONAL:
         raise FormatError(f"head flags {head.flags:#04x}")
     if head.state == 0:
@@ -444,10 +446,12 @@ def _check_head(head: Head, status: Sequence[int], table: Table) -> None:
             raise FormatError(f"a measured head with why {head.why}")
         if not all(map(math.isfinite, numbers)):
             raise FormatError("a measured head with a number that is not finite")
-        if not all(e > 0 for e in errors + noise):
+        if not all(e > 0 for e in errors + fit + noise):
             raise FormatError("a measured head with an error or a noise not above 0")
-        if any(_as_f32(n) > _as_f32(e) for n, e in zip(noise, errors)):
-            raise FormatError("a measured head with more noise than its total error")
+        if any(_as_f32(n) > _as_f32(f) for n, f in zip(noise, fit)):
+            raise FormatError("a measured head with more noise than its fit's error")
+        if any(_as_f32(f) > _as_f32(e) for f, e in zip(fit, errors)):
+            raise FormatError("a measured head with a larger fit's error than its total error")
         if head.cameras == 0 or head.used == 0:
             raise FormatError("a measured head that rests on no camera or no point")
         if head.cameras >> SLOTS or any(head.cameras >> k & 1 and s != Status.MEASURED for k, s in enumerate(status)):
@@ -480,7 +484,7 @@ def _read_record(data: bytes, at: int, table: Table) -> Record:
             raise FormatError(f"slot {slot}'s status {s} disagrees with its frame being present")
     if mid_lab == 0 and lab_error != UNKNOWN_ERROR:
         raise FormatError("lab time unknown, but its error is not")
-    head = Head(state, why, head_flags, cameras, used, left_out, *(tuple(numbers[i: i + 3]) for i in range(0, 18, 3)))
+    head = Head(state, why, head_flags, cameras, used, left_out, *(tuple(numbers[i: i + 3]) for i in range(0, 24, 3)))
     _check_head(head, status, table)
     at += RECORD_FIXED_BYTES
     keypoints = []

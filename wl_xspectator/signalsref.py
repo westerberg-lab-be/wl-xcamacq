@@ -539,8 +539,16 @@ class _Seen:
 
     why: int
     at: tuple[float, ...] = ()  # x, y, z, mm; turn, nod, tilt, degrees
-    error: tuple[float, ...] = ()
+    error: tuple[float, ...] = ()  # of a change: the noise
     due: bool = True  # False: no face camera was; kept for `head_still` alone
+    fit: tuple[float, ...] = ()  # the fit's error: a change's, between heads on other points
+    on: tuple[int, int, int] = (0, 0, 0)  # what it rests on: `cameras`, `used`, `left_out`
+
+
+def _same_points(a: _Seen, b: _Seen) -> bool:
+    """Whether both rest on the same points, as far as the message can tell: then their fixed errors cancel, and they are compared by
+    their noise, else by the fit's. It does not say which point was left out."""
+    return a.on == b.on and a.on[2] == 0
 
 
 def _short_way(degrees: float) -> float:
@@ -718,12 +726,13 @@ class Signals:
 
     def _of_head(self, r: int, set_: int, keypoints, status, head: Head) -> tuple[bool, int]:
         rule = self.set.rules[r]
-        # Between two heads the fixed offset cancels, and the noise is left; against the world all of it counts.
-        errors = ((*head.mm_noise, *head.deg_noise) if rule.kind in ("head_still", "head_turning")
-                  else (*head.mm_error, *head.deg_error))
-        numbers = tuple(float(np.float32(v)) for v in (*head.mm, *head.deg, *errors))
+        # Between two heads on the same points every fixed error cancels, and the noise is left; against the world all of it counts.
+        total, fit = (*head.mm_error, *head.deg_error), (*head.mm_fit, *head.deg_fit)
+        errors = (*head.mm_noise, *head.deg_noise) if rule.kind in ("head_still", "head_turning") else total
+        numbers = tuple(float(np.float32(v)) for v in (*head.mm, *head.deg, *errors, *fit))
         measured = head.state == State.OFF and all(map(math.isfinite, numbers))
-        at, error = numbers[:6], numbers[6:]
+        at, error, fit = numbers[:6], numbers[6:12], numbers[12:]
+        seen_on = int(head.cameras), int(head.used), int(head.left_out)
         lost = False  # no head was found, with the pictures there
         if len(keypoints) != self.set.keypoints:
             why = 3
@@ -738,9 +747,9 @@ class Signals:
         else:
             why = 0 if self._error(rule, at, error) <= rule.error_most else 11
         if rule.kind == "head_still":
-            return self._still(r, set_, _Seen(why, at, error), status)
+            return self._still(r, set_, _Seen(why, at, error, True, fit, seen_on), status)
         if rule.kind == "head_turning":
-            return self._turning(r, set_, _Seen(why, at, error))
+            return self._turning(r, set_, _Seen(why, at, error, True, fit, seen_on))
         if rule.kind == "turned" and lost:
             return self._face_lost(r, set_, keypoints, status, why)
         if why:
@@ -796,14 +805,28 @@ class Signals:
         looked = [h for s, h in due.items() if start is None or s >= start]
         whys = [h.why for h in looked if h.why] + ([int(Why.CAMERA)] if start is None else [])
         known = [now] + [h for h in looked if not h.why]
-        for i in range(6):
-            within = rule.within_mm if i < 3 else rule.within_deg
-            values = [h.at[i] - now.at[i] if i < 3 else _short_way(h.at[i] - now.at[i]) for h in known]
-            apart = max(values) - min(values)
-            if apart > within + BEYOND_NOISE * math.sqrt(2) * max(h.error[i] for h in known):
-                return False, 0  # it moved, whatever the gaps hide
-            if apart > within:
-                whys.append(int(Why.TOO_ROUGH))
+        same = [now] + [h for h in known[1:] if _same_points(now, h)]
+        cancels = _same_points(now, now) and len(same) == len(known)
+
+        def beyond(heads: list[_Seen], errors: list[tuple[float, ...]], times: float) -> bool:
+            """Whether one of the six numbers moved by more than its `within` and so many errors of a difference."""
+            for i in range(6):
+                values = [h.at[i] - now.at[i] if i < 3 else _short_way(h.at[i] - now.at[i]) for h in heads]
+                within = rule.within_mm if i < 3 else rule.within_deg
+                if max(values) - min(values) > within + times * math.sqrt(2) * max(e[i] for e in errors):
+                    return True
+            return False
+
+        if beyond(same, [h.error for h in same], BEYOND_NOISE):
+            return False, 0  # it moved, whatever the gaps hide, and whatever the heads on other points say
+        fits = [h.fit for h in known]
+        if not cancels:
+            if max(map(max, fits)) > rule.error_most:
+                return False, min([*whys, int(Why.TOO_ROUGH)])
+            if beyond(known, fits, BEYOND_NOISE):
+                return False, 0
+        if beyond(known, fits, 0.0):
+            whys.append(int(Why.TOO_ROUGH))
         return (False, min(whys)) if whys else (True, 0)
 
     def _turning(self, r: int, set_: int, now: _Seen) -> tuple[bool, int]:
@@ -815,19 +838,31 @@ class Signals:
         good = [s for s, h in before.items() if not h.why]
         if not good:
             return False, self._gap_why(before, set_, back)
-        then = before[min(good)]
-        if rule.way == "any":
-            turned = abs(_short_way(now.at[3] - then.at[3]))
-        else:  # by how much it is nearer the screen's center, seen from where the head is now
-            center = self._screen_center()
-            middle = math.degrees(math.atan2(center[0] - now.at[0], center[2] - now.at[2]))
-            turned = abs(_short_way(then.at[3] - middle)) - abs(_short_way(now.at[3] - middle))
-            if rule.way == "away":
-                turned = -turned
-        least = rule.faster_deg_s * ((set_ - min(good)) / self.rate_hz)
-        if turned > least + BEYOND_NOISE * math.sqrt(now.error[3] ** 2 + then.error[3] ** 2):
+        center = self._screen_center()
+        middle = math.degrees(math.atan2(center[0] - now.at[0], center[2] - now.at[2]))
+
+        def beyond(s: int) -> float:
+            """How far it turned since that set beyond the rule's own speed, the way asked."""
+            if rule.way == "any":
+                turned = abs(_short_way(now.at[3] - before[s].at[3]))
+            else:  # by how much it is nearer the screen's center, seen from where the head is now
+                turned = abs(_short_way(before[s].at[3] - middle)) - abs(_short_way(now.at[3] - middle))
+                if rule.way == "away":
+                    turned = -turned
+            return turned - rule.faster_deg_s * ((set_ - s) / self.rate_hz)
+
+        first, same = min(good), min((s for s in good if _same_points(now, before[s])), default=None)
+        over = beyond(first)
+        # Over the whole window it is faster, and heads on the same points show that it is no jump between points.
+        if over > 0 and same is not None and beyond(same) > BEYOND_NOISE * math.sqrt(now.error[3] ** 2 + before[same].error[3] ** 2):
             return True, 0
-        return False, 11 if turned > least else 0
+        if same != first:
+            errors = now.fit[3], before[first].fit[3]
+            if max(errors) > rule.error_most:
+                return False, 11
+            if over > BEYOND_NOISE * math.sqrt(errors[0] ** 2 + errors[1] ** 2):
+                return True, 0
+        return False, 11 if over > 0 else 0
 
     @staticmethod
     def _side(rule: Rule, turn: float) -> str | None:

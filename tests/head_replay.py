@@ -22,8 +22,9 @@ LEFT, RIGHT, FRONT = FACES = (0, 1, 4)
 ALL_SETS = ((LEFT,), (RIGHT,), (FRONT,), (LEFT, RIGHT), (LEFT, FRONT), (RIGHT, FRONT), FACES)
 
 FOUND = np.dtype([("state", "u1"), ("why", "u1"), ("flags", "u1"), ("cameras", "u1"), ("used", "u1"), ("left_out", "u1"),
-                  ("zero", "<u2"), ("mm", "<f4", (3,)), ("mm_error", "<f4", (3,)), ("mm_noise", "<f4", (3,)),
-                  ("deg", "<f4", (3,)), ("deg_error", "<f4", (3,)), ("deg_noise", "<f4", (3,))])  # as a pulse record's 80 bytes
+                  ("zero", "<u2"), ("mm", "<f4", (3,)), ("mm_error", "<f4", (3,)), ("mm_fit", "<f4", (3,)), ("mm_noise", "<f4", (3,)),
+                  ("deg", "<f4", (3,)), ("deg_error", "<f4", (3,)), ("deg_fit", "<f4", (3,)),
+                  ("deg_noise", "<f4", (3,))])  # as a pulse record's 104 bytes
 SETTINGS = signalsref.HeadSettings(0.5, 2.0, 6, 5.0, 200)  # the fixture's, ASSUMED
 
 

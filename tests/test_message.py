@@ -164,8 +164,9 @@ def test_each_field_sits_at_its_documented_offset():
                "flags": m.RECORD_SOUND_BY_ARRIVAL, "present": newer.present & ~0b00100,
                "status": (0, 0, m.Status.NO_MODEL, m.Status.LAMP_WRONG, 0),
                "head_flags": m.HEAD_PROVISIONAL, "head_cameras": 0b10000, "head_used": 7, "head_left_out": 3,
-               "head_mm": (1.5, -2.25, 310.0), "head_mm_error": (2.5, 2.25, 4.0), "head_mm_noise": (0.75, 0.5, 1.0),
-               "head_deg": (-30.5, 12.0, 0.125), "head_deg_error": (2.5, 2.0, 1.75), "head_deg_noise": (0.5, 1.5, 0.75)}
+               "head_mm": (1.5, -2.25, 310.0), "head_mm_error": (2.5, 2.25, 4.0), "head_mm_fit": (1.25, 1.0, 3.0), "head_mm_noise": (0.75, 0.5, 1.0),
+               "head_deg": (-30.5, 12.0, 0.125), "head_deg_error": (2.5, 2.0, 1.75), "head_deg_fit": (1.75, 1.6875, 0.5),
+               "head_deg_noise": (0.5, 1.5625, 0.25)}
     zeros = {"zero_41", "zero_50"}
     assert set(changes) | zeros | {"head_state", "head_why"} == set(fixed)  # those two: the test after this one
     for index, start in ((0, m.HEADER_BYTES), (1, m.HEADER_BYTES + size)):
@@ -193,7 +194,7 @@ def test_each_field_sits_at_its_documented_offset():
                 with pytest.raises(m.FormatError, match="zero byte"):
                     m.unpack(bytes(bad), {TABLE_ID: TABLE})
 
-    # The parts after it, at 124 + 12ΣK + 12ΣP + 4S + 4F, in table order.
+    # The parts after it, at 148 + 12ΣK + 12ΣP + 4S + 4F, in table order.
     at = m.HEADER_BYTES + m.RECORD_FIXED_BYTES
     for slot, camera in enumerate(TABLE.cameras):
         for j in range(len(camera.keypoints)):
@@ -303,34 +304,36 @@ def _head_bytes(record: m.Record, field: str, *values, table: m.Table = TABLE) -
 
 def test_a_head_is_read_as_it_was_packed():
     head = m.Head(m.State.ON - 1, m.Why.NONE, m.HEAD_PROVISIONAL, 0b10011, 21, 2, (1.0, -2.0, 3.0), (0.5, 0.5, 4.0),
-                  (0.25, 0.5, 3.0), (30.0, -10.0, 5.0), (2.0, 1.0, 1.5), (1.5, 1.0, 0.25))
+                  (0.375, 0.5, 3.5), (0.25, 0.5, 3.0), (30.0, -10.0, 5.0), (2.0, 1.0, 1.5), (1.75, 1.0, 0.5), (1.5, 1.0, 0.25))
     back = m.unpack(_pulses(_record(5, head=head)), {TABLE_ID: TABLE}).records[0].head
     assert back == head
     # A record whose maker says nothing of the head says it is not measured, for no calibration, with no number.
     silent = m.Head()
     assert (silent.state, silent.why) == (m.State.NOT_MEASURED, m.Why.NOT_CALIBRATED)
     assert (silent.flags, silent.cameras, silent.used, silent.left_out) == (0, 0, 0, 0)
-    assert all(math.isnan(v) for part in (silent.mm, silent.mm_error, silent.mm_noise, silent.deg, silent.deg_error, silent.deg_noise)
+    assert all(math.isnan(v) for part in (silent.mm, silent.mm_error, silent.mm_fit, silent.mm_noise, silent.deg, silent.deg_error,
+                                              silent.deg_fit, silent.deg_noise)
                for v in part)
     _pulses(_record(5, head=silent))
 
 
-HEAD_NUMBERS = ("head_mm", "head_mm_error", "head_mm_noise", "head_deg", "head_deg_error", "head_deg_noise")
+HEAD_NUMBERS = ("head_mm", "head_mm_error", "head_mm_fit", "head_mm_noise", "head_deg", "head_deg_error", "head_deg_fit", "head_deg_noise")
 
 
+@pytest.mark.parametrize("part, whole", [("noise", "fit"), ("fit", "error")])
 @pytest.mark.parametrize("of", ["mm", "deg"])
-def test_the_noise_is_part_of_the_heads_error(of):
-    """The total error is never below its noise part. So one taken for the other is refused, wherever they differ."""
-    good = _record(5)
-    total, noise = getattr(good.head, f"{of}_error"), getattr(good.head, f"{of}_noise")
-    assert all(n < e for n, e in zip(noise, total))
-    m.unpack(_head_bytes(good, f"head_{of}_noise", *total), {TABLE_ID: TABLE})  # all of it noise
+def test_the_noise_is_part_of_the_fits_error_and_that_of_the_total(of, part, whole):
+    """noise <= fit <= total. So one taken for another is refused, wherever they differ."""
+    good, field = _record(5), f"{of}_{part}"
+    large, small = getattr(good.head, f"{of}_{whole}"), getattr(good.head, field)
+    assert all(s < e for s, e in zip(small, large))
+    m.unpack(_head_bytes(good, f"head_{field}", *large), {TABLE_ID: TABLE})  # it may be all of it
     for at in range(3):
-        values = [n if k != at else e * 1.01 for k, (n, e) in enumerate(zip(noise, total))]
-        with pytest.raises(m.FormatError, match="noise"):
-            m.unpack(_head_bytes(good, f"head_{of}_noise", *values), {TABLE_ID: TABLE})
-        with pytest.raises(m.FormatError, match="noise"):
-            _pulses(dataclasses.replace(good, head=dataclasses.replace(good.head, **{f"{of}_noise": tuple(values)})))
+        values = [s if k != at else e * 1.01 for k, (s, e) in enumerate(zip(small, large))]
+        with pytest.raises(m.FormatError, match="more noise" if part == "noise" else "a larger fit"):
+            m.unpack(_head_bytes(good, f"head_{field}", *values), {TABLE_ID: TABLE})
+        with pytest.raises(m.FormatError, match="more noise" if part == "noise" else "a larger fit"):
+            _pulses(dataclasses.replace(good, head=dataclasses.replace(good.head, **{field: tuple(values)})))
 
 
 def test_a_measured_head_is_a_number_with_its_error():
@@ -338,7 +341,7 @@ def test_a_measured_head_is_a_number_with_its_error():
     assert good.head.state == 0
     for field in HEAD_NUMBERS:
         for at in range(3):
-            for bad in (NAN, math.inf) + ((0.0, -1.0) if field.endswith(("error", "noise")) else ()):
+            for bad in (NAN, math.inf) + ((0.0, -1.0) if field.endswith(("error", "fit", "noise")) else ()):
                 values = [2.0, 2.0, 2.0] if field.endswith("error") else [0.5, 0.5, 0.5]
                 values[at] = bad
                 with pytest.raises(m.FormatError, match="head"):
@@ -410,9 +413,9 @@ def test_the_table_ends_with_the_head():
 def test_the_largest_message_fits():
     """Every limit at once: two records, and the table that lays them out, each in one datagram."""
     table = golden.largest_table()
-    assert m.record_bytes(table) == 124 + 12 * 5 * 36 + 12 * 2 * 48 + 4 * 64 + 4 * 32 == 3820
+    assert m.record_bytes(table) == 148 + 12 * 5 * 36 + 12 * 2 * 48 + 4 * 64 + 4 * 32 == 3844
     sizes = {name: len(_bytes(name)) for name in ("largest", "largest_table")}
-    assert sizes["largest"] == m.HEADER_BYTES + 2 * m.record_bytes(table) == 7672
+    assert sizes["largest"] == m.HEADER_BYTES + 2 * m.record_bytes(table) == 7720
     assert sizes["largest_table"] == m.HEADER_BYTES + len(m.table_json(table)) <= 8192 == m.MAX_BYTES
     text = CONTRACT.read_text(encoding="utf-8")
     assert f"**{sizes['largest']} bytes**" in text and f"is {sizes['largest_table']} bytes" in text

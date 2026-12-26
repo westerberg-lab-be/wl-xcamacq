@@ -159,7 +159,14 @@ class Signals {
     bool used = false;
     bool due = true;  // whether a face camera was: `head_still` keeps the others too, which are no gap
     std::uint8_t why = 0;
-    std::array<double, 6> at{}, error{};  // x, y, z, mm; turn, nod, tilt, degrees
+    std::array<double, 6> at{}, error{};  // x, y, z, mm; turn, nod, tilt, degrees. A change's error is the noise
+    std::array<double, 6> fit{};       // the fit's error: a change's, between heads on other points
+    // What it rests on: the head's `cameras`, `used` and `left_out`.
+    std::array<std::uint8_t, 3> on{};
+
+    /// Whether both rest on the same points, as far as the message can tell: then their fixed errors cancel. It does not say
+    /// which point was left out.
+    [[nodiscard]] bool same_points(const Seen& other) const noexcept { return on == other.on && on[2] == 0; }
   };
   struct Heads {
     std::vector<Seen> ring;  // `head_still` and `head_turning`: by set

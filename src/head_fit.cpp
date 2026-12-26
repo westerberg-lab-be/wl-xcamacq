@@ -738,8 +738,10 @@ void HeadFit::fit(std::uint64_t, std::span<const message::Keypoint> keypoints,
   out.left_out = static_cast<std::uint8_t>(end.left_out);
   for (std::size_t i = 0; i < 3; ++i) {
     out.mm[i] = static_cast<float>(end.pose.t[i]);
+    out.mm_fit[i] = static_cast<float>(error.mm[i]);
     out.mm_noise[i] = static_cast<float>(noise.mm[i]);
     out.deg[i] = static_cast<float>(angle[i]);
+    out.deg_fit[i] = static_cast<float>(error.deg[i]);
     out.deg_noise[i] = static_cast<float>(noise.deg[i]);
   }
   add_fixed(end.pose, error.mm, error.deg);

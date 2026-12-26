@@ -156,7 +156,7 @@ class HeadFit:
         cameras = sum(1 << k for k in set(self.slot[kept]))
         total = np.sqrt(error**2 + self._fixed(pose))
         return Head(State.OFF, Why.NONE, self.flags, int(cameras), int(kept.sum()), int((~kept).sum()), tuple(pose[:3]),
-                    tuple(total[:3]), tuple(noise[:3]), tuple(pose[3:]), tuple(total[3:]), tuple(noise[3:]))
+                    tuple(total[:3]), tuple(error[:3]), tuple(noise[:3]), tuple(pose[3:]), tuple(total[3:]), tuple(error[3:]), tuple(noise[3:]))
 
     def _fixed(self, pose: np.ndarray) -> np.ndarray:
         """The squares of what is the same in every set: what small turns and shifts of the frame, and of the head on its own
@@ -400,4 +400,4 @@ class HeadFit:
             together += shared @ shared.T
         misfit = math.sqrt(float(((off / sigma[:, None]) ** 2).sum()) / (2 * n - 6))
         errors, noise = (np.sqrt(np.diag(moves @ of @ moves.T)) * max(1.0, misfit) for of in (together, own))
-        return errors, noise, misfit
+        return np.maximum(errors, noise), noise, misfit  # equal without shape errors, but for the last digit

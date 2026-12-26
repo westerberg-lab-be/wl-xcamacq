@@ -29,8 +29,14 @@
 //                     [[from, before], ...] frames that never came, "at": [[phase, after_ns], ...] asked at the end}.
 //                     Writes a JSON object: "events", "changes", "halves" (`at(0.5, found_ns)` after each block that ended
 //                     with an event of the first kind), "at", "taps", and "block_ns", how long `block` took for each.
+//                     With "save": {"path", "sensor_file", "run", "opened_ns", "lab": [program_ns, lab_ns, error_ns, rig_clock]},
+//                     it also writes that `body.bin` as a session would: the state before the first block, then what each gave.
+//   xspectator_replay --body-messages FILE --out FILE
+//                     `bodymsg::decode` over each 80 bytes: a u8, taken or refused, and then what `encode` makes of it (0s
+//                     when refused)
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -47,6 +53,7 @@
 #include <nlohmann/json.hpp>
 
 #include "xspectator/body.hpp"
+#include "xspectator/body_message.hpp"
 #include "xspectator/daq.hpp"
 #include "xspectator/head_fit.hpp"
 #include "xspectator/lines.hpp"
@@ -333,6 +340,24 @@ int say_body(std::map<std::string, std::string>& args) {
   const auto predicted = [](const std::optional<Predicted>& p) {
     return p ? json{p->time_ns, p->error_ms} : json(nullptr);
   };
+  std::optional<bodymsg::File> kept;
+  std::optional<bodymsg::Teller> teller;
+  bodymsg::LabTime lab;
+  const auto keep = [&](const bodymsg::Message& m) {
+    if (!kept->write({&m, 1})) throw std::runtime_error(kept->error());
+  };
+  if (ask.contains("save")) {
+    const json& save = ask.at("save");
+    const BodySensor sensor = pulse ? BodySensor::pulse : BodySensor::breath;
+    const std::vector<bodymsg::SensorEntry> entries{
+        bodymsg::sensor_entry(sensor, save.at("sensor_file").get<std::string>(), f)};
+    kept.emplace(save.at("path").get<std::string>(), entries);
+    teller.emplace(sensor, save.at("run").get<std::uint32_t>(), !card.facts().delay_ms);
+    const json& both = save.at("lab");
+    lab = {both.at(0).get<std::int64_t>(), both.at(1).get<std::int64_t>(), both.at(2).get<std::uint32_t>(),
+           both.at(3).get<bool>()};
+    keep(teller->state(body.why(), save.at("opened_ns").get<std::int64_t>(), lab));
+  }
   const auto feed = [&](const daq::Block& b) {
     const auto start = std::chrono::steady_clock::now();
     const auto found = body.block(b);
@@ -344,6 +369,7 @@ int say_body(std::map<std::string, std::string>& args) {
     if (!found.empty() && found.back().kind != BodyKind::breath_out)
       halves.push_back(predicted(body.at(0.5, found.back().found_ns)));
     for (const BodyChange& c : body.changes()) changes.push_back({static_cast<int>(c.why), c.time_ns});
+    if (teller) teller->tell(found, body.changes(), lab, keep);
   };
   for (;;) {
     const daq::Next next = card.next(std::chrono::nanoseconds(0));
@@ -372,7 +398,21 @@ int say_body(std::map<std::string, std::string>& args) {
   for (const auto& one : ask.at("at")) at.push_back(predicted(body.at(one.at(0).get<double>(), one.at(1).get<std::int64_t>())));
   std::ofstream(args["--out"]) << json{{"events", events}, {"changes", changes}, {"halves", halves}, {"at", at},
                                        {"taps", undo(f, settings.wait_ms).taps}, {"block_ns", took}};
+  if (kept && !kept->close()) throw std::runtime_error(kept->error());
   return 0;
+}
+
+int say_body_messages(std::map<std::string, std::string>& args) {
+  const std::vector<std::byte> bytes = bytes_of(args["--body-messages"]);
+  std::ofstream out(args["--out"], std::ios::binary);
+  for (std::size_t at = 0; at + bodymsg::kBytes <= bytes.size(); at += bodymsg::kBytes) {
+    const auto message = bodymsg::decode(std::span(bytes).subspan(at, bodymsg::kBytes));
+    std::array<std::byte, bodymsg::kBytes> again{};
+    if (message && !bodymsg::encode(*message, again)) throw std::runtime_error("a message read cannot be written");
+    out.put(message ? 1 : 0);
+    out.write(reinterpret_cast<const char*>(again.data()), again.size());
+  }
+  return out ? 0 : 1;
 }
 
 int refused(const auto& e) {
@@ -389,6 +429,7 @@ int main(int argc, char** argv) {
     if (args.count("--sensor")) return say_sensor(args["--sensor"]);
     if (args.count("--barcode")) return say_barcode(args);
     if (args.count("--body")) return say_body(args);
+    if (args.count("--body-messages")) return say_body_messages(args);
     return run(args);
   } catch (const SignalsError& e) {
     return refused(e);

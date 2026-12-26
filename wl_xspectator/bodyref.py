@@ -310,7 +310,8 @@ class Event:
 
 @dataclass(frozen=True)
 class Span:
-    """What was said while the samples from `start_s` to before `end_s` came in (NONE: measured)."""
+    """What was said while the samples from `start_s` to before `end_s` came in (NONE: measured; of no length when the
+    millisecond of an event also ended the measuring)."""
 
     start_s: float
     end_s: float
@@ -447,6 +448,7 @@ class BodyRef:
         self.before: Kind | None = None  # the kind of the last rise counted
         self.sent = {kind: 0 for kind in settings.kinds}
         volts = np.asarray(volts, np.float32).astype(np.float64)
+        self.last_s = (len(volts) - 1) / rate_hz  # the last sample's time
         n = len(volts) // group
         self.n = n
         self._averages(volts[: n * group].reshape(n, group), np.asarray(barcode)[: n * group], gaps)
@@ -489,7 +491,7 @@ class BodyRef:
         return (n * self.group + (self.group - 1) / 2) / self.rate - self._delay(kind)[0] / 1000
 
     def _say(self, at: int, why: Why) -> None:
-        if self.changes and self.changes[-1][0] == at:
+        if self.changes and self.changes[-1][0] == at and self.changes[-1][1] is not Why.NONE:  # an event was sent: that stays
             self.changes.pop()
         if not self.changes or self.changes[-1][1] is not why:
             self.changes.append((at, why))
@@ -561,9 +563,12 @@ class BodyRef:
 
     def at(self, phase: float, after_s: float) -> Predicted | None:
         """The first moment after `after_s` that is `phase` of the way from one beat to the next, or from one start of a breath
-        in to the next. None while not measured, before ten predictions were judged, and more than `AHEAD` beats on."""
+        in to the next. None while not measured, before ten predictions were judged, and more than `AHEAD` beats on; and none
+        when `after_s` is later than the last sample by more than the longest interval: samples that stopped predict nothing."""
         if not 0 <= phase < 1:
             raise ValueError("phase: is not from 0 to below 1")
+        if after_s - self.last_s > self.s.longest / STEP_HZ:
+            return None
         return self._at(self.finders[0], phase, after_s) if self.changes[-1][1] is Why.NONE else None
 
 

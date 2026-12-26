@@ -65,7 +65,7 @@ class Foretold(bodyref.BodyRef):
             self.halves.append((finder.kind, self._at(finder, 0.5, self.events[-1].found_s)))
 
 
-def _cpp(folder: Path, channel, volts, gaps, facts, settings, card=CARD, block_frames=40, lag_ns=0, at=()) -> dict:
+def _cpp(folder: Path, channel, volts, gaps, facts, settings, card=CARD, block_frames=40, lag_ns=0, at=(), **more) -> dict:
     """What C++'s `Body` says of the same samples (`xspectator_replay --body`), given in blocks of `block_frames`."""
     n = len(volts[channel])
     samples = simsound.interleave(card, {c: volts.get(c, np.zeros(n, np.float32)) for c in card.channels})
@@ -74,7 +74,7 @@ def _cpp(folder: Path, channel, volts, gaps, facts, settings, card=CARD, block_f
     del numbers["kinds"]
     (folder / "ask.json").write_text(json.dumps({
         "sensor": channel.lower(), "daq": str(folder / "card.xsdq"), "facts": asdict(facts), "settings": numbers,
-        "gaps": gaps, "at": [(phase, START_NS + round(after_s * 1e9)) for phase, after_s in at]}))
+        "gaps": gaps, "at": [(phase, START_NS + round(after_s * 1e9)) for phase, after_s in at], **more}))
     done = subprocess.run([rp.REPLAY, "--body", folder / "ask.json", "--out", folder / "said.json"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     return json.loads((folder / "said.json").read_text())
@@ -503,19 +503,38 @@ def test_each_kind_has_its_own_error():
 
 
 def test_any_point_of_a_beat_to_come_is_predicted():
-    """A steady heart: `at` gives the first such moment after the time asked for, however far on within its reach."""
+    """A steady heart: `at` gives the first such moment after the time asked for, however far on within its reach: the longest
+    interval, 0.667 s, after the last sample."""
     body = _body(Script(heart=((0.0, 150.0),), plain=True), 30.0)
     run = _heart(body)
-    for after in (30.0, 30.33, 30.7, 31.33):
+    for after in (30.0, 30.33, 30.5, 30.665):
         for phase in (0.0, 0.25, 0.8):
             said = run.at(phase, after)
             assert after < said.time_s <= after + 0.401
             true = body.beats_s[-1] + 0.4 * phase
             assert (said.time_s - true + 0.2) % 0.4 - 0.2 == pytest.approx(0, abs=0.004)
             assert said.error_ms == pytest.approx(PULSE.delay_error_ms, abs=1.0)
-    assert run.at(0.0, 60.0) is None  # further than is predicted
     with pytest.raises(ValueError):
         run.at(1.0, 30.0)
+
+
+def test_an_input_that_stopped_predicts_nothing(tmp_path):
+    """After the last sample `at` still answers for the longest interval, the time after which silence would be flat; then no
+    more. In both languages."""
+    body = _body(Script(heart=((0.0, 150.0),), plain=True), 30.0)
+    run, last_s = _heart(body), 30.0 - 0.0005
+    asked = [(phase, last_s + 0.667 + more) for phase in (0.0, 0.5) for more in (-0.1, -0.00001, 0.00001, 0.1, 30.0)]
+    answers = [run.at(*ask) for ask in asked]
+    assert [a is not None for a in answers] == [True, True, False, False, False] * 2
+    said = _cpp(tmp_path, "PULSE", body.volts, (), PULSE, HEART, at=asked)["at"]
+    assert all(map(_same_moment, said, answers))
+
+
+def test_nothing_is_predicted_more_than_24_beats_on():
+    """With a slowest rate of 1 a minute, silence would be flat only after a minute: then this ends it."""
+    run = _heart(_body(Script(heart=((0.0, 150.0),), plain=True), 90.0), settings=replace(HEART, slowest=1.0))
+    foot = run.events[-1].time_s
+    assert run.at(0.0, foot + 23.5 * 0.4) is not None and run.at(0.0, foot + 24.5 * 0.4) is None
 
 
 def test_a_beat_is_told_in_time_to_foretell_the_next():

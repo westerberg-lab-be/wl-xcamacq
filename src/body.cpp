@@ -506,7 +506,8 @@ struct Body::State {
         // Two events of a kind lie at least the shortest interval apart, and a block may complete its own length of them
         // and the stretch watched before it.
         events(finders.size() * (size_of((std::int64_t{kBodyBlockMostMs} + steps.longest) / steps.shortest) + 3)),
-        changes(kBodyBlockMostMs + 3) {}  // one for each millisecond at most, and one for a gap
+        // One for each millisecond, one for a gap, and one more in a millisecond that ends what an event began.
+        changes(kBodyBlockMostMs + 3 + events.size()) {}
 
   // ---- The card's samples ----
 
@@ -561,6 +562,7 @@ struct Body::State {
                         : clipped       ? BodyWhy::clipped
                                         : BodyWhy::none;
     BodyWhy now = why;
+    const std::size_t had = event_count;
     if (bad != BodyWhy::none) {
       running = false;
       now = bad;
@@ -573,6 +575,7 @@ struct Body::State {
       }
       now = good_sample(sum / group, group_ns + (placed - group_ns) / 2, placed).value_or(now);
     }
+    if (event_count > had) say(BodyWhy::none, group_ns);  // also when the same millisecond ends it again
     say(now, group_ns);
   }
 
@@ -687,6 +690,12 @@ struct Body::State {
                      static_cast<float>(std::hypot(moment->missed * 1000 / kBodyStepHz, f.delay_error_ms))};
   }
 
+  /// Whether by `after_ns` nothing has come for longer than the longest interval.
+  bool stopped(std::int64_t after_ns) const noexcept {
+    return after_ns > last_ns && static_cast<std::uint64_t>(after_ns) - static_cast<std::uint64_t>(last_ns) >
+                                     static_cast<std::uint64_t>(steps.longest) * 1'000'000;
+  }
+
   const Steps steps;
   const std::size_t width, column, code_column;
   const std::uint32_t group;  // the card's samples in one averaged one
@@ -740,7 +749,7 @@ std::span<const BodyChange> Body::changes() const noexcept { return {state_->cha
 BodyWhy Body::why() const noexcept { return state_->why; }
 
 std::optional<Predicted> Body::at(double phase, std::int64_t after_ns) const noexcept {
-  if (!(phase >= 0 && phase < 1) || state_->why != BodyWhy::none) return std::nullopt;
+  if (!(phase >= 0 && phase < 1) || state_->why != BodyWhy::none || state_->stopped(after_ns)) return std::nullopt;
   return state_->at(state_->finders.front(), phase, after_ns);
 }
 

@@ -91,12 +91,15 @@ class Body {
   /// lies between never came. So does one that is not whole frames, or longer than `kBodyBlockMostMs`.
   std::span<const BodyEvent> block(const daq::Block& block) noexcept;
   /// Each change of `why` in the last `block` or `lost`, in order: also those that were over again by its end. It
-  /// starts as `card`, since nothing has come.
+  /// starts as `card`, since nothing has come. An event always has its change to `none` before it: when the same
+  /// millisecond ends the measuring again, two changes have the same time.
   std::span<const BodyChange> changes() const noexcept;
   /// As of the last whole millisecond of samples; `none` while measured.
   BodyWhy why() const noexcept;
   /// The first moment after `after_ns` that is `phase` (0 to below 1) of the way from one beat to the next, or from one
   /// start of a breath in to the next. None while not measured, before ten predictions were judged, and more than 24 on.
+  /// None either when `after_ns` is later than the last sample by more than the longest interval: samples that stopped
+  /// coming predict nothing.
   std::optional<Predicted> at(double phase, std::int64_t after_ns) const noexcept;
   /// The card is gone: `card` until good samples come again.
   void lost() noexcept;

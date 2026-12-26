@@ -178,6 +178,9 @@ to below 1) after the event k on is foot_i + (k + phase) p_i.
   phase x the miss at k + 1. None before ten can be judged; the first event after a gap has no period, and predicts nothing.
 - It is never before the last event's own foot.
 - None more than 24 on (`AHEAD`), and none while not measured.
+- **None from an input that has stopped:** when `after` is later than the last sample taken by more than the longest interval,
+  the time after which silence would be `flat`. So a card that no longer sends, and of which nobody said so, predicts nothing
+  for long. `lost()` says it at once.
 - **An event's `next`** is `at(0, found)` of its own kind: the first still to come when the event is found. With the waits above that is
   the very next one, rarely the one after it.
 - **Phase 0 is the foot of the pulse at the ear, not the heart's contraction,** which comes earlier by a time that is not known
@@ -201,6 +204,10 @@ Then, of the undone signal:
 `flat` and `unsteady` are gaps too: the finders start afresh. Each is said until an event is found, then `starting` until each
 kind has eight; the eighth is sent. **A drop of juice** on the probe is a jump, and so `unsteady`, until eight breaths have come.
 
+**An event is always sent while `none` is said.** The millisecond that sends one may also end the measuring, by a jump or by
+another finder: then `none` and what ends it are both said, at the same time and in this order, and the `Span` of `none` has no
+length.
+
 `Span`s tell this for every sample from the first to the last, by when it came in, not by the time of what was wrong: `flat` and
 `unsteady` are said `wait_ms` and more after they began.
 
@@ -217,6 +224,7 @@ predictions as the reference, within 0.05 ms, however the samples are cut into b
 - **`lost()`**: the card is gone, `card` from then on. Before the first sample it is `card` too.
 - **`changes()`** gives each change of the reason in the last block, also one that was over again by its end, with the time of the first
   sample of the millisecond it was said of; for a gap, of the first sample that never came. These are the `Span`s' starts.
+- **How events and changes are sent and saved, in one order:** `body-message.md`.
 - **At a start** the watched stretch is judged within one block. What that takes, on a laptop:
   `docs/measurements/simulation/2026-12-26-body-time.md`.
 

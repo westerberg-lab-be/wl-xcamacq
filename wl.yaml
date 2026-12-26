@@ -19,8 +19,8 @@ summary: >-
 status:
   phase: >-
     Built in simulation: pose, signals, sound and the behavior page to click
-    through, and head tracking. Heartbeats and breaths are next. Nothing runs
-    a camera yet. Where the
+    through, head tracking, and heartbeats and breaths. Nothing runs
+    a camera or a sensor yet. Where the
     build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
@@ -185,3 +185,17 @@ publishes:
       Golden files in tests/golden/message-v2/; the reference reader is
       wl_xspectator.message.Reader. wl-xcon owns the format once it adopts it
       (docs/asks/wl-xcon.md); provisional until then.
+  - name: heartbeats-and-breaths
+    kind: document
+    at: docs/contracts/body-message.md
+    stability: provisional
+    what: >-
+      One message of 80 bytes for each heartbeat, each start of a breath in
+      and out, and each change of why nothing is measured, with its time, its
+      error and when the next is expected; and `body.bin`, the session's file
+      of the same messages, whose header names the sensors' files and the
+      settings they were found with. Format version 1. Golden files in
+      tests/golden/body-v1/; the reference reader is wl_xspectator.bodymsg.
+      For wl-xcon (docs/asks/wl-xcon.md) and wl-xsavefile
+      (docs/asks/wl-xpreproc.md). Built in simulation; nothing sends or
+      writes it in a session yet.

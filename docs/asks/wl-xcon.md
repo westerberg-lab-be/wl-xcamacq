@@ -87,3 +87,22 @@ program gives it what it shows. wl-xcon's session agreed on 2026-12-24 that it c
 head points) and the pictures of five cameras, live and past, straight from the camera computer. Their
 contract comes with this repository's plan. **To agree in that plan:** the network and address by which the page reaches
 the camera computer, and who may open it.
+
+## 4. Heartbeats and breaths (built in simulation, 2026-12-26)
+
+**Adopt the format, then own it,** as with the signals message: [the message of heartbeats and breaths](../contracts/body-message.md),
+version 1, 80 bytes, with the golden files in `tests/golden/body-v1/`. One message for each heartbeat, for each start of a breath in and
+out, and for each change of why nothing is measured. What the numbers mean: [the finder's contract](../contracts/beats-and-breaths.md).
+- **Go by `sequence`, not by the times.** After a number left out, what holds is not known until the next change.
+- **"Not measured" always has its reason,** and is never shown as calm. Until the first message has come it is not measured.
+- **`next_ns` is when the next one is expected, with its error;** 0 is none. A task may wait for any point between two beats: that is asked
+  of the finder here (`Body::at`), so say how such a request is to reach this program.
+- **Lab time may be unknown** (`lab_ns` 0); it is then never guessed.
+- **A new `run`** means that the finder was made anew: every count starts again.
+
+**Not settled:** how the messages travel (the same link as the signals message is our proposal; the port and whether each is
+repeated are open). Nothing sends them yet. **No sensor has been measured:** [the record](../measurements/simulation/2026-12-26-beats-and-breaths.md)
+is of simulated animals.
+
+**Two lines on the behavior page:** "heart" and "breath", as rows of their own, whose look the PI approved on 2026-12-26. Each beat and each
+breath at its time, and every stretch not measured drawn as such with its reason.

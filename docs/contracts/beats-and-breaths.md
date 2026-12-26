@@ -221,6 +221,8 @@ predictions as the reference, within 0.05 ms, however the samples are cut into b
   as many milliseconds as the reference has samples. `by_arrival` says that the card's delay is not stated.
 - **A gap** is any block that does not start where the last one ended; one that starts earlier too, since a card that is armed
   again counts from 0. Not taken, and so a gap as well: a block that is not whole frames, or is longer than 10 s.
+- **A block that arrives late moves the times in it by as much,** for nothing here knows that it was late: the stated error does not hold it,
+  and nothing else changes. What that does: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`; the cure is XA-040.
 - **`lost()`**: the card is gone, `card` from then on. Before the first sample it is `card` too.
 - **`changes()`** gives each change of the reason in the last block, also one that was over again by its end, with the time of the first
   sample of the millisecond it was said of; for a gap, of the first sample that never came. These are the `Span`s' starts.
@@ -245,4 +247,5 @@ predictions as the reference, within 0.05 ms, however the samples are cut into b
 event counts as found when one is sent within 100 ms of a beat or 300 ms of a breath, one for one; what is sent beyond that is
 false. Counted are all true ones but the first nine and, for breaths, those from a drop of juice to the ninth after the probe
 is dry, which the contract does not send. Movement excuses nothing. The sensors' true delays differ from their files by
-`delay_error_ms`, spread evenly over the seeds as a normal distribution.
+`delay_error_ms`, spread evenly over the seeds as a normal distribution. **How well it goes,** and with animals that rest, speed up or
+are restless: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`.

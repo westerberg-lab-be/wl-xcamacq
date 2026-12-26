@@ -65,3 +65,19 @@ withdrawn**, before any file was written by it. New in it, and so to expect in o
   its state and reason (`head_state`, `head_why`), whether its shape is provisional (`head_flags`), and what it was judged
   from (`head_cameras`, `head_used`, `head_left_out`). Not measured is NaN with its reason, never a zero. The table names the
   head shape and the calibration (`head`: `shape`, `calibration`). Without either it always says not measured.
+
+## 4. Heartbeats and breaths: `body.bin` (2026-12-26)
+
+One more file from this system, for a session with a pulse clip, a breath probe or both. Built and tested in simulation; no program writes
+it in a session yet. Its bytes: [the contract](../contracts/body-message.md), "The session's file", with golden files in
+`tests/golden/body-v1/` and a reader in Python, `wl_xspectator.bodymsg.read`. It is version 1, and no file of it exists yet: say now if it must differ.
+- **What is in it:** a header naming each sensor, its channel of the acquisition card, its sensor's file with its SHA-256, and every setting it
+  was found with; then 80 bytes for each heartbeat, each start of a breath in and out, and each change of why nothing is measured.
+- **Where:** in a folder of this system's part of the session, `xspectator/body/` is our proposal. **Is that name acceptable?**
+- **A second finding never goes over the first.** One made later from the card's samples goes into a folder of its own.
+- **A finder made anew within a session** (other settings, or another sensor's file) has a new `run` number, and one file holds one run of each
+  sensor. So it needs a new folder too: **one session may have several, to be read in the order of their times.** Say how they are to be numbered.
+- **A cut file** is read up to its last whole message and says so. One that ends between two messages cannot be told from a whole one, so we ask that
+  the closed file has a checksum, as each video has (part 2, item 3).
+- **Lab time** is in each message, 0 while it is not known. The program's own clock is always there, so such messages can be placed afterwards.
+- The sensors' files themselves belong with the session: the header has only their names and SHA-256.

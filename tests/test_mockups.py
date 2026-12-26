@@ -1308,6 +1308,16 @@ def test_the_focus_stays_with_its_row_when_the_table_changes(stage, show):
     assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Show Voice"
 
 
+def test_a_signal_named_like_a_part_of_every_object(stage, show):
+    """No share is known of it: not one that JavaScript has for every object."""
+    table = stage.session.table
+    odd = (m.SignalEntry("__proto__", "none"), m.SignalEntry("constructor", "none"))
+    stage.begin(table=replace(table, signals=(*odd, *table.signals)))
+    page = show()
+    comes(page, lambda: text(page, "#head-pill"), "Measured")
+    assert page.locator("#shares .num").all_text_contents()[:3] == ["not known", "not known", "0.0 %"]
+
+
 def test_a_zoomed_row_with_a_gap_and_one_with_no_value(stage, show):
     dead = {"voice": (2, 4, None)}
     stage.begin(signals=lambda t: {"moving": (2, 1, None)} | dead if -30 <= t < -26 else dead, head=lambda t: HEAD_LOST)

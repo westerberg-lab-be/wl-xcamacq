@@ -747,7 +747,7 @@ function sayStates(piece, pieces, now) {
   warn($("hours"), known ? `${known.hours_left} h` : "not known", !known);
   warn($("files"), known ? String(known.files_waiting) : "not known", !known);
   page.signals.forEach((signal, i) => {
-    const share = known && known.not_measured_percent ? known.not_measured_percent[signal.name] : undefined;
+    const shares = known && known.not_measured_percent, share = shares && Object.hasOwn(shares, signal.name) ? shares[signal.name] : undefined;
     const node = $("shares").children[i].lastChild;
     warn(node, share === undefined ? "not known" : `${share.toFixed(1)} %`, share === undefined || share >= 5);
   });

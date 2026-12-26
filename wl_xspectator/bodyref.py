@@ -22,6 +22,7 @@ import numpy as np
 _NUMBERS = ("gain", "delay_ms", "delay_error_ms", "band_low_hz", "band_high_hz", "volts_low", "volts_high")
 _LISTS = ("zeros_hz", "poles_hz")
 _KEYS = ("name", *_NUMBERS, *_LISTS)
+_OUT = ("delay_out_ms", "delay_out_error_ms")  # with pole_pairs_hz, what may be left out
 
 
 class SensorError(ValueError):
@@ -45,6 +46,8 @@ class SensorFacts:
     volts_low: float
     volts_high: float
     pole_pairs_hz: tuple[tuple[float, float], ...] = ()  # (real, imaginary), each standing for the pair
+    delay_out_ms: float | None = None  # a breath out's own; none: that of a breath in
+    delay_out_error_ms: float | None = None
 
 
 def _number(v) -> bool:
@@ -67,11 +70,11 @@ def load_sensor(path: str | Path) -> SensorFacts:
         if key not in values:
             fail(key, "is missing")
     for key in sorted(values):
-        if key not in _KEYS and key != "pole_pairs_hz":
+        if key not in (*_KEYS, *_OUT, "pole_pairs_hz"):
             fail(key, "is unknown")
     if not isinstance(values["name"], str) or not values["name"]:
         fail("name", "is not a name")
-    for key in _NUMBERS:
+    for key in (*_NUMBERS, *(key for key in _OUT if key in values)):
         if not _number(values[key]) or values[key] < 0:
             fail(key, "is not a number, 0 or more")
     if values["gain"] == 0:
@@ -91,7 +94,8 @@ def load_sensor(path: str | Path) -> SensorFacts:
         fail("volts_high", "is not above volts_low")
     return SensorFacts(values["name"], *(float(values[k]) for k in ("gain",)),
                        *(tuple(map(float, values[k])) for k in _LISTS),
-                       *(float(values[k]) for k in _NUMBERS[1:]), tuple((float(a), float(b)) for a, b in pairs))
+                       *(float(values[k]) for k in _NUMBERS[1:]), tuple((float(a), float(b)) for a, b in pairs),
+                       *(float(values[k]) if k in values else None for k in _OUT))
 
 
 def response(facts: SensorFacts, hz) -> np.ndarray:
@@ -160,58 +164,56 @@ class BarcodeAlive:
 # ---- Undoing the circuit --------------------------------------------------------------------------------------------
 
 STEP_HZ = 1000  # the samples are averaged down to this many a second
-HALF_STEP, HALF_MOST = 50, 2000  # the filter's half length, by which all is found late, is a multiple of the first, at most the second
+BACK_STEP, BACK_MOST = 50, 2000  # how far back the filter looks is a multiple of the first and at most the second
 UNDONE_WITHIN = 0.05
+CORNER_BELOW = 0.25  # nearer the band, the early slow waves would move a slow heart's foot
 CALM = 0.01  # how much the filter's own size counts beside its fit, so that it makes little of noise
 
 
 def target(facts: SensorFacts, hz) -> np.ndarray:
-    """What circuit and filter are to give together, but for the filter's delay: 1 in the band, smoothly to 0 below it (at
-    0 Hz) and above it (at twice its upper edge). A band from 0 Hz has nothing below it."""
+    """What circuit and filter are to give together. Above the band it goes smoothly to 0 at twice the band's upper edge, with
+    no delay. Below it, it is a plain causal high-pass whose corner is a `CORNER_BELOW` of the band's lower edge: slow
+    waves come early, which lets the filter do without a long look ahead. A band from 0 Hz has nothing below it."""
     f = np.asarray(hz, float)
-    low, high = facts.band_low_hz, facts.band_high_hz
-    t = np.ones(f.shape)
-    if low > 0:
-        t = np.where(f < low, (1 - np.cos(np.pi * f / low)) / 2, t)
-    return np.where(f >= 2 * high, 0.0, np.where(f > high, (1 + np.cos(np.pi * (f - high) / high)) / 2, t))
+    low, high = CORNER_BELOW * facts.band_low_hz, facts.band_high_hz
+    t = np.where(f >= 2 * high, 0.0, np.where(f > high, (1 + np.cos(np.pi * (f - high) / high)) / 2, 1.0)).astype(complex)
+    return t * (1j * f / (low + 1j * f)) if low > 0 else t
 
 
-def _fit(facts: SensorFacts, half: int) -> tuple[np.ndarray, float]:
-    """The filter of `half` samples each way, and the most it misses the target by within the band."""
-    m = np.arange(-half, half + 1)
-    window = np.cos(np.pi * m / (2 * (half + 1))) ** 2
-    step = STEP_HZ / (2 * (half + 1))  # Hz between the waves the filter is made of
-    waves = math.ceil(2 * facts.band_high_hz / step)
+def _fit(facts: SensorFacts, ahead: int, back: int) -> tuple[np.ndarray, float]:
+    """The filter that looks `ahead` samples ahead and `back` back, and the most it misses the target by within the band."""
+    m = np.arange(-ahead, back + 1)
+    window = np.cos(np.pi * m / (2 * (np.where(m < 0, ahead, back) + 1))) ** 2
+    step = STEP_HZ / (ahead + back + 2)  # Hz between the waves the filter is made of
+    k = np.arange(math.ceil(2 * facts.band_high_hz / step) + 1)
+    angle = 2 * np.pi * np.outer(m, k) * step / STEP_HZ
+    made = window[:, None] * np.hstack([np.cos(angle), np.sin(angle[:, 1:])])
     grid = np.arange(math.ceil(8 * facts.band_high_hz / step) + 1) * step / 2
     h = response(facts, grid)
-    size = np.abs(h) ** 2
-    weight = size + CALM**2 * size.max()
-    aim = target(facts, grid) * h  # |h|^2 times the real and the turned imaginary part of target / h
-    filter_ = np.zeros(len(m))
-    for wave, first, side in ((np.cos, 0, aim.real), (np.sin, 1, aim.imag)):
-        k = np.arange(first, waves + 1)
-        made = window[:, None] * wave(2 * np.pi * np.outer(m, k) * step / STEP_HZ)
-        a = wave(2 * np.pi * np.outer(grid, m) / STEP_HZ) @ made
-        square = (a.T * weight) @ a
-        square[np.diag_indices(len(k))] += 1e-12 * np.trace(square)
-        filter_ += made @ np.linalg.solve(square, a.T @ side)
+    each = np.exp(-2j * np.pi * np.outer(grid, m) / STEP_HZ) @ made
+    weight = np.abs(h) ** 2
+    weight = weight + CALM**2 * weight.max()
+    square = (each.conj().T @ (weight[:, None] * each)).real
+    square[np.diag_indices(len(square))] += 1e-12 * np.trace(square)
+    filter_ = made @ np.linalg.solve(square, (each.conj().T @ (h.conj() * target(facts, grid))).real)
     f = facts.band_low_hz + (facts.band_high_hz - facts.band_low_hz) * np.arange(401) / 400
     got = np.exp(-2j * np.pi * np.outer(f, m) / STEP_HZ) @ filter_ * response(facts, f)
-    return filter_, float(np.abs(got - 1).max())
+    return filter_, float(np.abs(got - target(facts, f)).max())
 
 
-def undo(facts: SensorFacts) -> np.ndarray:
-    """The filter that undoes the sensor's circuit, the shortest that does it within `UNDONE_WITHIN` over the band. Raises
-    SensorError when none does."""
+def undo(facts: SensorFacts, wait_ms: float) -> tuple[np.ndarray, int]:
+    """The filter that undoes the sensor's circuit and how many samples it looks ahead: the one that looks back the least of those
+    that do it within `UNDONE_WITHIN` over the band. Raises SensorError when none does."""
     if facts.zeros_hz.count(0) > (facts.band_low_hz > 0):
         raise SensorError(f"{facts.name}: band_low_hz: the circuit passes nothing at 0 Hz, which cannot be undone in this band",
                           "band_low_hz")
-    for half in range(HALF_STEP, HALF_MOST + 1, HALF_STEP):
-        filter_, missed = _fit(facts, half)
+    ahead = math.ceil(wait_ms * STEP_HZ / 1000)
+    for back in range(BACK_STEP, BACK_MOST + 1, BACK_STEP):
+        filter_, missed = _fit(facts, ahead, back)
         if missed <= UNDONE_WITHIN:
-            return filter_
-    raise SensorError(f"{facts.name}: band_low_hz: the circuit cannot be undone within {UNDONE_WITHIN:.0%} over its band",
-                      "band_low_hz")
+            return filter_, ahead
+    raise SensorError(f"{facts.name}: band_high_hz: the circuit cannot be undone within {UNDONE_WITHIN:.0%} over its band, "
+                      f"looking {ahead} ms ahead", "band_high_hz")
 
 
 # ---- Finding beats and breaths --------------------------------------------------------------------------------------
@@ -253,11 +255,12 @@ class Settings:
     jump: float  # further outside the usual lows and highs than this many usual rises is no pulse and no breath
     quiet_ms: float  # the stretch before a foot whose noise is measured
     barcode_quiet_ms: float
+    wait_ms: float  # how far ahead the filter looks: everything is told this much later
 
     def __post_init__(self):
         if self.kinds not in ((Kind.BEAT,), (Kind.BREATH_IN, Kind.BREATH_OUT)):
             raise ValueError("kinds: are not a beat alone, or a breath in and out")
-        for name in ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms"):
+        for name in ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms", "wait_ms"):
             if not (math.isfinite(getattr(self, name)) and getattr(self, name) > 0):
                 raise ValueError(f"{name}: is not above 0")
         if not self.slowest < self.fastest:
@@ -423,8 +426,8 @@ class BodyRef:
         if group < 1 or group * STEP_HZ != rate_hz:
             raise ValueError(f"rate_hz: is not a whole multiple of {STEP_HZ}")
         self.rate, self.group, self.facts, self.s = rate_hz, group, facts, settings
-        self.filter = undo(facts)
-        self.half = len(self.filter) // 2
+        self.filter, self.ahead = undo(facts, settings.wait_ms)
+        self.back = len(self.filter) - 1 - self.ahead
         self.events: list[Event] = []
         self.changes: list[tuple[int, Why]] = []
         self.finders: list[_Rises] = []
@@ -462,9 +465,15 @@ class BodyRef:
         self.why_in = why
         self.x = np.where(why == 0, volts.mean(1), 0.0)
 
-    def seconds(self, n: float) -> float:
+    def _delay(self, kind: Kind) -> tuple[float, float]:
+        """The sensor's delay for this kind and that delay's error, ms."""
+        facts, out = self.facts, kind is Kind.BREATH_OUT
+        return (facts.delay_out_ms if out and facts.delay_out_ms is not None else facts.delay_ms,
+                facts.delay_out_error_ms if out and facts.delay_out_error_ms is not None else facts.delay_error_ms)
+
+    def _seconds(self, kind: Kind, n: float) -> float:
         """The time of the averaged sample n, the sensor's delay taken off."""
-        return (n * self.group + (self.group - 1) / 2) / self.rate - self.facts.delay_ms / 1000
+        return (n * self.group + (self.group - 1) / 2) / self.rate - self._delay(kind)[0] / 1000
 
     def _say(self, at: int, why: Why) -> None:
         if self.changes and self.changes[-1][0] == at:
@@ -474,15 +483,15 @@ class BodyRef:
 
     def _stretch(self, a: int, b: int) -> None:
         """Input samples a to b, none missing."""
-        self.start, half = a, self.half
-        if b - a < 2 * half + 1:
+        self.start, ahead, back = a, self.ahead, self.back
+        if b - a < len(self.filter):
             return
-        y = np.zeros(b - a)  # y[i] belongs to input sample a + i; it is known once a + i + half has come
-        y[half : b - a - half] = np.convolve(self.x[a:b], self.filter, "valid")
+        y = np.zeros(b - a)  # y[i] belongs to input sample a + i; it is known once a + i + ahead has come
+        y[back : b - a - ahead] = np.convolve(self.x[a:b], self.filter, "valid")
         y = y.tolist()
-        first, learning = half, True
-        for i in range(half, b - a - half):
-            now, steps = a + i + half, (i,)
+        first, learning = back, True
+        for i in range(back, b - a - ahead):
+            now, steps = a + i + ahead, (i,)
             if learning:
                 if i - first + 1 < self.s.longest:
                     continue
@@ -523,19 +532,19 @@ class BodyRef:
         found = ((now + 1) * self.group - 1) / self.rate
         next_ = self._at(finder, 0.0, found)
         self.events.append(Event(
-            finder.kind, self.sent[finder.kind], self.seconds(self.start + foot),
-            math.hypot(finder.noise_ms(), self.facts.delay_error_ms), found, period * 1000 / STEP_HZ,
+            finder.kind, self.sent[finder.kind], self._seconds(finder.kind, self.start + foot),
+            math.hypot(finder.noise_ms(), self._delay(finder.kind)[1]), found, period * 1000 / STEP_HZ,
             None if next_ is None else next_.time_s, None if next_ is None else next_.error_ms,
             missed))
         self.sent[finder.kind] += 1
 
     def _at(self, finder: _Rises, phase: float, after_s: float) -> Predicted | None:
-        after = ((after_s + self.facts.delay_ms / 1000) * self.rate - (self.group - 1) / 2) / self.group - self.start
+        delay_ms, error_ms = self._delay(finder.kind)
+        after = ((after_s + delay_ms / 1000) * self.rate - (self.group - 1) / 2) / self.group - self.start
         found = finder.at(phase, after)
         if found is None:
             return None
-        return Predicted(self.seconds(self.start + found[0]),
-                         math.hypot(found[1] * 1000 / STEP_HZ, self.facts.delay_error_ms))
+        return Predicted(self._seconds(finder.kind, self.start + found[0]), math.hypot(found[1] * 1000 / STEP_HZ, error_ms))
 
     def at(self, phase: float, after_s: float) -> Predicted | None:
         """The first moment after `after_s` that is `phase` of the way from one beat to the next, or from one start of a breath

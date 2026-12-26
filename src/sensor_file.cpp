@@ -20,7 +20,9 @@ using Json = nlohmann::json;
 constexpr const char* kKeys[] = {"name",        "gain",         "zeros_hz",  "poles_hz",
                                  "delay_ms",    "delay_error_ms", "band_low_hz", "band_high_hz",
                                  "volts_low",   "volts_high"};
-constexpr const char* kPairs = "pole_pairs_hz";  // may be left out
+constexpr const char* kPairs = "pole_pairs_hz";  // these three may be left out
+constexpr const char* kDelayOut = "delay_out_ms";
+constexpr const char* kDelayOutError = "delay_out_error_ms";
 
 [[noreturn]] void fail(const std::string& where, const std::string& key, const std::string& why) {
   throw SensorError(where + ": " + key + ": " + why, key);
@@ -41,7 +43,8 @@ SensorFacts load_sensor(const std::string& path) {
   for (const char* key : kKeys)
     if (!values.contains(key)) fail(path, key, "is missing");
   for (const auto& [key, value] : values.items())  // in the order of their bytes
-    if (key != kPairs && std::find(std::begin(kKeys), std::end(kKeys), key) == std::end(kKeys)) fail(path, key, "is unknown");
+    if (key != kPairs && key != kDelayOut && key != kDelayOutError &&
+        std::find(std::begin(kKeys), std::end(kKeys), key) == std::end(kKeys)) fail(path, key, "is unknown");
 
   const auto number = [&](const char* key) {
     const Json& v = values.at(key);
@@ -82,6 +85,8 @@ SensorFacts load_sensor(const std::string& path) {
   }
   f.delay_ms = number("delay_ms");
   f.delay_error_ms = number("delay_error_ms");
+  if (values.contains(kDelayOut)) f.delay_out_ms = number(kDelayOut);
+  if (values.contains(kDelayOutError)) f.delay_out_error_ms = number(kDelayOutError);
   f.band_low_hz = number("band_low_hz");
   f.band_high_hz = number("band_high_hz");
   if (!(f.band_low_hz < f.band_high_hz)) fail(path, "band_high_hz", "is not above band_low_hz");

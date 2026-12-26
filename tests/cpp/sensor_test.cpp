@@ -72,7 +72,8 @@ TEST_F(SensorFile, EachValueLandsInItsPlace) {
   EXPECT_EQ(f.gain, 2.0);
   EXPECT_EQ(f.zeros_hz, (std::vector<double>{0, 40.5}));
   EXPECT_EQ(f.poles_hz, (std::vector<double>{1.5, 3}));
-  EXPECT_TRUE(f.pole_pairs_hz.empty());  // the one key that may be left out
+  EXPECT_TRUE(f.pole_pairs_hz.empty());  // the keys that may be left out
+  EXPECT_FALSE(f.delay_out_ms.has_value() || f.delay_out_error_ms.has_value());
   EXPECT_EQ(f.delay_ms, 0.0);
   EXPECT_EQ(f.delay_error_ms, 4.0);
   EXPECT_EQ(f.band_low_hz, 1.0);
@@ -115,6 +116,16 @@ TEST_F(SensorFile, APairOfPolesHasARealPartBelow0AndAnImaginaryPartAbove0) {
                             "[[-1.5, 2.25, 1]]", "[[-1.5, nan]]", "[[-inf, 1]]", "[[\"-1\", 1]]", "3"})
     EXPECT_EQ(refused("pole_pairs_hz", wrong), "pole_pairs_hz") << wrong;
   EXPECT_EQ(refused("pole_pairs_hz", "[]"), "nothing");
+}
+
+TEST_F(SensorFile, ABreathOutMayHaveADelayOfItsOwn) {
+  write("delay_out_ms", "14.5");
+  EXPECT_EQ(load_sensor(path_.string()).delay_out_ms, 14.5);
+  EXPECT_FALSE(load_sensor(path_.string()).delay_out_error_ms.has_value());
+  write("delay_out_error_ms", "30");
+  EXPECT_EQ(load_sensor(path_.string()).delay_out_error_ms, 30.0);
+  for (const char* key : {"delay_out_ms", "delay_out_error_ms"})
+    for (const char* wrong : {"-1", "nan", "\"3\"", "[3]"}) EXPECT_EQ(refused(key, wrong), key) << wrong;
 }
 
 TEST_F(SensorFile, AFileThatIsNotThereOrNotTomlIsRefused) {

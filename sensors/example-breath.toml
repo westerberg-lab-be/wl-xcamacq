@@ -1,8 +1,8 @@
 # AN EXAMPLE FOR SIMULATION AND TESTS. NOTHING IN THIS FILE WAS MEASURED.
 #
 # A breath probe like the Physitemp IT-18 thermocouple with an amplifier
-# (docs/research/2026-12-25-devices-pulse-breath.md). Every key but `pole_pairs_hz` is
-# required, and a key not listed here is refused by name (docs/contracts/beats-and-breaths.md, "The sensor's file").
+# (docs/research/2026-12-25-devices-pulse-breath.md). A key not listed in
+# docs/contracts/beats-and-breaths.md, "The sensor's file", is refused by name.
 
 name = "example-breath"
 
@@ -17,12 +17,12 @@ poles_hz = [1.59]
 # (docs/superpowers/specs/2026-12-25-sensor-suite-design.md, section 3). The probe's own is taken as 0. ASSUMED.
 delay_ms = 1.56
 
-# How well that delay is known, one standard deviation. A probe in front of a nostril is measured on each animal, and how the
-# air reaches it is in the delay. ASSUMED.
+# The whole scatter of the found breaths against a trusted sensor, one standard deviation, measured on each animal. ASSUMED. A breath
+# out may have its own two, delay_out_ms and delay_out_error_ms; left out here, since nothing was measured.
 delay_error_ms = 25.0
 
-# From 0, since the circuit passes steady warmth, to above three times the fastest breath (90 a minute, 1.5 Hz). ASSUMED. From
-# 0.1 Hz instead, every breath would be found 7 s later (docs/contracts/beats-and-breaths.md, "Undoing the sensor").
+# From 0, since the circuit passes steady warmth and needs no high-pass, to above three times the fastest breath (90 a minute,
+# 1.5 Hz). ASSUMED.
 band_low_hz = 0.0
 band_high_hz = 5.0
 

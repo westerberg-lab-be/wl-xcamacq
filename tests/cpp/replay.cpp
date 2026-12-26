@@ -255,6 +255,7 @@ int run(std::map<std::string, std::string>& args) {
 
 int say_sensor(const std::string& path) {
   const SensorFacts f = load_sensor(path);
+  const auto or_null = [](const std::optional<double>& v) { return v ? nlohmann::json(*v) : nlohmann::json(nullptr); };
   std::cout << nlohmann::json{{"name", f.name},
                               {"gain", f.gain},
                               {"zeros_hz", f.zeros_hz},
@@ -262,6 +263,8 @@ int say_sensor(const std::string& path) {
                               {"pole_pairs_hz", f.pole_pairs_hz},
                               {"delay_ms", f.delay_ms},
                               {"delay_error_ms", f.delay_error_ms},
+                              {"delay_out_ms", or_null(f.delay_out_ms)},
+                              {"delay_out_error_ms", or_null(f.delay_out_error_ms)},
                               {"band_low_hz", f.band_low_hz},
                               {"band_high_hz", f.band_high_hz},
                               {"volts_low", f.volts_low},

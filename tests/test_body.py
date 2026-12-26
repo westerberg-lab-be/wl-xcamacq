@@ -26,9 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PULSE_FILE, BREATH_FILE = (ROOT / "sensors" / f"example-{name}.toml" for name in ("pulse", "breath"))
 PULSE, BREATH = bodyref.load_sensor(PULSE_FILE), bodyref.load_sensor(BREATH_FILE)
 #: The console's numbers, for these tests: the plan's rates, and ASSUMED ones.
-HEART = Settings((Kind.BEAT,), slowest=90, fastest=300, rise_least=0.2, jump=1.0, quiet_ms=60, barcode_quiet_ms=950)
+HEART = Settings((Kind.BEAT,), slowest=90, fastest=300, rise_least=0.2, jump=1.0, quiet_ms=60, barcode_quiet_ms=950,
+                 wait_ms=100)
 BREATHS = Settings((Kind.BREATH_IN, Kind.BREATH_OUT), slowest=10, fastest=90, rise_least=0.75, jump=0.5, quiet_ms=200,
-                   barcode_quiet_ms=950)
+                   barcode_quiet_ms=950, wait_ms=200)
 BARE = replace(PULSE, zeros_hz=(), poles_hz=(), pole_pairs_hz=(), gain=1.0)  # the undoing turned off: a file with no circuit
 CARD = DaqFacts("small", 2000.0, (-10.0, 10.0), ("MIC", "MIC2", "ACC", "BARCODE_RAW", "BREATH", "GROUND", "PULSE"))
 
@@ -89,7 +90,8 @@ KEYS = ("name", "gain", "zeros_hz", "poles_hz", "delay_ms", "delay_error_ms", "b
     *((key, None) for key in KEYS), *((key, "-0.5") for key in KEYS), ("color", "3"), ("name", '""'), ("gain", "0"),
     ("gain", "nan"), ("gain", "true"), ("poles_hz", "[0]"), ("poles_hz", "3"), ("zeros_hz", "[1, -1]"), ("delay_error_ms", "inf"),
     ("band_high_hz", "1"), ("volts_high", "0.3"), ("pole_pairs_hz", "[[1.5, 2]]"), ("pole_pairs_hz", "[[-1.5, 0]]"),
-    ("pole_pairs_hz", "[[-1.5]]"), ("pole_pairs_hz", "[-1.5, 2]"), ("pole_pairs_hz", "[[-1.5, inf]]"),
+    ("pole_pairs_hz", "[[-1.5]]"), ("pole_pairs_hz", "[-1.5, 2]"), ("pole_pairs_hz", "[[-1.5, inf]]"), ("delay_out_ms", "-1"),
+    ("delay_out_ms", "nan"), ("delay_out_error_ms", "-1"), ("delay_out_error_ms", "true"),
 ])
 def test_both_languages_refuse_a_wrong_sensor_by_the_same_key(tmp_path, key, value):
     lines = [line for line in PULSE_FILE.read_text().splitlines() if not line.startswith(f"{key} =")]
@@ -98,6 +100,14 @@ def test_both_languages_refuse_a_wrong_sensor_by_the_same_key(tmp_path, key, val
         bodyref.load_sensor(tmp_path / "s.toml")
     assert refused.value.key == key and str(tmp_path) in str(refused.value)
     assert _cpp_sensor(tmp_path / "s.toml") == (None, key)
+
+
+@pytest.mark.parametrize("more", ["", "delay_out_ms = 14.5\n", "delay_out_error_ms = 30\n"])
+def test_a_breath_outs_own_delay_may_be_left_out(tmp_path, more):
+    (tmp_path / "s.toml").write_text(BREATH_FILE.read_text() + more)
+    facts = bodyref.load_sensor(tmp_path / "s.toml")
+    assert (facts.delay_out_ms, facts.delay_out_error_ms) == (14.5 if "out_ms" in more else None, 30 if "error" in more else None)
+    assert _cpp_sensor(tmp_path / "s.toml")[0] == json.loads(json.dumps(asdict(facts)))
 
 
 def test_the_pairs_of_poles_may_be_left_out(tmp_path):
@@ -208,40 +218,39 @@ def test_the_circuit_is_undone():
 
 
 def test_the_basic_wave_is_undone():
-    """The wave of the heart's own rate stays within 5 ms from 90 to 300 beats a minute, and with the undoing off moves by
-    more than 20 between 120 and 180."""
+    """With the undoing off, the wave of the heart's own rate moves by more than 20 ms between 120 and 180 beats a minute; with
+    it by less than 15 from 120 to 300, all of it the filter's own high-pass."""
 
     def late_ms(rate, facts):
-        taps = bodyref.undo(facts)
-        half = len(taps) // 2
+        taps, ahead = bodyref.undo(facts, HEART.wait_ms)
         f = rate / 60
-        through = bodyref.response(PULSE, f) * np.sum(taps * np.exp(-2j * np.pi * f * np.arange(-half, half + 1) / 1000))
+        turn = np.exp(-2j * np.pi * f * np.arange(-ahead, len(taps) - ahead) / 1000)
+        through = bodyref.response(PULSE, f) * np.sum(taps * turn)
         return -np.angle(through) / (2 * np.pi * f) * 1000
 
-    undone = [late_ms(rate, PULSE) for rate in (90, 120, 180, 240, 300)]
-    assert max(undone) - min(undone) < 5
+    undone = [late_ms(rate, PULSE) for rate in (120, 180, 240, 300)]
+    assert max(undone) - min(undone) < 15
     assert late_ms(180, BARE) - late_ms(120, BARE) > 20
 
 
-@pytest.mark.parametrize("facts", [PULSE, BREATH])
-def test_filter_and_circuit_give_the_target_within_5_percent(facts):
-    taps = bodyref.undo(facts)
-    half = len(taps) // 2
-    assert len(taps) % 2 == 1
+@pytest.mark.parametrize("facts, wait", [(PULSE, 100), (BREATH, 200)])
+def test_filter_and_circuit_give_the_target_within_5_percent(facts, wait):
+    taps, ahead = bodyref.undo(facts, wait)
+    assert ahead == wait
     f = np.linspace(facts.band_low_hz, facts.band_high_hz, 997)  # not the filter's own places
-    turn = np.exp(-2j * np.pi * np.outer(f, np.arange(-half, half + 1)) / bodyref.STEP_HZ)
-    assert np.abs(turn @ taps * bodyref.response(facts, f) - 1).max() <= 0.0505
+    turn = np.exp(-2j * np.pi * np.outer(f, np.arange(-ahead, len(taps) - ahead)) / bodyref.STEP_HZ)
+    assert np.abs(turn @ taps * bodyref.response(facts, f) - bodyref.target(facts, f)).max() <= 0.0505
 
 
-@pytest.mark.parametrize("facts", [
-    replace(PULSE, band_low_hz=0.0),  # the clip's circuit passes nothing at 0 Hz
-    replace(PULSE, zeros_hz=(0.0, 0.0)),
-    replace(BREATH, band_low_hz=0.1),  # needs a filter of 7.25 s each way, longer than allowed
+@pytest.mark.parametrize("facts, wait, key", [
+    (replace(PULSE, band_low_hz=0.0), 100, "band_low_hz"),  # the clip's circuit passes nothing at 0 Hz
+    (replace(PULSE, zeros_hz=(0.0, 0.0)), 100, "band_low_hz"),
+    (PULSE, 20, "band_high_hz"),  # too short a look ahead for waves up to 15 Hz
 ])
-def test_a_sensor_that_cannot_be_undone_is_refused(facts):
+def test_a_sensor_that_cannot_be_undone_is_refused(facts, wait, key):
     with pytest.raises(bodyref.SensorError) as refused:
-        bodyref.undo(facts)
-    assert refused.value.key == "band_low_hz"
+        bodyref.undo(facts, wait)
+    assert refused.value.key == key
 
 
 def test_the_sensors_delay_is_taken_off():
@@ -309,8 +318,7 @@ def test_lost_blocks_lose_their_beats_and_later_ones_keep_their_times():
     run = _heart(body)
     assert body.gaps == ((40_200, 40_700),)
     assert _why(run, 20.2) is Why.CARD and _why(run, 20.36) is Why.STARTING
-    half_s = (len(bodyref.undo(PULSE)) // 2) / 1000
-    assert not any(20.1 - half_s < e.time_s < 20.35 + half_s for e in run.events)  # nothing across the hole
+    assert not any(20.1 - HEART.wait_ms / 1000 < e.time_s < 20.35 + run.back / 1000 for e in run.events)  # nothing across the hole
     late = _times(run)[_times(run) > 30]
     assert len(late) and np.abs(_off_ms(late, _times(whole))).max() < 0.01
     # The volts of the lost blocks are not used, whatever they hold
@@ -389,6 +397,17 @@ def test_the_second_of_two_breaths_in_a_row_is_marked():
     assert marked[0].time_s == pytest.approx(31.75, abs=0.05)
 
 
+def test_a_breath_out_takes_its_own_delay_and_error():
+    body = _body(seconds=60.0)
+    same = _breaths(body)
+    own = _breaths(body, replace(BREATH, delay_out_ms=BREATH.delay_ms + 13, delay_out_error_ms=40.0))
+    for kind, later_ms, least_ms in ((Kind.BREATH_IN, 0, 25), (Kind.BREATH_OUT, 13, 40)):
+        assert np.allclose(_times(same, kind) - _times(own, kind), later_ms / 1000, rtol=0, atol=1e-9)
+        assert all(least_ms <= e.error_ms < least_ms + 5 for e in own.events if e.kind is kind)
+        told = [(a, b) for a, b in zip(same.events, own.events) if a.kind is kind and b.next_s is not None]
+        assert told and all(b.next_error_ms >= least_ms for _, b in told)
+
+
 def test_each_kind_has_its_own_error():
     """The probe warms more slowly than it cools, so noise moves the start of a breath out further."""
     run = _breaths(_body(seconds=100.0), replace(BREATH, delay_error_ms=0.0))
@@ -403,7 +422,7 @@ def test_any_point_of_a_beat_to_come_is_predicted():
     """A steady heart: `at` gives the first such moment after the time asked for, however far on within its reach."""
     body = _body(Script(heart=((0.0, 150.0),), plain=True), 30.0)
     run = _heart(body)
-    for after in (29.0, 29.99, 30.7, 31.33):
+    for after in (30.0, 30.33, 30.7, 31.33):
         for phase in (0.0, 0.25, 0.8):
             said = run.at(phase, after)
             assert after < said.time_s <= after + 0.401
@@ -413,6 +432,20 @@ def test_any_point_of_a_beat_to_come_is_predicted():
     assert run.at(0.0, 60.0) is None  # further than is predicted
     with pytest.raises(ValueError):
         run.at(1.0, 30.0)
+
+
+def test_a_beat_is_told_in_time_to_foretell_the_next():
+    """At 120 beats a minute half are told within 250 ms of their foot and 95 % within 350, and the next foot still to come is
+    the next or the one after."""
+    late, ahead = [], []
+    for seed in range(5):
+        for e in _heart(_body(Script(heart=((0.0, 120.0),)), 60.0, seed)).events:
+            late.append(e.found_s - e.time_s)
+            if e.next_s is not None:
+                ahead.append(round((e.next_s - e.time_s) / (e.period_ms / 1000)))
+    assert len(late) > 400
+    assert np.median(late) <= 0.250 and np.percentile(late, 95) <= 0.350
+    assert set(ahead) <= {1, 2}
 
 
 def test_no_prediction_before_ten_were_judged_nor_while_not_measured():
@@ -499,6 +532,18 @@ def _pairs(true, sent, reach):
     return pairs
 
 
+class _Foretold(bodyref.BodyRef):
+    """The judge, which also keeps what it would answer to `at(0.5)` whenever it finds an event."""
+
+    def _counted(self, finder, now):
+        if not hasattr(self, "halves"):
+            self.halves = []
+        before = len(self.events)
+        super()._counted(finder, now)
+        if len(self.events) > before and (said := self._at(finder, 0.5, self.events[-1].found_s)) is not None:
+            self.halves.append((finder.kind, said))
+
+
 def _session(seed: int) -> dict:
     """One seed's standard session: for each kind its counts, how far each found event was off, and its stated error.
 
@@ -514,8 +559,9 @@ def _session(seed: int) -> dict:
     body = _body(script, SECONDS, seed, replace(pulse, delay_ms=pulse.delay_ms + missed(7) * pulse.delay_error_ms),
                  replace(breath, delay_ms=breath.delay_ms + missed(3) * breath.delay_error_ms))
     out = {}
-    for run, kinds in ((_heart(body, pulse), {Kind.BEAT: body.beats_s}),
-                       (_breaths(body, breath), {Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s})):
+    code = body.volts["BARCODE_RAW"]
+    for run, kinds in ((_Foretold(body.volts["PULSE"], CARD.rate_hz, pulse, HEART, code, body.gaps), {Kind.BEAT: body.beats_s}),
+                       (_Foretold(body.volts["BREATH"], CARD.rate_hz, breath, BREATHS, code, body.gaps), {Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s})):
         for kind, true in kinds.items():
             events = [e for e in run.events if e.kind is kind]
             pairs = _pairs(true, [e.time_s for e in events], REACH_S[kind])
@@ -524,37 +570,45 @@ def _session(seed: int) -> dict:
                 if e.kind == "juice" and kind is not Kind.BEAT:  # by the contract not measured until eight more came
                     dry = int(np.searchsorted(true, e.end_s))
                     owed &= (true < e.start_s - 0.5) | (np.arange(len(true)) >= dry + START)
+            halves = [said for k, said in run.halves if k is kind and said.time_s < SECONDS - 1]
             told = [e for e in events if e.next_s is not None and e.next_s < SECONDS - 1]
             out[kind] = {
                 "owed": int(owed.sum()), "found": sum(bool(owed[i]) for i, _ in pairs), "sent": len(events),
                 "false": len(events) - len(pairs), "off": [(events[j].time_s - true[i]) * 1000 for i, j in pairs],
-                "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s for e in events],
+                "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - base / 1000 for e in events],
                 "next_off": _off_ms([e.next_s for e in told], true).tolist(), "next_stated": [e.next_error_ms for e in told],
+                "ahead": [round((e.next_s - e.time_s) / (e.period_ms / 1000)) for e in told],
+                "half_off": _off_ms([h.time_s for h in halves], (true[1:] + true[:-1]) / 2).tolist(),
+                "half_stated": [h.error_ms for h in halves],
                 "measured": sum(s.end_s - s.start_s for s in run.spans if s.why is Why.NONE)}
     return out
 
 
-def standard_session(workers: int = 3) -> dict[Kind, dict[str, float]]:
+def standard_session(workers: int = 3, seeds=range(SEEDS)) -> dict[Kind, dict[str, float]]:
     """All seeds' sessions together, by kind."""
     with ProcessPoolExecutor(workers) as pool:
-        seeds = list(pool.map(_session, range(SEEDS)))
+        seeds = list(pool.map(_session, seeds))
     out = {}
     for kind in Kind:
         of = [s[kind] for s in seeds]
         total = Counter()
         for s in of:
             total.update({k: s[k] for k in ("owed", "found", "sent", "false", "measured")})
-        off, stated, late, next_off, next_stated = (np.array([x for s in of for x in s[k]])
-                                                   for k in ("off", "stated", "late", "next_off", "next_stated"))
+        off, stated, late, next_off, next_stated, ahead, half_off, half_stated = (
+            np.array([x for s in of for x in s[k]])
+            for k in ("off", "stated", "late", "next_off", "next_stated", "ahead", "half_off", "half_stated"))
         out[kind] = {
             "true": total["owed"], "found": total["found"] / total["owed"], "false": total["false"] / total["sent"],
             "near": float((np.abs(off) <= WITHIN_MS[kind]).mean()), "p95_ms": float(np.percentile(np.abs(off), 95)),
             "middle_ms": float(np.median(off)), "covered": float((np.abs(off) <= 2 * stated).mean()),
             "least_found": min(s["found"] / s["owed"] for s in of), "stated_ms": float(np.median(stated)),
-            "measured": total["measured"] / (SECONDS * SEEDS), "late_s": float(np.median(late)),
+            "measured": total["measured"] / (SECONDS * len(seeds)), "late_s": float(np.median(late)),
             "late_p95_s": float(np.percentile(late, 95)), "next_p95_ms": float(np.percentile(np.abs(next_off), 95)),
             "next_stated_ms": float(np.median(next_stated)),
-            "next_covered": float((np.abs(next_off) <= 2 * next_stated).mean())}
+            "next_covered": float((np.abs(next_off) <= 2 * next_stated).mean()),
+            "ahead": {int(n): round(float((ahead == n).mean()), 3) for n in np.unique(ahead)},
+            "half_p95_ms": float(np.percentile(np.abs(half_off), 95)), "half_stated_ms": float(np.median(half_stated)),
+            "half_covered": float((np.abs(half_off) <= 2 * half_stated).mean())}
     return out
 
 

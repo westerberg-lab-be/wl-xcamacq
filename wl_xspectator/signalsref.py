@@ -941,8 +941,8 @@ def sentinel_dead(x, rate_hz: float, tolerance_v: float, hold_ms: float) -> np.n
 
 
 class SoundRef:
-    """C++ `Sound`'s reference, over a whole stream at once. `samples` is (N, 4) volts laid out by the card's
-    `channels`; `placed` each sample's placed time (`placed_ns`); `index` each sample's number (no number missing in a
+    """C++ `Sound`'s reference, over a whole stream at once. `samples` is (N, width) volts laid out by the
+    card's `channels`, of which it reads three; `placed` each sample's placed time (`placed_ns`); `index` each sample's number (no number missing in a
     stream given here, but a test may cut one out)."""
 
     LEFT, RIGHT, ACC = "MIC", "MIC2", "ACC"

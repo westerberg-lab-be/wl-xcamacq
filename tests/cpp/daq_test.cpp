@@ -24,6 +24,7 @@ using namespace xspectator::daq;
 namespace {
 
 namespace fs = std::filesystem;
+using Columns = decltype(DaqFacts::column);
 const std::string kExample = XSPECTATOR_TESTS "/../daq/example.toml";
 constexpr std::uint32_t kFrames = 10;  // a block's, in these tests
 
@@ -37,12 +38,22 @@ DaqFacts test_facts() {
   return f;
 }
 
+/// The same card with all seven inputs: GROUND, PULSE, MIC2, BREATH, BARCODE_RAW, MIC, ACC.
+DaqFacts wide_facts() {
+  DaqFacts f = test_facts();
+  f.column = {5, 2, 6, 4, 1, 3};
+  f.ground = 0;
+  return f;
+}
+constexpr const char* kWideList = R"(["GROUND","PULSE","MIC2","BREATH","BARCODE_RAW","MIC","ACC"])";
+constexpr std::size_t kFour = 4;  // the channels every card has: `test_facts`' width
+
 float value(std::uint64_t frame, std::size_t column) { return static_cast<float>(frame) + 0.125f * static_cast<float>(column); }
 
-std::vector<float> block_of(std::uint64_t first, std::uint32_t frames) {
+std::vector<float> block_of(std::uint64_t first, std::uint32_t frames, std::size_t width = kFour) {
   std::vector<float> b;
   for (std::uint64_t j = first; j < first + frames; ++j)
-    for (std::size_t c = 0; c < kChannels; ++c) b.push_back(value(j, c));
+    for (std::size_t c = 0; c < width; ++c) b.push_back(value(j, c));
   return b;
 }
 
@@ -58,20 +69,20 @@ void write_text(const fs::path& p, const std::string& text) { std::ofstream(p) <
 
 /// A card's data file of `frames` frames, as the contract lays it out.
 void write_data(const fs::path& p, std::uint64_t frames, std::uint32_t block, std::int64_t start_ns, std::int64_t lag_ns,
-                const std::string& header_override = {}) {
+                const std::string& header_override = {}, std::size_t width = kFour) {
   const std::string header = !header_override.empty() ? header_override
       : R"({"name":"test","rate_hz":1000.0,"volts":[-10.0,10.0],"channels":["MIC2","BARCODE_RAW","MIC","ACC"],)"
         R"("block_frames":)" + std::to_string(block) + R"(,"start_ns":)" + std::to_string(start_ns) +
         R"(,"lag_ns":)" + std::to_string(lag_ns) + "}";
   std::ofstream out(p, std::ios::binary);
-  const std::uint16_t version = 1, reserved = 0;
+  const std::uint16_t version = 2, reserved = 0;
   const auto length = static_cast<std::uint32_t>(header.size());
   out.write("XSDQ", 4);
   out.write(reinterpret_cast<const char*>(&version), 2);
   out.write(reinterpret_cast<const char*>(&reserved), 2);
   out.write(reinterpret_cast<const char*>(&length), 4);
   out << header;
-  const auto samples = block_of(0, static_cast<std::uint32_t>(frames));
+  const auto samples = block_of(0, static_cast<std::uint32_t>(frames), width);
   out.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(samples.size() * sizeof(float)));
 }
 
@@ -228,7 +239,7 @@ TEST_P(EveryCard, AllocatesNothingAfterArm) {
     EXPECT_EQ(counted.count(), 0U);
   }
   EXPECT_EQ(blocks, 200U);
-  EXPECT_EQ(samples, 200U * kFrames * kChannels);
+  EXPECT_EQ(samples, 200U * kFrames * kFour);
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -336,7 +347,7 @@ TEST(FileDaq, AFileItCannotPlayIsRefusedByName) {
   }
   std::ofstream(folder.path / "magic.xsdq", std::ios::binary) << "Y" + bytes.substr(1);
   std::ofstream(folder.path / "cut.xsdq", std::ios::binary) << bytes.substr(0, bytes.size() - 3);
-  std::ofstream(folder.path / "version.xsdq", std::ios::binary) << bytes.substr(0, 4) + '\x02' + bytes.substr(5);
+  std::ofstream(folder.path / "version.xsdq", std::ios::binary) << bytes.substr(0, 4) + '\x01' + bytes.substr(5);  // four floats a frame, always
   write_data(folder.path / "lag.xsdq", 4, 2, 0, 0,
              R"({"name":"t","rate_hz":1000.0,"volts":[-10.0,10.0],"channels":["MIC","MIC2","ACC","BARCODE_RAW"],"block_frames":2,"start_ns":0})");
   write_data(folder.path / "channels.xsdq", 4, 2, 0, 0,
@@ -349,6 +360,39 @@ TEST(FileDaq, AFileItCannotPlayIsRefusedByName) {
   EXPECT_EQ(key_of("channels.xsdq"), "channels");
 }
 
+TEST(FileDaq, SevenChannelsPlayBackTheSameVolts) {
+  Folder folder;
+  const std::string header = R"({"name":"test","rate_hz":1000.0,"volts":[-10.0,10.0],"channels":)" + std::string(kWideList) +
+                             R"(,"block_frames":10,"start_ns":0,"lag_ns":0})";
+  write_data(folder.path / "wide.xsdq", 25, 10, 0, 0, header, 7);
+  FileDaq d((folder.path / "wide.xsdq").string());
+  EXPECT_EQ(d.facts(), wide_facts());
+  EXPECT_EQ(d.facts().width(), 7U);
+  EXPECT_EQ(d.frames(), 25U);
+  d.open();
+  d.arm();
+  std::vector<float> played;
+  for (Next next = d.next(1s); std::holds_alternative<Block>(next); next = d.next(1s)) {
+    const auto& b = std::get<Block>(next);
+    EXPECT_EQ(b.samples.size(), b.frames * std::size_t{7});
+    played.insert(played.end(), b.samples.begin(), b.samples.end());
+  }
+  EXPECT_EQ(played, block_of(0, 25, 7));
+}
+
+TEST(SimDaq, SevenChannelsPlayBackTheSameVolts) {
+  SimDaq d(wide_facts(), {block_of(0, kFrames, 7)});
+  d.open();
+  d.arm();
+  const Next next = d.next(1s);
+  const auto* b = std::get_if<Block>(&next);
+  ASSERT_NE(b, nullptr);
+  EXPECT_EQ(b->frames, kFrames);
+  EXPECT_EQ(std::vector<float>(b->samples.begin(), b->samples.end()), block_of(0, kFrames, 7));
+  EXPECT_THROW(SimDaq(wide_facts(), {block_of(0, kFrames)}), DaqError);  // 40 floats are no whole frames of seven
+  EXPECT_THROW(SimDaq(DaqFacts{}, {block_of(0, kFrames)}), DaqError);    // a card with no channels
+}
+
 // The card's file ----------------------------------------------------------------------------------------------------
 
 TEST(DaqFile, EachValueLandsInItsPlace) {
@@ -357,7 +401,7 @@ TEST(DaqFile, EachValueLandsInItsPlace) {
   EXPECT_EQ(f.rate_hz, 50000.0);
   EXPECT_EQ(f.volts_min, -10.0);
   EXPECT_EQ(f.volts_max, 10.0);
-  EXPECT_EQ(f.column, (std::array<std::uint8_t, 4>{0, 1, 2, 3}));
+  EXPECT_EQ(f.column, (Columns{0, 1, 2, 3}));
   EXPECT_FALSE(f.delay_ms.has_value());
 }
 
@@ -375,7 +419,7 @@ TEST(DaqFile, AMissingOrWrongKeyIsNamed) {
     return std::string("nothing");
   };
   EXPECT_EQ(key_of(good), "nothing");
-  EXPECT_EQ(load_daq((folder.path / "card.toml").string()).column, (std::array<std::uint8_t, 4>{1, 2, 0, 3}));
+  EXPECT_EQ(load_daq((folder.path / "card.toml").string()).column, (Columns{1, 2, 0, 3}));
   for (const char* key : {"name", "rate_hz", "volts", "channels"}) {
     std::string text;
     std::istringstream lines(good);
@@ -395,6 +439,57 @@ TEST(DaqFile, AMissingOrWrongKeyIsNamed) {
   EXPECT_EQ(load_daq((folder.path / "card.toml").string()).delay_ms, 1.5);
 }
 
+TEST(DaqFile, ACardHasTheFourAndAnyOfTheNew) {
+  Folder folder;
+  const auto facts = [&](const std::string& channels) {
+    write_text(folder.path / "card.toml", "name = \"c\"\nrate_hz = 1000\nvolts = [-10.0, 10.0]\nchannels = " + channels + "\n");
+    return load_daq((folder.path / "card.toml").string());
+  };
+  const auto key_of = [&](const std::string& channels) {
+    try {
+      facts(channels);
+    } catch (const DaqError& e) {
+      return e.key();
+    }
+    return std::string("nothing");
+  };
+  const std::string four = R"("MIC", "MIC2", "ACC", "BARCODE_RAW")";
+  DaqFacts f = facts("[" + four + "]");
+  EXPECT_EQ(f.width(), 4U);
+  EXPECT_FALSE(f.column[static_cast<std::size_t>(Channel::pulse)].has_value());
+  f = facts("[" + four + R"(, "BREATH"])");
+  EXPECT_EQ(f.width(), 5U);
+  EXPECT_EQ(f.column, (Columns{0, 1, 2, 3, std::nullopt, 4}));
+  f = facts(R"(["PULSE", )" + four + R"(, "BREATH"])");
+  EXPECT_EQ(f.width(), 6U);
+  EXPECT_EQ(f.column, (Columns{1, 2, 3, 4, 0, 5}));
+  EXPECT_FALSE(f.ground.has_value());
+  f = facts(R"(["GROUND", "PULSE", )" + four + "]");
+  EXPECT_EQ(f.width(), 6U);
+  EXPECT_EQ(f.ground, std::uint8_t{0});
+  EXPECT_EQ(f.column, (Columns{2, 3, 4, 5, 1}));
+  EXPECT_EQ(facts(kWideList).column, wide_facts().column);
+
+  EXPECT_EQ(key_of("[" + four + R"(, "PULSE", "PULSE"])"), "channels");
+  EXPECT_EQ(key_of(R"(["GROUND", )" + four + R"(, "GROUND"])"), "channels");
+  EXPECT_EQ(key_of(R"(["MIC", "MIC2", "ACC", "PULSE"])"), "channels");
+  EXPECT_EQ(key_of("[" + four + R"(, "EKG"])"), "channels");
+  EXPECT_EQ(key_of("[" + four + ", 4]"), "channels");
+  EXPECT_EQ(key_of("[]"), "channels");
+}
+
+TEST(DaqFile, WhenEachChannelIsReadIsByItsPlaceInTheList) {
+  DaqFacts f = wide_facts();
+  f.rate_hz = 4000;  // a frame of 250 us, seven inputs in it: tests/test_sound.py holds Python to the same numbers
+  EXPECT_EQ(f.offset_ns(Channel::pulse), 35'714);
+  EXPECT_EQ(f.offset_ns(Channel::acc), 214'285);
+  f = test_facts();
+  f.rate_hz = 4000;
+  EXPECT_EQ(f.offset_ns(Channel::mic2), 0);
+  EXPECT_EQ(f.offset_ns(Channel::mic), 125'000);
+  EXPECT_FALSE(f.offset_ns(Channel::pulse).has_value());
+}
+
 // Sound's discipline -------------------------------------------------------------------------------------------------
 
 SoundSettings settings() {
@@ -411,7 +506,7 @@ TEST(Sound, AllocatesNothingOnceMade) {
   DaqFacts facts = test_facts();
   facts.column = {0, 1, 2, 3};
   Sound sound(facts, settings());
-  std::vector<float> samples(kFrames * kChannels, 0.01f);
+  std::vector<float> samples(kFrames * kFour, 0.01f);
   std::array<float, kFeatures> out{};
   CountAllocations counted;
   for (std::uint64_t n = 0; n < 500; ++n) {
@@ -426,7 +521,7 @@ TEST(Sound, AWindowNotYetCoveredIsNotMeasured) {
   DaqFacts facts = test_facts();
   facts.column = {0, 1, 2, 3};
   Sound sound(facts, settings());
-  std::vector<float> samples(kFrames * kChannels, 0.01f);
+  std::vector<float> samples(kFrames * kFour, 0.01f);
   std::array<float, kFeatures> out{};
   sound.features(0, 0, 2'000'000, out);
   EXPECT_TRUE(std::isnan(out[0]));  // nothing came yet
@@ -435,6 +530,35 @@ TEST(Sound, AWindowNotYetCoveredIsNotMeasured) {
   EXPECT_TRUE(std::isnan(out[0]));
   sound.features(0, 12'000'000, 14'000'000, out);
   EXPECT_NEAR(out[0], 20 * std::log10(0.01), 1e-4);
+}
+
+TEST(Sound, IsTheSameBitForBitOnAWiderCard) {
+  Sound four(test_facts(), settings()), seven(wide_facts(), settings());
+  std::array<float, kFeatures> a{}, b{};
+  std::size_t measured = 0;
+  for (std::uint64_t n = 0; n < 60; ++n) {
+    std::vector<float> narrow(kFrames * kFour), wide(kFrames * std::size_t{7}, 9.0f);
+    for (std::size_t i = 0; i < kFrames; ++i)
+      for (std::size_t c = 0; c < kFour; ++c) {
+        const float v = 0.3f * static_cast<float>(std::sin(0.7 * static_cast<double>((n * kFrames + i) * (c + 1))));
+        narrow.at(i * kFour + *test_facts().column.at(c)) = v;
+        wide.at(i * 7 + *wide_facts().column.at(c)) = v;
+      }
+    const std::int64_t arrived = sample_ns(n * kFrames + kFrames - 1, 1000);
+    four.block(Block{n, n * kFrames, arrived, kFrames, narrow});
+    seven.block(Block{n, n * kFrames, arrived, kFrames, wide});
+    four.features(n, arrived - 30'000'000, arrived - 28'000'000, a);
+    seven.features(n, arrived - 30'000'000, arrived - 28'000'000, b);
+    EXPECT_EQ(std::memcmp(a.data(), b.data(), sizeof a), 0) << n;
+    if (!std::isnan(a[0])) ++measured;
+  }
+  EXPECT_GT(measured, 50U);
+}
+
+TEST(Sound, RefusesACardWithoutItsChannels) {
+  DaqFacts facts = test_facts();
+  facts.column[static_cast<std::size_t>(Channel::acc)].reset();
+  EXPECT_THROW(Sound(facts, settings()), std::invalid_argument);
 }
 
 TEST(Sound, RefusesABandItsCardCannotGiveByName) {

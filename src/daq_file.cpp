@@ -26,9 +26,8 @@ namespace {
 
 using Json = nlohmann::json;
 constexpr char kMagic[4] = {'X', 'S', 'D', 'Q'};
-constexpr std::uint16_t kVersion = 1;
+constexpr std::uint16_t kVersion = 2;
 constexpr std::size_t kPrefixBytes = 12;
-constexpr std::size_t kFrameBytes = kChannels * sizeof(float);
 constexpr const char* kFactKeys[] = {"name", "rate_hz", "volts", "channels"};
 
 [[noreturn]] void fail(const std::string& where, const std::string& key, const std::string& why) {
@@ -66,19 +65,23 @@ DaqFacts facts_from(const Json& values, const std::string& where, std::initializ
   f.volts_min = volts[0].get<double>();
   f.volts_max = volts[1].get<double>();
   const Json& channels = values.at("channels");
-  std::array<bool, kChannels> seen{};
-  bool ok = channels.is_array() && channels.size() == kChannels;
-  for (std::size_t i = 0; ok && i < kChannels; ++i) {
+  bool ok = channels.is_array() && channels.size() <= kChannels + 1;
+  for (std::size_t i = 0; ok && i < channels.size(); ++i) {
     ok = channels[i].is_string();
     if (!ok) break;
-    const auto it = std::find(kChannelNames.begin(), kChannelNames.end(), channels[i].get<std::string>());
-    ok = it != kChannelNames.end() && !seen[static_cast<std::size_t>(it - kChannelNames.begin())];
+    const std::string channel = channels[i].get<std::string>();
+    const auto it = std::find(kChannelNames.begin(), kChannelNames.end(), channel);
+    ok = it != kChannelNames.end() || channel == kGroundName;
     if (!ok) break;
-    const auto c = static_cast<std::size_t>(it - kChannelNames.begin());
-    seen[c] = true;
-    f.column[c] = static_cast<std::uint8_t>(i);
+    auto& place = it == kChannelNames.end() ? f.ground : f.column[static_cast<std::size_t>(it - kChannelNames.begin())];
+    ok = !place.has_value();  // each once
+    place = static_cast<std::uint8_t>(i);
   }
-  if (!ok) fail(where, "channels", "is not MIC, MIC2, ACC, BARCODE_RAW, each once, in the card's order");
+  for (std::size_t c = 0; c < kAlways; ++c) ok = ok && f.column[c].has_value();
+  if (!ok)
+    fail(where, "channels",
+         "is not MIC, MIC2, ACC, BARCODE_RAW, and PULSE, BREATH and GROUND where the card has them, each once, in the "
+         "card's order");
   if (values.contains("delay_ms")) {
     const Json& delay = values.at("delay_ms");
     if (!finite_number(delay) || delay.get<double>() < 0) fail(where, "delay_ms", "is not a number, 0 or more");
@@ -106,7 +109,7 @@ FileDaq::FileDaq(std::string path) : Daq(DaqFacts{}), path_(std::move(path)) {
   if (!in.read(reinterpret_cast<char*>(prefix), kPrefixBytes)) fail(path_, "magic", "is missing: the file is too short");
   if (std::memcmp(prefix, kMagic, 4) != 0) fail(path_, "magic", "is not XSDQ");
   const auto version = static_cast<std::uint16_t>(prefix[4] | prefix[5] << 8);
-  if (version != kVersion) fail(path_, "version", "is " + std::to_string(version) + ", not 1");
+  if (version != kVersion) fail(path_, "version", "is " + std::to_string(version) + ", not " + std::to_string(kVersion));
   if (prefix[6] != 0 || prefix[7] != 0) fail(path_, "reserved", "is not 0");
   std::uint32_t length = 0;
   std::memcpy(&length, prefix + 8, 4);
@@ -127,15 +130,16 @@ FileDaq::FileDaq(std::string path) : Daq(DaqFacts{}), path_(std::move(path)) {
   lag_ns_ = whole("lag_ns", 0);
   body_offset_ = kPrefixBytes + length;
   const auto size = std::filesystem::file_size(path_);
-  if ((size - body_offset_) % kFrameBytes != 0)
+  const std::size_t frame_bytes = facts_.width() * sizeof(float);
+  if ((size - body_offset_) % frame_bytes != 0)
     fail(path_, "samples", "are " + std::to_string(size - body_offset_) + " bytes: not a whole number of frames");
-  frames_ = (size - body_offset_) / kFrameBytes;
+  frames_ = (size - body_offset_) / frame_bytes;
 }
 
 FileDaq::~FileDaq() { do_stop(); }
 
 void FileDaq::do_open() {
-  buffer_.assign(static_cast<std::size_t>(block_frames_) * kChannels, 0.0f);
+  buffer_.assign(static_cast<std::size_t>(block_frames_) * facts_.width(), 0.0f);
   fd_ = ::open(path_.c_str(), O_RDONLY);
   if (fd_ < 0) throw DaqError(path_ + ": cannot be opened");
 }
@@ -150,14 +154,14 @@ Next FileDaq::do_next(std::chrono::nanoseconds) noexcept {
   if (first >= frames_) return Ended{"ended: the end of the file"};
   const auto frames = static_cast<std::uint32_t>(std::min<std::uint64_t>(block_frames_, frames_ - first));
   auto* bytes = reinterpret_cast<char*>(buffer_.data());
-  std::size_t want = frames * kFrameBytes, got = 0;
+  std::size_t want = frames * facts_.width() * sizeof(float), got = 0;
   while (got < want) {
     const ssize_t n = ::read(fd_, bytes + got, want - got);
     if (n <= 0) return Lost{"lost: the file could not be read"};
     got += static_cast<std::size_t>(n);
   }
   Block out{block_, first, start_ns_ + lag_ns_ + sample_ns(first + frames - 1, facts_.rate_hz), frames,
-            std::span<const float>(buffer_.data(), static_cast<std::size_t>(frames) * kChannels)};
+            std::span<const float>(buffer_.data(), static_cast<std::size_t>(frames) * facts_.width())};
   ++block_;
   return out;
 }

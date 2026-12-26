@@ -1,0 +1,26 @@
+# AN EXAMPLE FOR SIMULATION AND TESTS. NOTHING IN THIS FILE WAS MEASURED.
+#
+# A breath probe like the Physitemp IT-18 thermocouple with an amplifier
+# (docs/research/2026-12-25-devices-pulse-breath.md). Every key is required and a key not listed here is refused by name
+# (docs/contracts/beats-and-breaths.md, "The sensor's file").
+
+name = "example-breath"
+
+# Volts for one degree C at the probe: about 40 uV a degree from a type T thermocouple (UNVERIFIED), 1000 times. ASSUMED.
+gain = 0.04
+
+# Its maker states a time constant of 0.1 s: one pole at 1 / (2 pi 0.1 s) = 1.59 Hz (COMPUTED).
+zeros_hz = []
+poles_hz = [1.59]
+
+# The add-on board to this card: 1.56 ms, CALCULATED by wl-sync, no board exists
+# (docs/superpowers/specs/2026-12-25-sensor-suite-design.md, section 3). The probe's own is taken as 0. ASSUMED.
+delay_ms = 1.56
+
+# From below the slowest breath allowed (10 a minute, 0.17 Hz) to above three times the fastest (90 a minute, 1.5 Hz). ASSUMED.
+band_low_hz = 0.1
+band_high_hz = 5.0
+
+# The amplifier's output, 0 to 5 V. ASSUMED.
+volts_low = 0.0
+volts_high = 5.0

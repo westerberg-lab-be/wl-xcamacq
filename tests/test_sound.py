@@ -5,6 +5,7 @@ and the signals on them the same states (tests/signals_replay.py)."""
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -272,7 +273,8 @@ def test_the_card_data_file_round_trips_and_places_its_blocks(tmp_path):
 
 @pytest.mark.parametrize("field, damage", [
     ("magic", lambda b: b"Y" + b[1:]),
-    ("version", lambda b: b[:4] + b"\x02" + b[5:]),
+    ("version", lambda b: b[:4] + b"\x01" + b[5:]),  # version 1, four floats a frame, is refused by name
+    ("version", lambda b: b[:4] + b"\x03" + b[5:]),
     ("samples", lambda b: b[:-3]),
 ])
 def test_a_damaged_card_data_file_is_refused_by_name(tmp_path, field, damage):
@@ -280,6 +282,99 @@ def test_a_damaged_card_data_file_is_refused_by_name(tmp_path, field, damage):
     with pytest.raises(simsound.DaqError) as refused:
         simsound.decode(damage(simsound.encode(data)))
     assert refused.value.key == field
+
+
+# ---- The pulse's and the breath's channels ----------------------------------------------------------------------------
+
+FOUR = ("MIC", "MIC2", "ACC", "BARCODE_RAW")
+#: A card's list with 5, 6 and 7 inputs, the new ones among the old and GROUND first or before the pulse.
+WIDER = [("PULSE", *FOUR), (*FOUR, "BREATH"), ("MIC", "PULSE", "ACC", "BREATH", "MIC2", "BARCODE_RAW"),
+         ("GROUND", "PULSE", "BREATH", *FOUR), ("GROUND", *FOUR)]
+
+
+def _card(channels, delay_ms=None) -> simsound.DaqFacts:
+    return simsound.DaqFacts(rp.SMALL_DAQ.name, rp.SMALL_DAQ.rate_hz, rp.SMALL_DAQ.volts, tuple(channels), delay_ms)
+
+
+def _with_channels(tmp_path, channels) -> Path:
+    text = (ROOT / "daq" / "example.toml").read_text().replace(json.dumps(list(FOUR)), json.dumps(list(channels)))
+    (tmp_path / "card.toml").write_text(text)
+    return tmp_path / "card.toml"
+
+
+@pytest.mark.parametrize("channels", [FOUR, *WIDER])
+def test_a_card_lists_the_four_and_any_of_the_new(tmp_path, channels):
+    facts = simsound.load_daq(_with_channels(tmp_path, channels))
+    assert facts.channels == channels and facts.width == len(channels)
+
+
+@pytest.mark.parametrize("channels", [
+    (*FOUR, "PULSE", "PULSE"), ("GROUND", *FOUR, "GROUND"), (*FOUR[:3], "PULSE"), (*FOUR, "EKG"), (*FOUR, 4), (),
+])
+def test_a_wrong_list_of_channels_is_refused_by_name(tmp_path, channels):
+    with pytest.raises(simsound.DaqError) as refused:
+        simsound.load_daq(_with_channels(tmp_path, channels))
+    assert refused.value.key == "channels"
+
+
+def test_when_each_channel_is_read_is_by_its_place_in_the_list():
+    """One converter reads a frame's inputs one after another: at 4000 frames a second, seven are 35.7 us apart."""
+    facts = _card(("GROUND", "BREATH", "MIC", "MIC2", "ACC", "BARCODE_RAW", "PULSE"))
+    assert facts.offset_ns("GROUND") == 0
+    assert facts.offset_ns("BREATH") == 35_714  # 250 us over seven, floored
+    assert facts.offset_ns("PULSE") == 214_285
+    assert _card(FOUR).offset_ns("ACC") == 125_000
+    with pytest.raises(simsound.DaqError) as refused:
+        _card(FOUR).offset_ns("PULSE")
+    assert refused.value.key == "channels"
+
+
+def test_a_sensor_that_is_not_drawn_is_not_measured():
+    """`draw` knows no pulse and no breath: those channels hold the box's "not measured", and the ground 0 V."""
+    channels = simsound.draw(simrig.Script(), _card(WIDER[3]), 0.5, 1)
+    assert set(channels) == set(WIDER[3])
+    assert (channels["PULSE"] == -5.0).all() and (channels["BREATH"] == -5.0).all() and (channels["GROUND"] == 0).all()
+
+
+@pytest.mark.parametrize("channels", WIDER)
+def test_sound_is_the_same_on_a_card_with_more_channels(tmp_path, channels):
+    """The same session on the 4-channel card and on a wider one: C++'s features and states and the judge's features,
+    bit for bit, wherever the new channels stand and whatever is on them."""
+    said, judged = [], []
+    for card in (FOUR, channels):
+        run = _run(simrig.Event("mic_off", 0.5, 0.9, channel="MIC"), simrig.Event("shake", 1.0, 1.5))
+        folder = tmp_path / str(len(said))
+        folder.mkdir()
+        facts = _card(card)
+        drawn = simsound.fill(run, facts, 3, (simsound.Tone("MIC2", 0.2, 1.8, 900.0, 0.1),))
+        loud = np.random.default_rng(5).normal(0, 3, len(drawn["MIC"]))
+        drawn.update({name: loud for name in ("PULSE", "BREATH", "GROUND") if name in drawn})
+        data = simsound.DaqData(facts, 37, 0, 0, simsound.interleave(facts, drawn))
+        simsound.write(folder / "card.xsdq", data)
+        inputs = rp.inputs_of(run)
+        cpp, _, signal_set, _ = rp.both(folder, rp.SIGNALS, run, inputs, data)
+        said.append(cpp)
+        judged.append(rp.sound_ref(data, signal_set.sound, inputs)[0])
+    assert np.isfinite(said[0].features).any() and np.isnan(said[0].features[:, F["level_left"]]).any()
+    assert said[0].features.tobytes() == said[1].features.tobytes()
+    assert judged[0].tobytes() == judged[1].tobytes()
+    assert np.array_equal(said[0].state, said[1].state) and np.array_equal(said[0].why, said[1].why)
+
+
+@pytest.mark.parametrize("channels", WIDER)
+def test_a_wider_data_file_round_trips(tmp_path, channels):
+    samples = np.arange(len(channels) * 25, dtype=np.float32).reshape(25, len(channels))
+    data = simsound.DaqData(_card(channels), 10, 0, 0, samples)
+    simsound.write(tmp_path / "card.xsdq", data)
+    back = simsound.read(tmp_path / "card.xsdq")
+    assert back.facts == data.facts and np.array_equal(back.samples, samples)
+    assert (tmp_path / "card.xsdq").read_bytes()[4:6] == b"\x02\x00"
+
+
+def test_samples_that_are_not_the_cards_width_are_refused():
+    with pytest.raises(simsound.DaqError) as refused:
+        simsound.encode(simsound.DaqData(_card(WIDER[2]), 10, 0, 0, np.zeros((20, 4), np.float32)))
+    assert refused.value.key == "samples"
 
 
 def test_placed_times_never_go_back():

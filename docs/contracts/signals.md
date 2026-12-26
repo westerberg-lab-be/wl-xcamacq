@@ -277,6 +277,13 @@ card's delay is measured, the file has no `delay_ms`**, `delay_ns` is 0, sound i
 `features` says so: the record's flag bit 1. A placed time never goes back: one at or before the sample before it is
 placed 1 ns after that one.
 
+**One time for all channels of a frame.** A card with one converter reads a frame's inputs one after another, in the order
+of `channels`, so the input at place p of `width` is read later than the first by up to `floor(p * 1e9 / (rate_hz *
+width))` ns (`DaqFacts::offset_ns`; ASSUMED: the inputs are spread evenly over the frame). That is always less than one
+sample's time, 20 µs at 50,000 a second. **No placed time holds it**, not sound's and not the pulse's or the breath's: every
+channel of a frame is placed at the frame's one time, above. Which input that time truly is of belongs to the card's delay,
+and is not known before the delay is measured.
+
 ## The acquisition card
 
 **Its file,** `daq/<model>.toml` (`daq/example.toml` is AN EXAMPLE, NOT A CHOICE): every key required but
@@ -287,8 +294,13 @@ placed 1 ns after that one.
 | `name` | the card's name |
 | `rate_hz` | samples a second, each channel; above 0 |
 | `volts` | `[least, most]`, the range it is set to, least below most |
-| `channels` | `MIC`, `MIC2`, `ACC` and `BARCODE_RAW`, each once, in the order the card gives them in a frame |
+| `channels` | `MIC`, `MIC2`, `ACC` and `BARCODE_RAW`; `PULSE`, `BREATH`, either, both or neither; and `GROUND`, or not. Each at most once, in the order the card reads them, which is their order in a frame |
 | `delay_ms` | optional: from a block's last sample to its arrival here, once measured; 0 or more |
+
+The number listed, 4 to 7, is the card's **`width`**. `PULSE` and `BREATH` are `beats-and-breaths.md`'s. `GROUND` is a
+grounded input, read right before the pulse so that nothing of another channel leaks into it; it counts in `width`, is kept
+in the data file, and is used by nothing. Where it stands is not checked: it does its work only right before `PULSE`.
+Sound reads its three channels wherever they stand, and gives the same numbers, bit for bit, on any of these cards.
 
 **`Daq`** (`include/xspectator/daq.hpp`) is shaped as wl-xeyes' camera interface: `open`, `arm`,
 `next(wait) -> Block | Waited | Lost | Ended`, `stop`, and open again to start over; nothing allocates after `arm`.
@@ -299,17 +311,18 @@ placed 1 ns after that one.
 | Offset | Bytes | What |
 |---|---|---|
 | 0 | 4 | `XSDQ` |
-| 4 | 2 | version, 1 (u16) |
+| 4 | 2 | version, 2 (u16) |
 | 6 | 2 | reserved, 0 |
 | 8 | 4 | J, the header's length (u32) |
 | 12 | J | the header: UTF-8 JSON, below |
-| 12 + J | 16 per frame | the samples, frame after frame: four f32 volts, laid out by `channels` |
+| 12 + J | 4 x `width` per frame | the samples, frame after frame: `width` f32 volts, laid out by `channels` |
 
 The header is `{"name", "rate_hz", "volts", "channels", "delay_ms" (only when stated), "block_frames", "start_ns",
 "lag_ns"}`: the card's facts as its file states them, the frames in a block (the last block may be shorter), the time
 of sample 0, and the lag from a block's last sample to its arrival. Block k of F frames, starting at frame j, arrives at
 `start_ns + lag_ns + floor((j + F - 1) * 1e9 / rate_hz)`. A reader refuses any other magic, version or reserved
 bytes, a header missing a key or holding another, and a length that is not a whole number of frames.
+**Version 1**, always four floats a frame, is refused by name (`version`): make such a file again.
 
 ## The replay files (tests only)
 

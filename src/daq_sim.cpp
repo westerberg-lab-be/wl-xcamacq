@@ -1,6 +1,7 @@
 // The card's interface (`Daq`) and its simulated back end (docs/contracts/signals.md, "The acquisition card").
 
 #include <cmath>
+#include <string>
 #include <utility>
 
 #include "xspectator/daq.hpp"
@@ -12,6 +13,18 @@ std::int64_t sample_ns(std::uint64_t j, double rate_hz) noexcept {
 }
 
 std::int64_t ns_of_ms(double ms) noexcept { return static_cast<std::int64_t>(std::floor(ms * 1e6 + 0.5)); }
+
+std::size_t DaqFacts::width() const noexcept {
+  std::size_t n = ground.has_value() ? 1 : 0;
+  for (const auto& c : column) n += c.has_value() ? 1 : 0;
+  return n;
+}
+
+std::optional<std::int64_t> DaqFacts::offset_ns(Channel c) const noexcept {
+  const auto& place = column[static_cast<std::size_t>(c)];
+  if (!place) return std::nullopt;
+  return static_cast<std::int64_t>(std::floor(static_cast<double>(*place) * 1e9 / (rate_hz * static_cast<double>(width()))));
+}
 
 Daq::Daq(DaqFacts facts) : facts_(std::move(facts)) {}
 
@@ -49,9 +62,11 @@ void Daq::stop() noexcept {
 SimDaq::SimDaq(DaqFacts facts, std::vector<std::vector<float>> blocks, Faults faults)
     : Daq(std::move(facts)), blocks_(std::move(blocks)), faults_(faults) {
   if (blocks_.empty()) throw DaqError(facts_.name + ": a simulated card needs one block or more", "blocks");
+  const std::size_t width = facts_.width();
+  if (width == 0) throw DaqError(facts_.name + ": channels: has none", "channels");
   for (const auto& b : blocks_)
-    if (b.empty() || b.size() % kChannels != 0)
-      throw DaqError(facts_.name + ": a block is not one or more frames of four samples", "blocks");
+    if (b.empty() || b.size() % width != 0)
+      throw DaqError(facts_.name + ": a block is not one or more frames of " + std::to_string(width) + " samples", "blocks");
   if (!(facts_.rate_hz > 0)) throw DaqError(facts_.name + ": rate_hz is not above 0", "rate_hz");
 }
 
@@ -65,7 +80,7 @@ Next SimDaq::do_next(std::chrono::nanoseconds) noexcept {
     if (faults_.die_at && block_ >= *faults_.die_at) return Lost{"lost: the simulated card died, as asked"};
     if (faults_.freeze_at && block_ >= *faults_.freeze_at) return Waited{};
     const auto& b = blocks_[block_ % blocks_.size()];
-    const auto frames = static_cast<std::uint32_t>(b.size() / kChannels);
+    const auto frames = static_cast<std::uint32_t>(b.size() / facts_.width());
     Block out{block_, sample_, 0, frames, std::span<const float>(b)};
     out.arrived_ns = sample_ns(sample_ + frames - 1, facts_.rate_hz) + (facts_.delay_ms ? ns_of_ms(*facts_.delay_ms) : 0);
     const bool dropped = faults_.drops(block_);

@@ -50,7 +50,7 @@ inline constexpr double kKeepMs = 1000;
 class Sound {
  public:
   /// Throws std::invalid_argument naming the `sound.<key>` that this card cannot give (a band above its Nyquist
-  /// frequency) or that is out of range.
+  /// frequency) or that is out of range, or `channels` when the card lacks one that sound reads.
   Sound(const daq::DaqFacts& facts, SoundSettings settings);
 
   /// Takes one block. A block whose first sample is not the one after the last block's starts the sentinel's count
@@ -82,6 +82,9 @@ class Sound {
 
   daq::DaqFacts facts_;
   SoundSettings settings_;
+  std::size_t width_ = 0;                    // the floats in a frame
+  static constexpr std::size_t kRead = 3;    // the channels sound reads: MIC, MIC2, ACC
+  std::array<std::size_t, kRead> column_{};  // where each lies in it
   std::int64_t delay_ns_ = 0, window_ns_ = 0;
   std::uint64_t hold_ = 0;  // sentinel hold, samples
   std::size_t capacity_ = 0;

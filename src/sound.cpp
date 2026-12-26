@@ -46,6 +46,12 @@ Sound::Sound(const daq::DaqFacts& facts, SoundSettings settings) : facts_(facts)
     check((*band)[0] >= 0 && (*band)[0] < (*band)[1], name + "_high_hz", "is not above the low edge");
     check((*band)[1] <= nyquist, name + "_high_hz", "is above the card's Nyquist frequency");
   }
+  width_ = facts_.width();
+  for (std::size_t c = 0; c < kSoundChannels.size(); ++c) {
+    const auto& place = facts_.column[static_cast<std::size_t>(kSoundChannels[c])];
+    if (!place || *place >= width_) throw std::invalid_argument("channels: the card does not have MIC, MIC2 and ACC");
+    column_[c] = *place;
+  }
   delay_ns_ = facts_.delay_ms ? daq::ns_of_ms(*facts_.delay_ms) : 0;
   window_ns_ = daq::ns_of_ms(settings_.window_ms);
   hold_ = static_cast<std::uint64_t>(std::ceil(settings_.sentinel_hold_ms * facts_.rate_hz / 1000.0));
@@ -63,7 +69,7 @@ void Sound::reset() noexcept {
 }
 
 void Sound::block(const daq::Block& b) noexcept {
-  if (b.samples.size() != static_cast<std::size_t>(b.frames) * daq::kChannels) return;
+  if (b.samples.size() != static_cast<std::size_t>(b.frames) * width_) return;
   if (next_sample_ && *next_sample_ != b.first_sample)
     for (auto& s : sentinel_) s.in = s.out = 0;  // samples are missing: both counts start again
   next_sample_ = b.first_sample + b.frames;
@@ -83,7 +89,7 @@ void Sound::block(const daq::Block& b) noexcept {
     index_[pos] = b.first_sample + i;
     placed_[pos] = placed;
     for (int c = 0; c < 3; ++c) {
-      const float v = b.samples[i * daq::kChannels + facts_.column[static_cast<std::size_t>(kSoundChannels[c])]];
+      const float v = b.samples[i * width_ + column_[static_cast<std::size_t>(c)]];
       value_[c][pos] = v;
       Sentinel& s = sentinel_[c];
       const bool in_band = std::abs(static_cast<double>(v) - kSentinelV) <= settings_.sentinel_tolerance_v;

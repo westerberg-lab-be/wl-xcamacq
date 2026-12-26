@@ -3,7 +3,10 @@
 #
 # It takes the sync box's buffered copies of MIC (the left microphone), MIC2 (the right), ACC and BARCODE_RAW. Every key
 # is required but `delay_ms`, and a key not listed here is refused by name (docs/contracts/signals.md, "The acquisition
-# card"). Read by `wl_xspectator/simsound.py` and by `load_daq` in C++.
+# card"). `channels` is also the order in which the card reads its inputs. A card with the pulse clip or the breath probe
+# lists PULSE or BREATH as well, and may list GROUND, a grounded input, right before PULSE:
+#   channels = ["MIC", "MIC2", "ACC", "BARCODE_RAW", "BREATH", "GROUND", "PULSE"]
+# Read by `wl_xspectator/simsound.py` and by `load_daq` in C++.
 
 name = "example"
 rate_hz = 50000.0

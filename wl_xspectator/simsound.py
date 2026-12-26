@@ -1,5 +1,5 @@
-"""The simulated acquisition card: what the sync box's copies of MIC, MIC2, ACC and BARCODE_RAW would give during a
-simulated run (the design's §3.4), and the card's file and data file (`docs/contracts/signals.md`).
+"""The simulated acquisition card: what the sync box's copies of its channels would give during a simulated run
+(the design's §3.4), and the card's file and data file (`docs/contracts/signals.md`).
 
 `draw(script, daq, seconds, seed, sounds=())` gives every channel's samples, by name, for `SimRun.channels`
 (`wl_xspectator/simrig.py` leaves them empty; `fill` puts them there):
@@ -10,7 +10,8 @@ simulated run (the design's §3.4), and the card's file and data file (`docs/con
 - **clipping**: the sync box's outputs stop at ±`SYNC_BOX_V`, then the card's range clips again.
 
 Sample j is taken at j / rate_hz s from the run's start, the start the script's times and the simulated rig's triggers
-share. BARCODE_RAW is left at 0 V: the barcode is read by the cameras (simrig) and not drawn here.
+share. BARCODE_RAW is left at 0 V: the barcode is read by the cameras (simrig) and not drawn here. No pulse and no breath
+is drawn here either: a card that lists PULSE or BREATH gets −5.0 V on it, "not measured", and 0 V on its GROUND.
 
 **A simulation, not a recording.** Its levels, its sway and the sync box's range are this module's choices (ASSUMED),
 made so that each event is plain; none is a card's or a microphone's measurement.
@@ -27,7 +28,9 @@ from pathlib import Path
 
 import numpy as np
 
-CHANNELS = ("MIC", "MIC2", "ACC", "BARCODE_RAW")
+CHANNELS = ("MIC", "MIC2", "ACC", "BARCODE_RAW")  # every card has these
+BODY_CHANNELS = ("PULSE", "BREATH")  # a card has either, both or neither
+GROUND = "GROUND"  # a grounded input, read before the pulse so that nothing leaks into it; used by nothing
 SOUND_CHANNELS = ("MIC", "MIC2", "ACC")
 SENTINEL_V = -5.0
 NOISE_V = 0.001  # every sound channel's noise, RMS: -60 dB re 1 V
@@ -36,7 +39,7 @@ SHAKE_HZ, SHAKE_V = 12.0, 0.5  # the accelerometer while the animal shakes
 SYNC_BOX_V = 5.0  # the sync box's outputs stop here, both ways (ASSUMED: its sentinel is the bottom of its range)
 
 MAGIC = b"XSDQ"
-VERSION = 1
+VERSION = 2
 _PREFIX = struct.Struct("<4sHHI")  # magic, version, reserved (0), header JSON length
 _FACT_KEYS = ("name", "rate_hz", "volts", "channels")
 
@@ -56,6 +59,18 @@ class DaqFacts:
     volts: tuple[float, float]
     channels: tuple[str, ...]  # the order of the card's inputs in a frame
     delay_ms: float | None = None  # absent until measured: sound is then placed by arrival alone
+
+    @property
+    def width(self) -> int:
+        """The inputs in a frame, the grounded one included."""
+        return len(self.channels)
+
+    def offset_ns(self, channel: str) -> int:
+        """How long after its frame's first input `channel` is read, by its place in the list, the inputs spread evenly
+        over the frame (ASSUMED). No placed time holds it: every channel of a frame is placed at the frame's one time."""
+        if channel not in self.channels:
+            raise DaqError(f"{self.name}: channels: has no {channel}", "channels")
+        return math.floor(self.channels.index(channel) * 1e9 / (self.rate_hz * self.width))
 
 
 def _number(v) -> bool:
@@ -80,8 +95,10 @@ def _facts(values: dict, where: str, extra: tuple[str, ...] = ()) -> DaqFacts:
     if not (isinstance(volts, list) and len(volts) == 2 and all(map(_number, volts)) and volts[0] < volts[1]):
         fail("volts", "is not [least, most] with least below most")
     channels = values["channels"]
-    if not (isinstance(channels, list) and sorted(map(str, channels)) == sorted(CHANNELS) and len(channels) == 4):
-        fail("channels", f"is not {', '.join(CHANNELS)}, each once, in the card's order")
+    if not (isinstance(channels, list) and all(c in (*CHANNELS, *BODY_CHANNELS, GROUND) for c in channels)
+            and len(set(channels)) == len(channels) and set(CHANNELS) <= set(channels)):
+        fail("channels", f"is not {', '.join(CHANNELS)}, and {', '.join(BODY_CHANNELS)} and {GROUND} where the card has "
+                         "them, each once, in the card's order")
     delay = values.get("delay_ms")
     if delay is not None and (not _number(delay) or delay < 0):
         fail("delay_ms", "is not a number, 0 or more")
@@ -147,6 +164,9 @@ def draw(script, daq: DaqFacts | str | Path, seconds: float, seed: int, sounds=(
     rng = np.random.default_rng([seed, 7])
     channels = {name: rng.normal(0.0, NOISE_V, n) for name in SOUND_CHANNELS}
     channels["BARCODE_RAW"] = np.zeros(n)
+    for name in facts.channels:
+        if name not in channels:
+            channels[name] = np.full(n, 0.0 if name == GROUND else SENTINEL_V)
 
     def during(start, end):
         return (t >= start) & (t < end)
@@ -168,7 +188,7 @@ def draw(script, daq: DaqFacts | str | Path, seconds: float, seed: int, sounds=(
             on = during(event.start_s, event.end_s)
             channels[event.channel][on] = SENTINEL_V + rng.normal(0.0, SENTINEL_NOISE_V, int(on.sum()))
     low, high = facts.volts
-    return {name: np.clip(channels[name], low, high).astype(np.float32) for name in CHANNELS}
+    return {name: np.clip(channels[name], low, high).astype(np.float32) for name in channels}
 
 
 def fill(run, daq: DaqFacts | str | Path, seed: int, sounds=()) -> dict[str, np.ndarray]:
@@ -186,7 +206,7 @@ class DaqData:
     block_frames: int
     start_ns: int  # the time of sample 0
     lag_ns: int  # from a block's last sample to its arrival
-    samples: np.ndarray  # (frames, 4) float32, laid out by facts.channels
+    samples: np.ndarray  # (frames, facts.width) float32, laid out by facts.channels
 
     def blocks(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Each block's first frame, frames and arrival, as the contract places them."""
@@ -207,7 +227,7 @@ class DaqData:
 
 
 def interleave(facts: DaqFacts, channels: dict[str, np.ndarray]) -> np.ndarray:
-    """(frames, 4) float32, each frame in the card's order."""
+    """(frames, facts.width) float32, each frame in the card's order."""
     return np.stack([np.asarray(channels[name], np.float32) for name in facts.channels], axis=1)
 
 
@@ -216,8 +236,8 @@ def encode(data: DaqData) -> bytes:
     if not (isinstance(data.block_frames, int) and data.block_frames >= 1):
         raise DaqError("block_frames: is not a whole number above 0", "block_frames")
     samples = np.asarray(data.samples, "<f4")
-    if samples.ndim != 2 or samples.shape[1] != 4:
-        raise DaqError("samples: are not (frames, 4)", "samples")
+    if samples.ndim != 2 or samples.shape[1] != facts.width:
+        raise DaqError(f"samples: are not (frames, {facts.width})", "samples")
     header = {"name": facts.name, "rate_hz": facts.rate_hz, "volts": list(facts.volts), "channels": list(facts.channels)}
     if facts.delay_ms is not None:
         header["delay_ms"] = facts.delay_ms
@@ -240,7 +260,7 @@ def decode(data: bytes, where: str = "data") -> DaqData:
     if magic != MAGIC:
         fail("magic", "is not XSDQ")
     if version != VERSION:
-        fail("version", f"is {version}, not 1")
+        fail("version", f"is {version}, not {VERSION}")
     if reserved:
         fail("reserved", "is not 0")
     try:
@@ -254,9 +274,9 @@ def decode(data: bytes, where: str = "data") -> DaqData:
         if type(header[key]) is not int or (key != "start_ns" and header[key] < (1 if key == "block_frames" else 0)):
             fail(key, "is not a whole number in range")
     body = data[_PREFIX.size + length :]
-    if len(body) % 16:
-        fail("samples", f"are {len(body)} bytes: not a whole number of frames of four f32")
-    samples = np.frombuffer(body, "<f4").reshape(-1, 4).copy()
+    if len(body) % (4 * facts.width):
+        fail("samples", f"are {len(body)} bytes: not a whole number of frames of {facts.width} f32")
+    samples = np.frombuffer(body, "<f4").reshape(-1, facts.width).copy()
     return DaqData(facts, header["block_frames"], header["start_ns"], header["lag_ns"], samples)
 
 

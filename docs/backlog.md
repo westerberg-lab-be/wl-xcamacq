@@ -28,8 +28,9 @@ Closing one removes its line in the commit that does the work.
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — building by [the plan](superpowers/plans/2026-12-24-head-tracking.md), Tasks 1 to 10 built — waits on: nothing for the merge; Task 11 (the summary for training) on the session's files, the build plan's Task 9
 - **XA-033** Say in the page message's table whether the head is free (a head shape or a calibration is named). Today only a step says it: after a restart the page goes by the last step it saw, and a page just opened shows neither the eyes nor the head until a step comes. — 2026-12-26, [page-message.md](contracts/page-message.md) — waits on: nothing
 - **XA-034** Work out the behavior page's session strip from what is new: `combined()` goes through the whole session at each drawing, so its cost grows with the changes of state, and a long restless session could make the page fall behind. wl-xcon will do this work. — 2026-12-26, [behavior.js](mockups/behavior.js) — waits on: nothing
+- **XA-035** Cut the full check's ten mutation parts by measured time (`--by-time`), not by count: on 2026-12-26 they took from 20 to over 120 minutes, so the check waits for one part. It needs weights from this repository's own logs (wl-xcon's `tools/sweep_weights.py` writes such a file). — 2026-12-26, [ci.yml](../.github/workflows/ci.yml) — waits on: nothing
 
-**Next free ID: XA-035.**
+**Next free ID: XA-036.**
 
 ## Waiting on the PI
 - **XA-006** The design's changes for the Basler cameras: the PI's review of the rest; the lamps' modes and the body views were decided on 2026-12-24. — 2026-12-24, [the draft](superpowers/specs/2026-12-24-basler-changes.md) — waits on: the PI

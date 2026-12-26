@@ -52,7 +52,7 @@ const last = (list) => list[list.length - 1];
 
 let page = null;         // /table's answer, once there is a table
 let steps = new Map();   // number -> step, a little more than the last minute
-let newest = null, newestAt = 0;  // the newest step, and when it came (performance.now)
+let newest = null, newestAt = 0;  // the newest step, and when it came (performance.now): of a table before, its times alone hold
 let runs = [];           // the whole session as this page saw it: {from, to, on: [states], why: [3 whys]}, axis time
 let basis = null;        // lab time less axis time
 let ahead = null;        // axis time less this browser's steady clock, from the live steps
@@ -65,6 +65,8 @@ let back = null;         // looking back: {at (axis), until (this browser's cloc
 const gapUs = () => page.gap_s * 1e6;
 const fresh = (at) => performance.now() - at < 3500;
 const toLab = (at) => basis === null ? null : at + basis;
+/** The newest step to read signals, states and the head from: null until one of this table has come. */
+const current = () => newest !== null && newest.table_id === page.table.table_id ? newest : null;
 const labKnown = () => newest !== null && newest.lab_us !== 0;
 
 /** The present, axis time; null while nothing says where it is. */
@@ -94,13 +96,19 @@ function takeTable(answer) {
   layRows();
   layShares();
   layCameras();
+  if (back) {  // looked for again: a picture that is still on its way has the points of the table before
+    const {at, until} = back;
+    for (const camera of cameras) camera.showPast();
+    lookBack(at);
+    back.until = until;
+  }
   fetchSteps();
   ask();
 }
 
 function keep(step) {
   steps.set(step.step, step);
-  if (newest === null || step.step >= newest.step) {
+  if (current() === null || step.step >= newest.step) {
     if (newest === null || step.step > newest.step) newestAt = performance.now();  // reading it again does not make it new
     newest = step;
     if (step.lab_us) basis = step.lab_us - step.step * STEP;
@@ -637,9 +645,10 @@ function lately() {
 
 /** What one of the three is judged without, all of `lately`: "judged without body left (no picture from the camera)". */
 function judgedWithout(i) {
-  if (!newest || newest.states[i].state === UNKNOWN) return "";
+  const step = current();
+  if (!step || step.states[i].state === UNKNOWN) return "";
   const by = new Map(), held = lately();
-  for (const {source, why} of newest.states[i].out) {
+  for (const {source, why} of step.states[i].out) {
     if (held.every((s) => s.states[i].out.some((o) => o.source === source))) by.set(why, [...(by.get(why) || []), source.replaceAll("_", " ")]);
   }
   const and = (names) => names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${last(names)}`;
@@ -658,7 +667,8 @@ function todayFrom() {
 /** Which usual restless is judged against. */
 function usualWords() {
   const judged = lastJudged();
-  if (!judged) return newest.states[1].why === LEARNING ? "learning" : "not in use";
+  if (!current()) return "not known";
+  if (!judged) return current().states[1].why === LEARNING ? "learning" : "not in use";
   return !judged.usual.includes("past") ? "not enough history" : judged.usual.includes("today") ? "past days and today" : "past days";
 }
 
@@ -680,7 +690,7 @@ function sayStates(piece, pieces, now) {
     for (let k = pieces.length - 1; k >= 0 && pieces[k].key.split("+").includes(state); --k) from = pieces[k].from;
     return toLab(from);
   };
-  const said = (i) => newest && newest.states[i].state === ON ? newest.states[i] : null;
+  const said = (i) => current() && current().states[i].state === ON ? current().states[i] : null;
   const without = (i) => { const words = judgedWithout(i); return words && `, ${words}`; };
   const silent = !newest || now - (newest.step + 1) * STEP >= gapUs();
   if (silent) parts.push(["", newest && basis !== null ? `Nothing received from the camera computer since ${clock(toLab((newest.step + 1) * STEP), false)}`
@@ -834,7 +844,7 @@ function sayStill(silent) {
   const i = page.table.signals.findIndex((s) => s.name === page.table.head_still), box = $("head-still");
   $("head-still-line").hidden = i < 0;
   if (i < 0) return;
-  const [state, why] = silent ? [UNKNOWN, NO_DATA] : newest.signals[i];
+  const [state, why] = silent ? [UNKNOWN, NO_DATA] : current().signals[i];
   say(box, state === UNKNOWN ? "not measured" : state === ON ? forHowLong(i) : "no, moving");
   box.className = state === UNKNOWN ? "num quiet" : "num";
   box.title = state === UNKNOWN ? WHY[why] : "";
@@ -846,9 +856,9 @@ function sayHead(now) {
   $("head").hidden = !free;
   $("eyes").hidden = free;
   if (!free) return;
-  const silent = present() === null || now - (newest.step + 1) * STEP > LATE;
-  const {state, why, deg, deg_error, provisional, side} = silent ? {state: UNKNOWN, why: NO_DATA, side: null} : newest.head;
-  const known = state !== UNKNOWN, rough = known && tooRough(newest.states[2]), away = newest.states[2].state === ON;
+  const step = current(), silent = step === null || present() === null || now - (newest.step + 1) * STEP > LATE;
+  const {state, why, deg, deg_error, provisional, side} = silent ? {state: UNKNOWN, why: NO_DATA, side: null} : step.head;
+  const known = state !== UNKNOWN, rough = known && tooRough(step.states[2]), away = known && step.states[2].state === ON;
   const pill = $("head-pill");
   say(pill, !known ? "Not measured" : rough ? "Unsure" : side ? `Turned ${side}` : "Measured");
   pill.className = `pill ${!known || rough ? "warn" : side ? "neutral" : "ok"}`;

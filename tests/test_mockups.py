@@ -1409,6 +1409,85 @@ def test_a_click_in_the_chart_after_hiding_and_zooming_names_the_right_moment(st
     page.click("#to-live")
 
 
+# ---- A table that changes ---------------------------------------------------------------------------------------------
+
+
+def step_of(stage, table, seen, number=None, **said):
+    """A step of `table` in the stage's run, the one just over if no number is given; `said` has the signals that are not
+    merely off."""
+    if number is None:
+        number = 4999 + (time.time_ns() // 1000 - stage.zero) // 50_000
+    plain = {"none": m.PageSignal(0, 0, None, None), "level": m.PageSignal(0, 0, -60.0, -40.0),
+             "confidence": m.PageSignal(0, 0, 0.1, 0.5)}
+    rows = tuple(said.get(s.name, plain[s.line]) for s in table.signals)
+    at = stage.zero + (number - 5000) * 50_000
+    return m.pack_step(m.PageStep(table.run, m.table_id(table), number, at, rows, (off(), off(), off(5)), seen))
+
+
+def test_a_step_is_read_only_by_the_table_it_came_with(stage, show):
+    """The table changes in mid-minute, the signals in another order and one more, then fewer: until a step of the new one
+    comes, what the page says of signals, states and the head is that there is no data yet. Never the old step's."""
+    without = lambda t: ((), (m.PageOut("body_left", 1),))  # noqa: E731
+    stage.begin(signals=lambda t: {"head_still": (1, 0, None), "voice": (1, 0, -42.0)}, head=lambda t: head(12, 5, -3, 1),
+                states=lambda t: (off(), on(stage.at(-30), ("moving", "sessions", 3.0)), off()), out=without, kept=(-59, 0))
+    old = stage.table
+    page = show()
+    comes(page, lambda: still(page)[0].startswith("yes, for"), True)
+    comes(page, lambda: "judged without body left" in text(page, "#words"), True)
+    page.get_by_role("button", name="Voice").click()
+    comes(page, lambda: ends(page), ["−41 dB", "−43 dB"])
+    look_back(page)
+    stage.end()  # from here only this test sends
+    store = stage.server.store
+    turned = replace(old, signals=(m.SignalEntry("one_more", "confidence"), *reversed(old.signals)))
+    fewer = replace(old, signals=tuple(s for s in old.signals[::-1] if s.name in ("head_still", "voice")))
+    for table in (turned, fewer):
+        names = [s.name for s in table.signals]
+        store.settings = replace(stage.settings, signals={n: s for n, s in stage.settings.signals.items() if n in names})
+        store.add_message(m.pack_table(table))
+        until(page, f"page.table.signals.length === {len(names)}")
+        page.wait_for_timeout(150)
+        # The panel, the usual, the words of the states and of the gaps.
+        assert page.locator("#head").is_visible() and page.locator("#eyes").is_hidden()
+        assert text(page, "#head-pill") == "Not measured" and text(page, "#head-note") == "Not measured: no data"
+        assert text(page, "#head-turn") == "–" and still(page) == ("not measured", "no data")
+        assert text(page, "#usual") == "not known" and "judged without" not in text(page, "#words")
+        assert "3.0" not in text(page, "#words"), "how restless was the old table's"
+        assert "All signals no data" in text(page, "#gaps") and "Head no data" in text(page, "#gaps")
+        # The rows, the zoomed one's axis, what the mouse is told, and one share a signal.
+        assert page.locator("#labels .lab").count() == len(names) and page.locator("#shares .kv").count() == len(names)
+        assert ends(page) == ["no value", ""]
+        for chart, labels in (("rows", "#labels .lab"), ("values", "#value-labels .lab")):
+            top = page.locator(f"#{chart}").bounding_box()["y"]
+            for label in page.locator(labels).all():
+                box = label.bounding_box()
+                point_at(page, stage, chart, -20, box["y"] + box["height"] / 2 - top)
+                comes(page, lambda: ": not measured, no data" in text(page, "#tip"), True)
+        # Looking back goes on, with the pictures of the new table's cameras.
+        until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+        assert text(page, "#cameras-title").endswith("ago") and page.locator("#back-row").is_visible()
+        # The first step of the new table is read, by the new table.
+        def after_a_step() -> tuple:
+            store.add_message(step_of(stage, table, head(-40, 5, -3, 1), voice=m.PageSignal(1, 0, -20.0, -40.0)))
+            page.wait_for_timeout(60)
+            return still(page)[0], text(page, "#head-turn"), ends(page)
+
+        comes(page, after_a_step, ("no, moving", "40° right ± 1°", ["−19 dB", "−21 dB"]))
+
+
+def test_a_first_step_of_a_new_table_counts_whatever_its_number(stage, show):
+    """The step that was newest when the table changed may come once more, by the new table."""
+    stage.begin(head=lambda t: head(12, 0, 0, 1))
+    page = show()
+    comes(page, lambda: text(page, "#head-pill"), "Measured")
+    stage.end()
+    number, table = stage.server.store.newest(), replace(stage.table, signals=stage.table.signals[::-1])
+    stage.server.store.add_message(m.pack_table(table))
+    comes(page, lambda: text(page, "#head-pill"), "Not measured")
+    stage.server.store.add_message(step_of(stage, table, head(-40, 0, 0, 1), number - 2))
+    until(page, "newest.head.deg[0] === -40 && newest.table_id === page.table.table_id")
+
+
 # ---- Pictures, and looking back ---------------------------------------------------------------------------------------
 
 

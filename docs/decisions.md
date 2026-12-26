@@ -90,6 +90,7 @@ design (`docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`) holds the reas
 | 2026-12-26 | WELFARE, as a design: the steel spout with the breath probe is held by the rig, not the chair, and comes in one size. The PI brings photos with a ruler and perhaps a 3D scan of the chair and the juice tube, not before January 2027 | "The rig"; "One size"; "Photos with ruler and possibly a 3d scan but not until January." |
 | 2026-12-26 | A free head counts as still within 5 mm and 5 degrees over half a second, unless a task sets its own | "5 mm and 5° for half a second (Recommended)" |
 | 2026-12-26 | The sketch of the behavior page with heart rate, breathing and the free head is approved (`docs/mockups/sketches/2026-12-26-*.png`), with two additions: a click on a row zooms its up-and-down axis, and each trace has a checkbox that hides it. The gray band is twice the error. The gaps in breathing after a reward stay amber | "Yes this is good, I would like it if you click on a row, it zooms the y axis. Also have a hide checkbox for each trace so that you can hide ones every so often"; "Amber, as sketched"; "Yes, the band (Recommended)" |
+| 2026-12-26 | After an interruption of the pulse (a movement) beats are told again from the fourth that fits, not the eighth or the second: in simulation 88.5 % of a restless animal's beats found and 2.15 % false. It is a setting, looked at again with the first real recordings | "From the 4th beat (Recommended)" |
 
 ## Approval
 The design was approved on 2026-12-19: "Approve, write the plan". That covers creating this public

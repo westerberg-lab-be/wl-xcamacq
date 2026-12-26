@@ -169,6 +169,12 @@ After every break the finder waits for eight new events of each kind. For a rest
 
 **Limits, set before any result [call]:** every limit of the standard session holds, on the tests' seeds and on 20 not used before; false events in the restless session are no more than before Task 7 (2.24, 2.15 and 1.77 %); a clip that comes back at half or twice its height sends nothing false; C++ and Python agree as in Task 3. **Reported without a limit:** the share measured and found in the restless session, and for breaths with juice on the probe every 5, 10, 20 and 40 s.
 
+**Decided after the first numbers (2026-12-26).** "Second in line" missed the limit on false events of a restless animal, which was not moved to fit; it was put to the PI, with the numbers of 40 sessions:
+- **Beats: from the fourth in line** (the PI, 2026-12-26: 88.5 % found and 2.15 % false, against 85 and 2.1 from the eighth, 91 and 2.4 from the second).
+- **Breaths: from the second in line** [call]: false ones 2.25 and 1.96 % (in), 1.79 and 1.32 (out), against 2.15, 1.99, 1.77, 1.35 before, on two sets of 20 sessions: no difference that can be told from chance.
+- **It is a setting,** `after_break` (2 to 8), for each sensor, beside `keep_s`, and is kept in `body.bin` with the others. The first real recordings settle it.
+- **Drops of juice taken for breaths:** `slowest` for breath is 15 a minute in the tests' settings and the examples, not 10. That alone does not cure it (drops every 4 s would pass): XA-041.
+
 - [ ] Failing tests, in both languages, for each line. See them fail. Implement in the reference, then in C++. Contract, record (old numbers beside new), commit.
 
 ## What this does not do

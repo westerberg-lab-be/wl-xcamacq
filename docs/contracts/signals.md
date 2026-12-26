@@ -125,7 +125,7 @@ calibration and the shape they are given: else `Signals` refuses, as `head.calib
   - **By which error:** first the heads that rest on the same points as the last one, by their noise: a movement among them is off, whatever the others say. Then all heads of the
     time: by their noise when all rest on the same points, else by the fit's error, for which one set on other points is enough.
   - **A fast turn can read "not measured" here while `head_turning` says "on":** "off" is promised only from `within + 5 × √2 ×` the fit's error. With a scan's shape and the side
-    cameras alone (a fit error of 1.1 to 1.5 degrees in simulation) that is 18 to 21 degrees within `for_ms` when `within_deg` is 10; a head at 100 degrees a second turns 20 in 200 ms. It is never "on" for that.
+    cameras alone (a largest fit error of 1.2 to 1.8 degrees a session in simulation) that is 18 to 23 degrees within `for_ms` when `within_deg` is 10; a head at 100 degrees a second turns 20 in 200 ms. It is never "on" for that.
   - **It is on only when the head was measured, and well enough, in every set of the time that a face camera was due in,** back
     to the first such set at or before `for_ms` ago. **No other gap is allowed, not one set:** what the head did there is not
     known. A single set without a head so takes "still" away until it is older than `for_ms`.

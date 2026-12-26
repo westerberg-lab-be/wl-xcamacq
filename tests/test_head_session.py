@@ -111,7 +111,7 @@ def test_a_head_that_turns_fast_is_said_to_turn(request, which):
 @pytest.mark.parametrize("which", ["rig", "scanned"])
 def test_a_head_that_turns_far_enough_is_not_still(request, which):
     """The contract promises "off" only for a movement of more than `within` and 5 errors of a difference more. With the side cameras alone and a scan's
-    shape that is 10 and 8 to 10.6 degrees, and at 100 degrees a second the head turns 20 in the window: "not measured" is then the right answer (the test
+    shape that is 10 and 8 to 13 degrees, and at 100 degrees a second the head turns 20 in the window: "not measured" is then the right answer (the test
     above). So the turn here is worked out from the contract, by the largest fit error that the session itself states."""
     deg_s, said = mh.far_enough(request.getfixturevalue(which), 74)
     for states in said:

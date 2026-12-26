@@ -1,6 +1,6 @@
-# Simulation: the head's errors against the truth, the tables (2026-12-25)
+# Simulation: the head's errors against the truth, the tables (2026-12-26)
 
-**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit f0ab291f3b26. What it means is in the record beside it. No time was measured.
+**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 08938686addd. What it means is in the record beside it. No time was measured.
 
 40 rigs, 1000 heads each, turned up to 120 degrees, nodded up to 40, tilted up to 30, up to 60 mm from the usual place along each axis. Points placed with 2 px of noise, x and y each, as the setting says.
 
@@ -258,19 +258,26 @@ A head at rest, as in section 8: on / off / not measured, of 100 sets.
 | Errors | Front camera | still, 10 mm and 10 deg over 0.2 s | still, 2 mm and 2 deg over 0.5 s | turning, 50 deg/s over 0.2 s | turning, 5 deg/s over 0.5 s |
 |---|---|---:|---:|---:|---:|
 | new in each set | every set | 99.6 / 0.0 / 0.4 | 95.4 / 0.0 / 4.6 | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 |
-| new in each set | every second set | 94.6 / 0.0 / 5.4 | 47.6 / 1.7 / 50.7 | 0.0 / 99.0 / 1.0 | 0.0 / 98.9 / 1.1 |
+| new in each set | every second set | 91.8 / 0.0 / 8.2 | 47.6 / 0.0 / 52.4 | 0.0 / 99.0 / 1.0 | 0.0 / 98.9 / 1.1 |
 | forgotten in 0.1 s | every set | 99.9 / 0.0 / 0.1 | 98.4 / 0.0 / 1.6 | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 |
-| forgotten in 0.1 s | every second set | 95.6 / 0.0 / 4.4 | 68.2 / 1.2 / 30.5 | 0.0 / 98.9 / 1.1 | 0.0 / 98.8 / 1.2 |
+| forgotten in 0.1 s | every second set | 93.6 / 0.0 / 6.4 | 68.2 / 0.0 / 31.8 | 0.0 / 98.9 / 1.1 | 0.0 / 98.8 / 1.2 |
 | forgotten in 1 s | every set | 99.6 / 0.0 / 0.4 | 99.4 / 0.0 / 0.6 | 0.0 / 99.8 / 0.2 | 0.0 / 99.8 / 0.2 |
-| forgotten in 1 s | every second set | 97.6 / 0.0 / 2.4 | 86.6 / 0.6 / 12.8 | 0.0 / 99.0 / 1.0 | 0.0 / 98.9 / 1.1 |
+| forgotten in 1 s | every second set | 95.8 / 0.0 / 4.2 | 86.5 / 0.0 / 13.5 | 0.0 / 99.0 / 1.0 | 0.0 / 98.9 / 1.1 |
 | forgotten in 10 s | every set | 100.0 / 0.0 / 0.0 | 99.9 / 0.0 / 0.1 | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 |
-| forgotten in 10 s | every second set | 97.4 / 0.0 / 2.6 | 92.1 / 0.0 / 7.9 | 0.0 / 98.8 / 1.2 | 0.0 / 98.8 / 1.2 |
+| forgotten in 10 s | every second set | 96.9 / 0.0 / 3.1 | 92.1 / 0.0 / 7.9 | 0.0 / 98.8 / 1.2 | 0.0 / 98.8 / 1.2 |
 
 A head that turns at 100 degrees a second, as in section 9.
 
 | Front camera | still, 10 mm and 10 deg over 0.2 s | still, 2 mm and 2 deg over 0.5 s | turning, 50 deg/s over 0.2 s | turning, 5 deg/s over 0.5 s |
 |---|---:|---:|---:|---:|
 | every set | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 | 100.0 / 0.0 / 0.0 | 100.0 / 0.0 / 0.0 |
-| every second set | 0.0 / 99.6 / 0.4 | 0.0 / 99.6 / 0.4 | 99.6 / 0.0 / 0.4 | 99.6 / 0.0 / 0.4 |
+| every second set | 0.0 / 89.0 / 11.0 | 0.0 / 99.6 / 0.4 | 98.0 / 0.0 / 2.0 | 99.6 / 0.0 / 0.4 |
 
-Sections 8 and 11 together: sets in which a head at rest was said to move or to turn: 2114.
+A head that turns as fast as the contract needs to promise "off" for still, 10 mm and 10 deg over 0.2 s, worked out for each rig from the largest fit error of its own session: 100 to 117 degrees a second. The rule: off in more than 90 of 100 sets.
+
+| Front camera | on / off / not measured | the lowest rig's off |
+|---|---:|---:|
+| every set | 0.0 / 100.0 / 0.0 | 99.0 |
+| every second set | 0.0 / 99.2 / 0.8 | 93.7 |
+
+Sections 8 and 11 together: sets in which a head at rest was said to move or to turn: 0.

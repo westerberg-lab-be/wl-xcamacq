@@ -12,7 +12,7 @@ is written first from the contract; the C++ must give the same events in replay,
 
 **Spec:** `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`, §2 and §3. Facts and sources: `docs/research/2026-12-25-devices-pulse-breath.md`.
 
-**Starts from:** `main` with head tracking merged. Closes XA-027.
+**Starts from:** head tracking's last commit, 1a22d35, on its way to `main`. Closes XA-027.
 
 **Changed on 2026-12-26 (the PI):** a task may ask for any point in the beat, and both starts of a breath are found, in and out.
 
@@ -44,13 +44,13 @@ is written first from the contract; the C++ must give the same events in replay,
 
 **Interfaces, produced:**
 - `daq::Channel` gains `pulse = 4, breath = 5`; `kChannels = 6`, names `"PULSE"`, `"BREATH"`. `DaqFacts::column` becomes `std::array<std::optional<std::uint8_t>, kChannels>`: a card's `channels` lists the four of today, and
-  either, both or neither of the new two. `DaqFacts::width()` is the number listed. The data file's version becomes 2 with `width` floats a frame; version 1 is refused by name.
+  either, both or neither of the new two. `DaqFacts::width()` is the number listed. **The list is also the order of reading,** and may hold `"GROUND"` once: a grounded input read before the pulse so that nothing leaks into it (the sensor suite's design, §3). It is counted in `width()`, kept in the data file, and used by nothing. The data file's version becomes 2 with `width` floats a frame; version 1 is refused by name.
 - `struct SensorFacts { std::string name; double gain; std::vector<double> zeros_hz, poles_hz; double delay_ms; double band_low_hz, band_high_hz; double volts_low, volts_high; }`: the sensor's circuit as real zeros and poles
   in Hz, its pure delay, the band in which it is to be undone, and the voltages at which it stops. `SensorFacts load_sensor(const std::string& path)`, throwing `SensorError` with `key()`.
 - `bool barcode_alive(...)` in `sensor.hpp`: a class `BarcodeAlive(double rate_hz, double quiet_ms)` with `void block(std::span<const float> volts) noexcept` and `bool alive() const noexcept`. Alive while the line has crossed the middle
   of its range in the last `quiet_ms`. It reads no code; it only tells whether one is running.
 
-- [ ] Write the failing tests: a card's file with 4, 5 and 6 channels loads, and with PULSE twice is refused naming `channels`; a data file of 6 channels plays back the same volts; the existing sound goldens are unchanged on a 4-channel and a 6-channel card;
+- [ ] Write the failing tests: a card's file with 4, 5 and 6 channels loads, and one with `GROUND` first; the time of each channel's sample is by its place in the list; and with PULSE twice is refused naming `channels`; a data file of 6 channels plays back the same volts; the existing sound goldens are unchanged on a 4-channel and a 6-channel card;
   a sensor's file with a missing, unknown or negative key is refused by that key; `barcode_alive_after_a_pulse_and_not_after_quiet`.
 - [ ] Run them, see them fail. Implement. Run `ctest` and `pytest tests/test_sound.py`: all pass.
 - [ ] Write the contract's first part: the channels, the sensor's file, "not measured" at or below -4.90 V, and the barcode rule. Commit.
@@ -116,10 +116,10 @@ session's file `body.bin` is the same messages in order, after a header naming t
 
 ### Task 5: The record and the documents
 
-**Files:** Create `tools/measure_body.py`, `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`. Modify `docs/backlog.md`, `docs/CHECKPOINT.md`, `docs/asks/` (what wl-xcon must take: the message, and a line "heart" and "breath" for the behavior page, its sketch to the PI first).
+**Files:** Create `tools/measure_body.py`, `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`. Modify `docs/backlog.md`, `docs/CHECKPOINT.md`, `docs/asks/` (what wl-xcon must take: the message, and a line "heart" and "breath" for the behavior page, its look is approved, 2026-12-26).
 
 - [ ] The record states, for steady, rising and restless simulated animals: found, false, time error, the prediction's error, how long after its foot a beat is known, the share not measured. It names the machine and says that no real sensor was involved.
 - [ ] Full checks: Mac, Linux, sanitizers. Commit. Then the whole-build review.
 
 ## What this does not do
-No sensor's true delay (bench test A), no heart rate from radar or cameras (XA-020, XA-021), no stimulus timed to a beat, no page line before the PI has seen a sketch.
+No sensor's true delay (bench test A), no heart rate from radar or cameras (XA-020, XA-021), no stimulus timed to a beat, no page line: the PI approved its look on 2026-12-26 (`docs/mockups/sketches/`), and it is built after this.

@@ -28,9 +28,9 @@ PULSE_FILE, BREATH_FILE = (ROOT / "sensors" / f"example-{name}.toml" for name in
 PULSE, BREATH = bodyref.load_sensor(PULSE_FILE), bodyref.load_sensor(BREATH_FILE)
 #: The console's numbers, for these tests: the plan's rates, and ASSUMED ones.
 HEART = Settings((Kind.BEAT,), slowest=90, fastest=300, rise_least=0.2, jump=1.0, quiet_ms=60, barcode_quiet_ms=950,
-                 wait_ms=100)
-BREATHS = Settings((Kind.BREATH_IN, Kind.BREATH_OUT), slowest=10, fastest=90, rise_least=0.75, jump=0.5, quiet_ms=200,
-                   barcode_quiet_ms=950, wait_ms=200)
+                 wait_ms=100, keep_s=30, after_break=4)
+BREATHS = Settings((Kind.BREATH_IN, Kind.BREATH_OUT), slowest=15, fastest=90, rise_least=0.75, jump=0.5, quiet_ms=200,
+                   barcode_quiet_ms=950, wait_ms=200, keep_s=30, after_break=2)
 BARE = replace(PULSE, zeros_hz=(), poles_hz=(), pole_pairs_hz=(), gain=1.0)  # the undoing turned off: a file with no circuit
 CARD = DaqFacts("small", 2000.0, (-10.0, 10.0), ("MIC", "MIC2", "ACC", "BARCODE_RAW", "BREATH", "GROUND", "PULSE"))
 
@@ -382,9 +382,10 @@ def test_a_drop_of_juice_is_no_breath(seed):
     run = _breaths(body)
     drop = 40.0 + 0.25 * seed
     assert _why(run, drop) is Why.NONE
-    assert Why.NONE not in _whys(run, drop + 1.0, drop + 8.0)
+    assert Why.NONE not in _whys(_breaths(body, settings=replace(BREATHS, keep_s=0)), drop + 1.0, drop + 8.0)
+    assert Why.NONE not in _whys(run, drop + 0.5, drop + 1.0)
     assert Why.UNSTEADY in _whys(run, drop, drop + 1.0)
-    assert not any(drop - 0.05 < e.time_s < drop + 5.0 and abs(_off_ms([e.time_s], body.breaths_s)[0]) > 100
+    assert not any(drop - 0.05 < e.time_s < drop + 20.0 and abs(_off_ms([e.time_s], body.breaths_s)[0]) > 100
                    for e in run.events)
     assert _why(run, 79.0) is Why.NONE
 
@@ -447,6 +448,125 @@ def test_eight_beats_come_before_the_first_is_sent():
     assert [s.why for s in run.spans][-2:] == [Why.STARTING, Why.NONE]
     before = int((body.beats_s < run.events[0].time_s - 0.05).sum())
     assert 7 <= before <= 10  # the filter and the start take the first beat or two
+
+
+# ---- What was usual before a short break -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event", [("lost", 20.0, 20.3), ("sentinel", 20.0, 23.0), ("lamp", 20.0, 21.0, 20.0), ("clip_off", 20.0, 30.0)])
+def test_after_a_short_break_the_beat_asked_for_is_the_first_sent(event):
+    """After a gap, a clipped, a dead and a flat stretch: all before it go unsent, and one more when the first is cut."""
+    body = _body(Script(heart=((0.0, 120.0),), events=(Event(*event),), plain=True), 45.0)
+    for keep_s, after_break, least, most in ((30.0, 2, 1, 2), (30.0, 4, 3, 4), (30.0, 8, 7, 10), (0.0, 2, 7, 10)):
+        run = _heart(body, settings=replace(HEART, keep_s=keep_s, after_break=after_break))
+        again = [s for s in run.spans if s.start_s >= event[1]]
+        assert {s.why for s in again} & {Why.CARD, Why.SENTINEL, Why.CLIPPED, Why.FLAT}
+        from_s = event[2] + (0.0 if event[0] == "clip_off" else run.back / 1000)
+        first = next(e for e in run.events if e.found_s > event[2])
+        assert least <= ((body.beats_s > from_s) & (body.beats_s < first.time_s - 0.05)).sum() <= most, (keep_s, after_break)
+        assert len(_pairs(body.beats_s, _times(run), REACH_S[Kind.BEAT])) == len(run.events)  # none false
+
+
+def _beats_like(*parts) -> dict:
+    """Beats without any noise: each part `(from_s, to_s, height)` one every 0.5 s, no signal between parts; and a running code."""
+    t = np.arange(0, 40, 1 / 2000)
+    wave = np.zeros(len(t))
+    for start, end, height in parts:
+        for at in np.arange(start, end, 0.5):
+            wave += height * np.exp(-((t - at - 0.25) ** 2) / (2 * 0.04**2))
+    return {"PULSE": (2 + wave).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
+
+
+@pytest.mark.parametrize("after, same", [
+    ([(22, 40, 1.0)], False), ([(22, 40, 0.7)], False),
+    ([(22, 40, 0.45)], True),  # lower than half of what was usual
+    ([(22, 40, 3.0)], True),  # higher than the usual jump allows
+    ([(22, 22.5, 1.0), (22.15, 22.65, 1.0), (23, 40, 1.0)], True),  # the second one too early
+    ([(22, 22.5, 1.0), (23.3, 40, 1.0)], True),  # and too late
+])
+def test_what_is_not_in_line_waits_for_eight_as_after_a_long_break(after, same):
+    volts = _beats_like((0, 18, 1.0), *after)
+    facts = replace(BARE, volts_high=9.0)
+    kept, eight = (_judged("PULSE", volts, (), facts, replace(HEART, keep_s=k)) for k in (30, 0))
+    assert kept.events[0] == eight.events[0] and eight.events[-1].time_s > 39
+    assert (kept.events == eight.events) is same
+    assert ([s for s in kept.spans if s.why is Why.NONE] == [s for s in eight.spans if s.why is Why.NONE]) is same
+    if not same:
+        first = next(e for e in kept.events if e.time_s > 20)
+        assert first.time_s == pytest.approx(next(e.time_s for e in eight.events if e.time_s > 20) - 2.0, abs=0.01)  # four beats sooner
+        assert first.period_ms == pytest.approx(500, abs=0.1)
+
+
+def test_from_the_eighth_on_nothing_is_kept():
+    body = _body(HARD, 60.0)
+    assert _heart(body, settings=replace(HEART, after_break=8)).events == _heart(body, settings=replace(HEART, keep_s=0)).events
+
+
+def test_a_beat_after_a_short_break_foretells_the_next_by_what_was_missed_before():
+    """The first sent has its `next` and `at(0.5)`, with the error of before the break, and none that reaches across it."""
+    volts = _beats_like((0, 15.2, 1.0), (17.2, 40, 1.0))  # the beats after it come 0.2 s later in the half second than before
+    kept, eight = (_judged("PULSE", volts, (), BARE, replace(HEART, keep_s=k)) for k in (30, 0))
+    first = next(e for e in kept.events if e.time_s > 17)
+    assert first.next_s == pytest.approx(first.time_s + 0.5, abs=0.001) and first.next_error_ms < 5.5
+    assert next(e for e in eight.events if e.time_s > 17).next_s is None
+    assert all(e.next_error_ms < 5.5 for e in kept.events if e.next_s is not None)
+
+
+def test_after_a_longer_break_eight_are_waited_for():
+    """The first new one in line must be found within `keep_s` of the moment that ended the measuring."""
+    volts = _beats_like((0, 18, 1.0), (28, 40, 1.0))
+    eight = _judged("PULSE", volts, (), BARE, replace(HEART, keep_s=0))
+    ended = next(s.end_s for s in eight.spans if s.why is Why.NONE)
+    found = next(s.start_s for s in _judged("PULSE", volts, (), BARE, HEART).spans if s.why is Why.STARTING and s.start_s > 20)
+    for more_s, same in ((-0.002, True), (0.002, False)):
+        kept = _judged("PULSE", volts, (), BARE, replace(HEART, keep_s=found - ended + more_s))
+        assert (kept.events == eight.events) is same
+
+
+def test_after_a_short_break_the_second_of_each_kind_of_breath_is_sent():
+    t = np.arange(0, 60, 1 / 2000)
+    volts = {"BREATH": (2 + 1.5 * np.tanh(2 * np.sin(2 * np.pi * t / 1.5))).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
+    volts["BREATH"][round(39.9 * 2000) : round(40.1 * 2000)] = -5.0
+    facts = replace(BREATH, gain=1.0, zeros_hz=(), poles_hz=())
+    run, eight = (_judged("BREATH", volts, (), facts, replace(BREATHS, keep_s=k)) for k in (30, 0))
+    all_of = {kind: _times(run, kind)[5] + 1.5 * np.arange(60) for kind in BREATHS.kinds}
+    ready_s = 40.1 + run.back / 1000
+    for kind, times in all_of.items():
+        first = next(e for e in run.events if e.kind is kind and e.time_s > 40)
+        assert ((times > ready_s) & (times < first.time_s - 0.05)).sum() == 1, kind
+        assert first.time_s < next(e.time_s for e in eight.events if e.time_s > 40) - 6
+
+
+def test_a_breath_is_sent_only_when_the_other_kind_was_in_line_too():
+    """The usual breath out is higher (3) than the usual breath in is deep (2.5). After the break the probe warms by 1.35 between
+    the first two breaths in: enough to part them, too little for a breath out. Nothing is said yet, for one may have been missed."""
+    stairs = [3.0, 0.5, 3.5, 1.0, 4.0, 1.5, 4.5, 0.0]
+    levels = [0.0, *stairs * 5, 3.0, 0.5, 3.5]  # up and down by turns, 0.75 s each; the break lies on the last of them
+    broken_s = 0.75 * len(levels) - 0.4
+    levels += [0.8, 2.15, 0.8, 3.5, 0.8, 3.5, 0.8, 3.5]
+    t = np.arange(0, 0.75 * len(levels), 1 / 2000)
+    n, into = (t / 0.75).astype(int), np.clip((t % 0.75) / 0.3, 0, 1)
+    before, now = np.array([0.0, *levels])[n], np.array(levels)[n]
+    volts = {"BREATH": (2 + before + (now - before) * (1 - np.cos(np.pi * into)) / 2).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
+    volts["BREATH"][(t > broken_s) & (t < broken_s + 0.02)] = -5.0
+    run = _judged("BREATH", volts, (), replace(BREATH, gain=1.0, zeros_hz=(), poles_hz=(), volts_high=9.0), BREATHS)
+    assert _why(run, broken_s - 0.1) is Why.NONE and _why(run, broken_s + 0.01) is Why.SENTINEL
+    first_in = 0.75 * (len(levels) - 8)  # breaths in set in at this, 1.5 s, 3 s after it; the first breath out 2.25 s after it
+    after = [(e.kind, round((e.time_s - first_in) / 0.75)) for e in run.events if e.time_s > broken_s]
+    assert after[:3] == [(Kind.BREATH_IN, 4), (Kind.BREATH_OUT, 5), (Kind.BREATH_IN, 6)]
+
+
+@pytest.mark.parametrize("times", [0.5, 2.0])
+def test_a_clip_that_comes_back_at_another_height_sends_nothing_false(times):
+    """Off the ear for ten seconds, and then on it with waves of half or twice the height."""
+    facts = replace(PULSE, volts_low=-9.0, volts_high=9.0)
+    for seed in range(8):
+        body = _body(Script(events=(Event("clip_off", 20.0, 30.0),)), 60.0, seed, pulse=facts)
+        volts = body.volts | {"PULSE": body.volts["PULSE"].copy()}
+        volts["PULSE"][60_000:] = 2.5 + times * (volts["PULSE"][60_000:] - 2.5)
+        sent = _times(_judged("PULSE", volts, (), facts, HEART))
+        sent = sent[sent > 30]
+        assert len(sent) > 30 and len(_pairs(body.beats_s, sent, REACH_S[Kind.BEAT])) == len(sent)
 
 
 def test_a_leap_that_is_no_slope_is_no_rise():
@@ -607,6 +727,8 @@ def test_the_spans_cover_the_session_without_a_hole():
 
 @pytest.mark.parametrize("change", [{"slowest": 0}, {"fastest": 80}, {"rise_least": math.nan}, {"jump": -1}, {"quiet_ms": 0},
                                     {"slowest": 0.5}, {"fastest": 1001}, {"quiet_ms": 201}, {"wait_ms": 2001}, {"barcode_quiet_ms": 2001},
+                                    {"keep_s": -1}, {"keep_s": math.inf}, {"after_break": 1}, {"after_break": 9},
+                                    {"after_break": 4.0}, {"after_break": True},
                                     {"kinds": (Kind.BREATH_IN,)}])
 def test_settings_that_cannot_be_are_refused_by_name(change):
     with pytest.raises(ValueError, match=next(iter(change))):
@@ -757,7 +879,8 @@ def drawn(script: Script, seed: int) -> tuple[simbody.Body, bodyref.SensorFacts,
 
 def owed_of(true: np.ndarray, kind: Kind, script: Script) -> np.ndarray:
     """Which true events are owed: all but the first nine, those of the last two seconds, which may be found after the end, and
-    for a breath those from a drop of juice to the ninth after it dried, which the contract does not send."""
+    for a breath those from a drop of juice to the ninth after it dried, which were not sent when the limits were set. (They may
+    be now: a short break keeps what was usual. The rule stays, so that the numbers can be compared.)"""
     owed = (np.arange(len(true)) >= START) & (true < SECONDS - 2.0)
     for e in script.events:
         if e.kind == "juice" and kind is not Kind.BEAT:

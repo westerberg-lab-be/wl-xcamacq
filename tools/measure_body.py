@@ -39,7 +39,13 @@ SECONDS, BLOCK_MS = 60.0, 10
 
 # ---- What is found ---------------------------------------------------------------------------------------------------
 
-KNOWN, NEW = range(20), range(40, 60)  # the seeds the settings were chosen on (the test's), and seeds never drawn before
+KNOWN, NEW = range(20), range(40, 60)  # the seeds the settings were chosen on (the test's), and seeds that were new for the first record
+UNUSED = range(80, 100)  # and seeds never drawn before `after_break` was chosen, on 40 to 79
+CHOSEN = range(40, 80)
+JUICE_S = (40, 20, 10, 5)
+# What is sent first after a short break, for both sensors, and the breath's slowest rate; the first is the finder of before both
+CHOICES = (("from the eighth, breath from 10 a minute", 8, 10), ("from the eighth", 8, 15), ("from the fourth", 4, 15), ("from the third", 3, 15),
+           ("from the second", 2, 15))
 CARD_BLOCK = round(tb.CARD.rate_hz * BLOCK_MS / 1000)
 LATE_MS = 5.0  # a block arrives late by an even chance of 0 to this. ASSUMED
 HELD_MS = 50.0  # and once by this, the blocks behind it with it
@@ -70,6 +76,16 @@ def restless(seconds: float, seed: int) -> simbody.Script:
         events.append(simbody.Event("movement", t, t + length, float(rng.uniform(0.3, 1.5))))
         t += length + float(rng.exponential(12.0))
     return replace(script, events=tuple(events))
+
+
+def juice(every_s: float):
+    """The standard session with a drop of juice on the probe every `every_s` seconds instead of every 150."""
+    def make(seconds: float, seed: int) -> simbody.Script:
+        script = simbody.standard(seconds, seed)
+        first = 20.0 + float(np.random.default_rng([seed, 25]).uniform(0, every_s))
+        drops = tuple(simbody.Event("juice", float(t), float(t) + 5.0) for t in np.arange(first, seconds - 1, every_s))
+        return replace(script, events=tuple(e for e in script.events if e.kind != "juice") + drops)
+    return make
 
 
 def _late(how: str, seed: int) -> list[int]:
@@ -110,7 +126,7 @@ def _judge(said: dict, kind: Kind, true: np.ndarray, script: simbody.Script) -> 
     owed = tb.owed_of(true, kind, script)
     told = ~np.isnan(next_) & (next_ < tb.SECONDS - 1)
     out = {"true": len(true), "owed": int(owed.sum()), "found": int(owed[i].sum()), "found_all": len(i), "sent": len(events),
-           "false": len(events) - len(i), "off": (times[j] - true[i]) * 1000, "stated": stated[j],
+           "false": len(events) - len(i), "foretold": int((~np.isnan(next_)).sum()), "off": (times[j] - true[i]) * 1000, "stated": stated[j],
            "known": (found[j] - true[i]) * 1000 - tb.BASE_MS, "next_off": tb._off_ms(next_[told], true), "next_stated": next_stated[told],
            "half_off": np.zeros(0), "half_stated": np.zeros(0), "times": times, "all_stated": stated}
     if kind is not Kind.BREATH_OUT:  # `at` answers for beats and for breaths in
@@ -130,22 +146,26 @@ def _why_s(said: dict) -> np.ndarray:
 
 
 def _run(job) -> list[tuple[str, int, dict]]:
-    """One simulated session, given to C++ once for each way of arriving."""
+    """One simulated session, given to C++ once for each way of arriving, or for each of `CHOICES`."""
     name, make, seed, ways = job
+    if isinstance(name, tuple):  # one of `after_a_break`'s: (its sort,)
+        make = restless if name[0] == "restless" else juice(float(name[0]))
     script = make(tb.SECONDS, seed)
     body, pulse, breath = tb.drawn(script, seed)
     true = {Kind.BEAT: body.beats_s, Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s}
     out = []
     for how in ways:
-        judged = {}
-        for (channel, kinds), facts, settings, wrong in zip(KINDS.items(), (pulse, breath), (tb.HEART, tb.BREATHS), tb.wrong_ms(seed)):
+        judged, finders = {}, (tb.HEART, tb.BREATHS)
+        if isinstance(how, tuple):
+            finders = tuple(replace(s, after_break=how[1]) for s in (tb.HEART, replace(tb.BREATHS, slowest=float(how[2]))))
+        for (channel, kinds), facts, settings, wrong in zip(KINDS.items(), (pulse, breath), finders, tb.wrong_ms(seed)):
             with tempfile.TemporaryDirectory() as folder:
                 said = tb._cpp(Path(folder), channel, body.volts, body.gaps, facts, settings, block_frames=CARD_BLOCK,
-                               late_ns=_late(how, seed))
+                               late_ns=_late("even" if isinstance(how, tuple) else how, seed))
             for kind in kinds:
                 judged[kind] = _judge(said, kind, true[kind], script) | {"why_s": _why_s(said), "wrong": wrong,
                                                                          "delay_error": facts.delay_error_ms}
-        out.append((name if how == "even" else how, seed, judged))
+        out.append(((name[0], how[0]) if isinstance(how, tuple) else name if how == "even" else how, seed, judged))
     return out
 
 
@@ -216,8 +236,10 @@ def found_tables(machine: str) -> list[str]:
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
     ways = ("even", "uneven", "once", "uneven and once", "often", "card slow, uneven", "card fast, uneven")
     sorts = [("standard, the tests' seeds", simbody.standard, KNOWN, ("even",)), ("standard, new seeds", simbody.standard, NEW, ways),
+             ("standard, unused seeds", simbody.standard, UNUSED, ("even",)),
              ("steady", steady, NEW, ("even",)), ("rising", rising, NEW, ("even",)), ("restless", restless, NEW, ("even",))]
     jobs = [(name, make, seed, how) for name, make, seeds, how in sorts for seed in seeds]
+    jobs += [((sort,), None, seed, CHOICES) for sort in ("restless", *JUICE_S) for seed in (CHOSEN if sort == "restless" else NEW)]
     with ProcessPoolExecutor(3) as pool:
         done = [one for some in pool.map(_run, jobs) for one in some]
     by = {}
@@ -232,7 +254,8 @@ def found_tables(machine: str) -> list[str]:
              "animal.** What the numbers mean and what they cannot show: [the record](2026-12-26-beats-and-breaths.md).", "",
              f"C++'s `Body` on {len(KNOWN)} sessions of {tb.SECONDS / 60:g} minutes of each sort, a card of {tb.CARD.rate_hz:g} samples a "
              f"second, blocks of {BLOCK_MS} ms. Seeds {KNOWN[0]} to {KNOWN[-1]} are the tests', on which the settings were chosen; the new ones, "
-             f"{NEW[0]} to {NEW[-1]}, were drawn for this and for all other sorts.", "",
+             f"{NEW[0]} to {NEW[-1]}, were drawn for the first record and for all other sorts; the unused ones, {UNUSED[0]} to {UNUSED[-1]}, after every "
+             "setting was fixed.", "",
              "## 1. Against the limits", "", "All sessions of a sort together; in brackets the worst single session, and how many of the "
              f"{len(NEW)} would miss the limit by themselves. For the stated error the worst is the lowest; a session with more than 99 % misses "
              "too. **The limits are set for the "
@@ -305,7 +328,29 @@ def found_tables(machine: str) -> list[str]:
               "off is then from where the event truly was on the program's clock. No event was lost or added, and no stated error changed.", "",
               "| Sessions | | Events | Mean, ms | One standard deviation, ms | The most, ms | By over 1 ms |", "|---|---|---:|---:|---:|---:|---:|",
               *(f"| {how} | {NAMES[k]} | {_moved(by[new][k], by[how][k], how)} |" for how in ways[1:] for k in Kind)]
+    lines += after_a_break(by)
     lines[at:at] = ["", "**Missed, in this section or section 8:**" + ("" if missed else " none."), *([""] if missed else []), *(f"- {m}" for m in missed)]
+    return lines
+
+
+def after_a_break(by) -> list[str]:
+    def row(of: dict[Kind, list[dict]], kind: Kind) -> str:
+        t = _together(of[kind])
+        measured = np.mean([s["why_s"][Why.NONE] for s in of[kind]]) / tb.SECONDS
+        return " | ".join([_pct(t["found_all"] / t["true"]), _pct(t["false"] / t["sent"], 2), _pct(measured),
+                           _pct(sum(s["foretold"] for s in of[kind]) / t["true"])])
+
+    lines = ["", "## 9. After a short break", "", f"What is sent first after a break of at most {tb.HEART.keep_s:g} s (`after_break`, 8 keeps nothing), the same sessions each time: the restless "
+             f"ones of seeds {CHOSEN[0]} to {CHOSEN[-1]}, and the standard one of seeds {NEW[0]} to {NEW[-1]} with a drop of juice on the probe every so often. The tests' settings send "
+             f"beats from the {tb.HEART.after_break}th and breaths from the {tb.BREATHS.after_break}nd, breath from {tb.BREATHS.slowest:g} a minute. Found and foretold are of ALL true ones; false is of those sent; "
+             "measured is of the session.", "",
+             "| Sessions | Sent | | Found, % | False, % | Measured, % | With a `next`, % |", "|---|---|---|---:|---:|---:|---:|"]
+    for sort in ("restless", *JUICE_S):
+        name = "restless" if sort == "restless" else f"juice every {sort} s"
+        for choice, *_ in CHOICES:
+            if sort != "restless" and choice not in (CHOICES[0][0], CHOICES[1][0], CHOICES[-1][0]):
+                continue
+            lines += [f"| {name} | {choice} | {NAMES[k]} | {row(by[sort, choice], k)} |" for k in Kind if sort == "restless" or k is not Kind.BEAT]
     return lines
 
 
@@ -336,7 +381,7 @@ def main() -> None:
                                        round(rate * BLOCK_MS / 1000))["block_ns"] for _ in range(args.runs)], axis=0) / 1000
             lines.append(f"| {channel} | {rate:g} | {np.median(took):.1f} | {took.max():.1f} | "
                          f"{(took.argmax() + 1) * BLOCK_MS / 1000:.2f} |")
-    lines += ["", "The longest is a start: the watched stretch, 667 ms of the pulse and 6000 of the breath with the tests' settings, is "
+    lines += ["", "The longest is a start: the watched stretch, 667 ms of the pulse and 4000 of the breath with the tests' settings, is "
               "judged at once when it is whole, as the contract says."]
     args.out.write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

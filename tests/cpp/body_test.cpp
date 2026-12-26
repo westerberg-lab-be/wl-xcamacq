@@ -54,8 +54,8 @@ SensorFacts plain() {
   return f;
 }
 
-BodySettings heart() { return {90, 300, 0.2, 1.0, 60, 950, 100}; }
-BodySettings breaths() { return {10, 90, 0.75, 0.5, 200, 950, 200}; }
+BodySettings heart() { return {90, 300, 0.2, 1.0, 60, 950, 100, 30, 4}; }
+BodySettings breaths() { return {15, 90, 0.75, 0.5, 200, 950, 200, 30, 2}; }
 
 /// Beats of a height of 1 every 0.5 s, breaths of 3 every 1.5 s, and a running code.
 std::vector<float> session(double seconds) {
@@ -130,7 +130,11 @@ TEST(Body, RefusesWhatCannotBeByName) {
       {"quiet_ms", [](BodySettings& s) { s.quiet_ms = 201; }},
       {"barcode_quiet_ms", [](BodySettings& s) { s.barcode_quiet_ms = 2001; }},
       {"wait_ms", [](BodySettings& s) { s.wait_ms = std::numeric_limits<double>::infinity(); }},
-      {"wait_ms", [](BodySettings& s) { s.wait_ms = 2001; }}};
+      {"wait_ms", [](BodySettings& s) { s.wait_ms = 2001; }},
+      {"keep_s", [](BodySettings& s) { s.keep_s = -1; }},
+      {"keep_s", [](BodySettings& s) { s.keep_s = std::numeric_limits<double>::infinity(); }},
+      {"after_break", [](BodySettings& s) { s.after_break = 1; }},
+      {"after_break", [](BodySettings& s) { s.after_break = 9; }}};
   for (const auto& [key, change] : wrong) {
     BodySettings s = heart();
     change(s);
@@ -281,6 +285,32 @@ TEST(Body, ACardThatWasLostIsPlacedAnewAlsoWhenItsCountGoesOn) {
   body.block(b);
   ASSERT_EQ(body.changes().size(), 1U);
   EXPECT_EQ(body.changes()[0], (BodyChange{BodyWhy::starting, 30'000 * kFrameNs + 20'000'000}));
+}
+
+TEST(Body, OverABreakThatNobodyTimedNothingUsualIsKept) {
+  const auto samples = session(40);
+  // How long after 20 s the first beat is told, when `gone` frames never came, the card was lost, or its clock ran away just before.
+  const auto first_s = [&](std::uint64_t gone, bool lost, std::int64_t later_ns) {
+    Body body(BodySensor::pulse, card(), plain(), heart());
+    Said said;
+    feed(body, samples, 0, 34'000, 20, said);
+    for (std::uint64_t at = 34'000; at < 40'000; at += 20) {
+      daq::Block b = cut(samples, at, at + 20);
+      b.arrived_ns += later_ns;
+      body.block(b);
+    }
+    if (lost) body.lost();
+    for (std::uint64_t at = 40'000 + gone; at < 80'000; at += 20) {
+      daq::Block b = cut(samples, at, at + 20);
+      b.arrived_ns += later_ns;
+      for (const BodyEvent& e : body.block(b))
+        if (e.time_ns > 20'000'000'000) return static_cast<double>(e.time_ns - 20'000'000'000) / 1e9;
+    }
+    return 99.0;
+  };
+  EXPECT_LT(first_s(200, false, 0), 2.6);
+  EXPECT_GT(first_s(0, true, 0), 3.5);
+  EXPECT_LT(first_s(200, false, 20'000'000), 2.6);  // it was believed again for two seconds before the break
 }
 
 TEST(Body, ABlockItCannotTakeIsLost) {

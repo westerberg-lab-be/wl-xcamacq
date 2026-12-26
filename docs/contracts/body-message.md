@@ -77,7 +77,7 @@ what a reader would.
 | 12 | `crc` | u32 | CRC-32 (zlib's) of the JSON |
 
     {"sensors":[{"sensor":"pulse","channel":"PULSE","number":4,"file":"example-pulse.toml","sha256":"<64 hex digits>",
-                 "settings":{"slowest":90,"fastest":300,"rise_least":0.2,"jump":1,"quiet_ms":60,"barcode_quiet_ms":950,"wait_ms":100}},
+                 "settings":{"slowest":90,"fastest":300,"rise_least":0.2,"jump":1,"quiet_ms":60,"barcode_quiet_ms":950,"wait_ms":100,"keep_s":30,"after_break":4}},
                 {"sensor":"breath","channel":"BREATH","number":5,"file":"example-breath.toml","sha256":"...","settings":{...}}]}
 
 - **The canonical form** is the signals message's table's: ASCII, no whitespace, these keys in this order. The pulse comes before the

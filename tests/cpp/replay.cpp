@@ -327,7 +327,8 @@ int say_body(std::map<std::string, std::string>& args) {
   f.volts_high = file.at("volts_high").get<double>();
   const auto setting = [&](const char* key) { return set.at(key).get<double>(); };
   const BodySettings settings{setting("slowest"),  setting("fastest"),          setting("rise_least"), setting("jump"),
-                              setting("quiet_ms"), setting("barcode_quiet_ms"), setting("wait_ms")};
+                              setting("quiet_ms"), setting("barcode_quiet_ms"), setting("wait_ms"),
+                              setting("keep_s"),        set.at("after_break").get<int>()};
   // How much later than evenly each of the card's blocks arrived, ns; none given: not at all.
   const auto late_ns = ask.value("late_ns", std::vector<std::int64_t>{});
   const auto gaps = ask.at("gaps").get<std::vector<std::array<std::uint64_t, 2>>>();

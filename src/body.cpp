@@ -29,6 +29,7 @@ constexpr double kCornerBelow = 0.25;  // the high-pass's corner, of the band's 
 constexpr double kCalm = 0.01;         // how much the filter's own size counts beside its fit
 
 constexpr double kDeadV = -4.90;     // at or below it the box says "not measured"
+constexpr int kAfterBreakLeast = 2;  // one event alone has no interval to be judged by
 constexpr std::size_t kLast = 8;     // rises, intervals and quiet stretches that count; events before the first is sent
 constexpr int kOutside = 3;          // this many of the last eight intervals outside the allowed rates are `unsteady`
 constexpr std::size_t kPeriods = 5;  // the period is the median of this many intervals
@@ -245,23 +246,29 @@ class Finder {
         sign_(kind == BodyKind::breath_in ? -1.0 : 1.0), stretch_(static_cast<std::size_t>(steps.quiet)),
         before_(static_cast<std::size_t>(steps.quiet)) {}
 
-  /// Afresh from the sample `first`. The signal's range over the longest interval stands in for the usual rise.
-  void start(std::int64_t first, double range) noexcept {
-    rises_ = lows_ = tops_ = noises_ = {};
+  /// Afresh from the sample `first`, but judged by what was usual before. The feet of before stay, for `missed`.
+  void again(std::int64_t first) noexcept {
     outside_ = {};
-    intervals_ = {};
-    feet_ = {};
+    ++run_;
     count = 0;
     counted_at = first_ = lowest_ = steep_ = first;
     has_before_ = false;
-    usual_slope_ = kInf;
-    least_ = std::max(s_.rise_least, range / 2);
-    floor_ = -kInf;
-    ceiling_ = kInf;
     low_ = kInf;
     slope_ = there_ = 0;
     found_ = false;
     kept_ = true;
+  }
+
+  /// Afresh from the sample `first`. The signal's range over the longest interval stands in for the usual rise.
+  void start(std::int64_t first, double range) noexcept {
+    again(first);
+    rises_ = lows_ = tops_ = noises_ = {};
+    intervals_ = {};
+    feet_ = {};
+    usual_slope_ = kInf;
+    least_ = std::max(s_.rise_least, range / 2);
+    floor_ = -kInf;
+    ceiling_ = kInf;
   }
 
   Done step(const Ring<double>& y, std::int64_t n) noexcept {
@@ -308,7 +315,7 @@ class Finder {
     }
     ++count;
     counted_at = n;
-    feet_.push({at, median(intervals_)});
+    feet_.push({at, median(intervals_), run_});
     usual_slope_ = slope_;
     noise(y, static_cast<std::int64_t>(std::floor(at)) + 1);
     return Done::rise;
@@ -318,6 +325,11 @@ class Finder {
     int n = 0;
     for (std::size_t i = 0; i < outside_.size(); ++i) n += outside_[i] ? 1 : 0;
     return n >= kOutside;
+  }
+  bool any_outside() const noexcept {
+    for (std::size_t i = 0; i < outside_.size(); ++i)
+      if (outside_[i]) return true;
+    return false;
   }
   double foot() const noexcept { return feet_.back().at; }
   double period() const noexcept { return feet_.back().period; }
@@ -341,11 +353,11 @@ class Finder {
   std::uint64_t count = 0;       // the rises that counted since the last gap
   std::int64_t counted_at = 0;   // where the last of them was found
   std::int64_t foot_ns = 0;      // the last foot's time, the sensor's delay taken off
-  std::uint64_t sent = 0;
 
  private:
   struct Foot {
     double at = 0, period = kNan;  // the median interval as of it; no number for the first
+    std::uint64_t run = 0;         // feet of one run follow each other without a break
   };
 
   void new_low(double v, std::int64_t n) noexcept {
@@ -384,17 +396,18 @@ class Finder {
   /// What the last ten predictions of the moment `phase` after the foot `on` beats on missed, RMS, in samples.
   std::optional<double> missed(std::size_t on, double phase) const noexcept {
     const std::size_t later = on + (phase > 0 ? 1 : 0);
-    if (feet_.size() < kMisses + later) return std::nullopt;
-    const std::size_t first = feet_.size() - later - kMisses;
-    if (std::isnan(feet_[first].period)) return std::nullopt;
     double total = 0;
-    for (std::size_t i = first; i < first + kMisses; ++i) {
+    std::size_t judged = 0;
+    for (std::size_t i = feet_.size(); i-- > 0;) {
+      if (i + later >= feet_.size()) continue;
       const Foot& f = feet_[i];
+      if (std::isnan(f.period) || feet_[i + later].run != f.run) continue;  // a break lies between
       double miss = (1 - phase) * (f.at + static_cast<double>(on) * f.period - feet_[i + on].at);
       if (phase > 0) miss += phase * (f.at + static_cast<double>(on + 1) * f.period - feet_[i + on + 1].at);
       total += miss * miss;
+      if (++judged == kMisses) return std::sqrt(total / static_cast<double>(kMisses));
     }
-    return std::sqrt(total / static_cast<double>(kMisses));
+    return std::nullopt;
   }
 
   Steps s_;
@@ -406,6 +419,7 @@ class Finder {
   std::int64_t first_ = 0, lowest_ = 0, steep_ = 0;
   std::vector<double> stretch_, before_;  // the quiet stretch now, and the last one
   bool has_before_ = false;
+  std::uint64_t run_ = 0;
   double usual_slope_ = kInf, least_ = 0, floor_ = -kInf, ceiling_ = kInf;
   double low_ = kInf, slope_ = 0, there_ = 0, top_ = 0;
   bool found_ = false;  // a rise was found, and the signal has not fallen from its top yet
@@ -425,6 +439,8 @@ Steps steps_of(const BodySettings& s) {
   above_0("quiet_ms", s.quiet_ms);
   above_0("barcode_quiet_ms", s.barcode_quiet_ms);
   above_0("wait_ms", s.wait_ms);
+  check(std::isfinite(s.keep_s) && s.keep_s >= 0, "keep_s", "is not 0 or more");
+  check(s.after_break >= kAfterBreakLeast && s.after_break <= static_cast<int>(kLast), "after_break", "is not from 2 to 8");
   check(s.slowest < s.fastest, "fastest", "is not above slowest");
   check(s.slowest >= kSlowestLeast, "slowest", "is below 1 a minute");
   check(s.fastest <= kFastestMost, "fastest", "is above 1000 a minute");
@@ -497,6 +513,8 @@ struct Body::State {
         code_column(place_of(card, daq::Channel::barcode_raw)),
         group(group_of(card.rate_hz)),
         rate_hz(card.rate_hz),
+        keep_steps(settings.keep_s * kBodyStepHz),
+        after_break(static_cast<std::uint64_t>(settings.after_break)),
         by_arrival(!card.delay_ms),
         volts_low(facts.volts_low),
         volts_high(facts.volts_high),
@@ -504,6 +522,7 @@ struct Body::State {
         clock(card),
         code(card.rate_hz, settings.barcode_quiet_ms),
         finders(finders_of(sensor, steps, facts)),
+        usual(finders_of(sensor, steps, facts)),
         x(2 * filter.taps.size()),
         y(size_of(steps.longest + steps.quiet) + 8),
         // Two events of a kind lie at least the shortest interval apart, and a block may complete its own length of them
@@ -527,6 +546,7 @@ struct Body::State {
     }
     next_frame = first + b.frames;
     const std::int64_t end_ns = clock.place(b);
+    if (!clock.settled(first)) seeking = measured = false;  // over such a break nothing usual is kept
     if (why == BodyWhy::none && !clock.settled(first))  // the times of late were wrong: not measured until they are believed
       say(BodyWhy::starting, last_ns + static_cast<std::int64_t>(1e9 / rate_hz));
     for (std::uint32_t i = 0; i < b.frames; ++i) {
@@ -543,6 +563,7 @@ struct Body::State {
   /// What should have come next did not.
   void gone() noexcept {
     running = false;
+    broke(next_frame / group);
     group_lost = in_group > 0;
     say(BodyWhy::card, in_group > 0 ? group_ns : last_ns + static_cast<std::int64_t>(1e9 / rate_hz));
   }
@@ -572,6 +593,7 @@ struct Body::State {
     const std::size_t had = event_count;
     if (bad != BodyWhy::none) {
       running = false;
+      broke(frame_number / group);
       now = bad;
     } else {
       if (!running) {
@@ -608,8 +630,25 @@ struct Body::State {
     const std::int64_t n = at - static_cast<std::int64_t>(filter.ahead);
     y.put(n, undone);
 
+    if (size_of(length) == taps) {
+      watch_from(n);
+      again(n);
+    }
+    std::optional<BodyWhy> starting;
+    if (seeking) {
+      starting = in_line_again(n, found_ns);
+      if (in_line) {
+        learning = false;
+        return starting;
+      }
+    }
+    const std::optional<BodyWhy> said = afresh(n, found_ns, undone);
+    return said ? said : starting;
+  }
+
+  /// The sample n, whose value is `undone`, judged by what has come since the last break alone.
+  std::optional<BodyWhy> afresh(std::int64_t n, std::int64_t found_ns, double undone) noexcept {
     if (!learning) return judge(n, found_ns);
-    if (size_of(length) == taps) watch_from(n);
     low = std::min(low, undone);
     high = std::max(high, undone);
     if (n - first + 1 < steps.longest) return std::nullopt;
@@ -623,6 +662,69 @@ struct Body::State {
     std::optional<BodyWhy> said;
     for (std::int64_t i = first; i <= n && !learning; ++i)  // the watched stretch itself, all at once
       if (const auto one = judge(i, found_ns, n)) said = one;
+    return said;
+  }
+
+  /// Measuring ends at this averaged sample of the card's count, if it had begun: what was usual is kept.
+  bool broke(std::uint64_t step) noexcept {
+    const bool ended = measured;
+    if (ended && after_break < kLast) {
+      finders.swap(usual);
+      seeking = true;
+      ended_step = step;
+    }
+    measured = in_line = false;
+    return ended;
+  }
+
+  void again(std::int64_t n) noexcept {
+    usual_before.reset();
+    for (Finder& f : usual) f.again(n);
+  }
+
+  /// The sample n, judged by what was usual before the break; `in_line` says whether by it enough rises are, so that it is
+  /// measured again. One that is not, by its height or by the interval, ends this.
+  std::optional<BodyWhy> in_line_again(std::int64_t n, std::int64_t found_ns) noexcept {
+    bool begun = false, all = true, jump = false, out = false;
+    for (const Finder& f : usual) begun = begun || f.count > 0;
+    if (!begun && static_cast<double>(frame_number / group - ended_step) > keep_steps) {
+      seeking = false;
+      return std::nullopt;
+    }
+    std::array<bool, 2> rise{};
+    for (std::size_t k = 0; k < usual.size(); ++k) {
+      Finder& f = usual[k];
+      const Finder::Done done = f.step(y, n);
+      rise[k] = done == Finder::Done::rise;
+      jump = jump || done == Finder::Done::jump;
+      out = out || done == Finder::Done::early || f.any_outside() || (f.count > 0 && n - f.counted_at > steps.longest);
+      all = all && f.count >= after_break - 1;
+    }
+    if (jump && !begun) {  // the break is not over yet
+      again(n + 1);
+      return std::nullopt;
+    }
+    if (jump || out) {
+      seeking = false;
+      return std::nullopt;
+    }
+    std::optional<BodyWhy> said;
+    for (std::size_t k = 0; k < rise.size(); ++k) {
+      if (!rise[k]) continue;
+      std::vector<Finder>& of = in_line ? finders : usual;
+      const BodyKind kind = of[k].kind;
+      if (all && of[k].count >= after_break) {
+        if (!in_line) {
+          finders.swap(usual);
+          before = usual_before;
+          in_line = true;
+        }
+        said = counted(finders[k], found_ns);
+      } else {
+        said = BodyWhy::starting;
+      }
+      usual_before = kind;
+    }
     return said;
   }
 
@@ -641,17 +743,22 @@ struct Body::State {
     for (Finder& f : finders) {
       const Finder::Done done = f.step(y, n);
       if (done == Finder::Done::jump || (done != Finder::Done::nothing && f.unsteady())) {
-        watch_from(newest + 1);
+        afresh_from(newest + 1);
         return BodyWhy::unsteady;
       }
       if (done == Finder::Done::rise) {
         said = counted(f, found_ns);
       } else if (n - f.counted_at > steps.longest) {
-        watch_from(newest + 1);
+        afresh_from(newest + 1);
         return BodyWhy::flat;
       }
     }
     return said;
+  }
+
+  void afresh_from(std::int64_t n) noexcept {
+    if (broke(frame_number / group)) again(n);
+    watch_from(n);
   }
 
   BodyWhy counted(Finder& f, std::int64_t found_ns) noexcept {
@@ -659,12 +766,14 @@ struct Body::State {
     before = f.kind;
     f.foot_ns = time_of(f.foot()) - f.delay_ns;
     for (const Finder& one : finders)
-      if (one.count < kLast) return BodyWhy::starting;
+      if (!in_line && one.count < kLast) return BodyWhy::starting;
     if (!clock.settled(frame_number)) return BodyWhy::starting;
+    measured = true;
+    seeking = false;
     if (event_count < events.size()) {  // always: see the constructor
       BodyEvent& e = events[event_count++];
       e.kind = f.kind;
-      e.number = f.sent++;
+      e.number = sent[static_cast<std::size_t>(f.kind) - 1]++;
       e.time_ns = f.foot_ns;
       e.found_ns = found_ns;
       e.error_ms = static_cast<float>(std::hypot(f.noise_ms(), f.delay_error_ms));
@@ -704,12 +813,22 @@ struct Body::State {
   const std::size_t width, column, code_column;
   const std::uint32_t group;  // the card's samples in one averaged one
   const double rate_hz;
+  const double keep_steps;
+  const std::uint64_t after_break;
   const bool by_arrival;
   const double volts_low, volts_high;
   const BodyFilter filter;
   SampleClock clock;
   BarcodeAlive code;
   std::vector<Finder> finders;  // `breath_in` before `breath_out`
+  std::array<std::uint64_t, 3> sent{};  // events of each kind
+  // After a short break, those of before it seek the first rises in line with what was usual, beside `finders`:
+  std::vector<Finder> usual;
+  bool seeking = false;            // they do
+  bool measured = false;           // an event was sent since the last break
+  bool in_line = false;            // `finders` are those of before the break
+  std::uint64_t ended_step = 0;    // when measuring ended, in averaged samples of the card's count
+  std::optional<BodyKind> usual_before;  // the kind of their last rise
 
   std::uint64_t next_frame = 0;
   bool any = false;  // a sample has come

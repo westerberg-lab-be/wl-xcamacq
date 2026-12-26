@@ -100,11 +100,12 @@ def test_the_files_header_is_as_documented():
     assert said == {"magic": b"XSBF", "version": 1, "zero": 0, "bytes": size, "crc": zlib.crc32(data[16 : 16 + size])}
     assert json.loads(data[16 : 16 + size]) == {"sensors": [
         {"sensor": "pulse", "channel": "PULSE", "number": 4, "file": "pulse é.toml", "sha256": hashlib.sha256(b"a pulse clip").hexdigest(),
-         "settings": {"slowest": 90, "fastest": 300, "rise_least": 0.2, "jump": 1, "quiet_ms": 60, "barcode_quiet_ms": 950, "wait_ms": 100}},
+         "settings": {"slowest": 90, "fastest": 300, "rise_least": 0.2, "jump": 1, "quiet_ms": 60, "barcode_quiet_ms": 950, "wait_ms": 100,
+                      "keep_s": 30, "after_break": 4}},
         {"sensor": "breath", "channel": "BREATH", "number": 5, "file": "breath.toml",
          "sha256": hashlib.sha256(b"a breath probe").hexdigest(),
          "settings": {"slowest": 10.123456789, "fastest": 90, "rise_least": 0.1 + 0.2, "jump": 1e-7, "quiet_ms": 200,
-                      "barcode_quiet_ms": 1234567 / 1024, "wait_ms": 200}}]}
+                      "barcode_quiet_ms": 1234567 / 1024, "wait_ms": 200, "keep_s": 12.5, "after_break": 2}}]}
     assert b'"settings":{"slowest":90,"fastest":300,"rise_least":0.2,"jump":1,' in data
     assert b'"slowest":10.123456789,"fastest":90,"rise_least":0.30000000000000004,"jump":1e-07,' in data
     assert (len(data) - 16 - size) == 80 * len(MESSAGES)
@@ -242,7 +243,8 @@ def test_a_damaged_file_is_refused(tmp_path):
                   body.replace(b'"wait_ms":100', b'"wait_ms":100.0'), body.replace(b'"wait_ms":100', b'"wait_ms":2001'),
                   body.replace(b'"wait_ms":100', b'"wait_ms":"100"'), body.replace(b'"wait_ms":100', b'"wait_ms":true'),
                   body.replace(b'"wait_ms":100', b'"wait_ms":NaN'), body.replace(b',"wait_ms":100', b""),
-                  body.replace(b'"wait_ms":100', b'"wait_ms":100,"more":1'), body.replace(b'"slowest":90', b'"slowest":301')):
+                  body.replace(b'"wait_ms":100', b'"wait_ms":100,"more":1'), body.replace(b'"after_break":4', b'"after_break":4.5'),
+                  body.replace(b'"after_break":4', b'"after_break":9'), body.replace(b'"after_break":4', b'"after_break":true'), body.replace(b'"slowest":90', b'"slowest":301')):
         assert other != body
         path.write_bytes(struct.pack("<4sHHII", b"XSBF", 1, 0, len(other), zlib.crc32(other)) + other)
         with pytest.raises(b.FormatError, match="JSON|file"):
@@ -359,7 +361,7 @@ def test_an_event_goes_before_the_change_that_ends_its_millisecond(tmp_path):
     (tmp_path / "bare.toml").write_text(re.sub(r"(?m)^(zeros_hz|poles_hz|pole_pairs_hz) =.*$", r"\1 = []",
                                                tb.PULSE_FILE.read_text()).replace("gain = 0.5", "gain = 1.0"))
     facts = bodyref.load_sensor(tmp_path / "bare.toml")
-    settings = replace(tb.HEART, slowest=10.0, jump=0.3)
+    settings = replace(tb.HEART, slowest=10.0, jump=0.3, keep_s=0)  # eight are waited for each time
     run = tb._judged("PULSE", volts, (), facts, settings)  # both languages say the same
     _, session = _saved(tmp_path, "PULSE", volts, (), facts, settings, tmp_path / "bare.toml")
     _assert_a_reader_finds_every_event_measured(session)
@@ -372,7 +374,7 @@ def test_an_event_goes_before_the_change_that_ends_its_millisecond(tmp_path):
 
 def test_the_file_alone_says_how_its_beats_were_found(tmp_path):
     """Settings that no default holds: a second finding with what the header says gives the same beats, one with the tests' does not."""
-    body, settings = tb._body(tb.HARD, 60.0), replace(tb.HEART, slowest=71.3, rise_least=0.1 + 0.2, jump=0.7, wait_ms=123.0)
+    body, settings = tb._body(tb.HARD, 60.0), replace(tb.HEART, slowest=71.3, rise_least=0.1 + 0.2, jump=0.7, wait_ms=123.0, after_break=3)
     _, session = _saved(tmp_path, "PULSE", body.volts, body.gaps, tb.PULSE, settings, tb.PULSE_FILE)
     assert session.sensors[0].settings == settings
 

@@ -69,7 +69,7 @@ CHANNELS = {Sensor.PULSE: ("PULSE", 4), Sensor.BREATH: ("BREATH", 5)}
 #: What each sensor's finder looks for.
 KINDS = {Sensor.PULSE: (Found.BEAT,), Sensor.BREATH: (Found.BREATH_IN, Found.BREATH_OUT)}
 #: The finder's settings in the file's header, in this order.
-SETTINGS = ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms", "wait_ms")
+SETTINGS = ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms", "wait_ms", "keep_s", "after_break")
 
 
 @dataclass(frozen=True)
@@ -211,7 +211,7 @@ def file_header(sensors: Sequence[SensorFile]) -> bytes:
 
 def _sensor(e: dict) -> SensorFile:
     sensor = Sensor[e["sensor"].upper()]
-    return SensorFile(sensor, e["file"], e["sha256"], Settings(KINDS[sensor], **{k: float(v) for k, v in e["settings"].items()}))
+    return SensorFile(sensor, e["file"], e["sha256"], Settings(KINDS[sensor], **{k: v if k == "after_break" else float(v) for k, v in e["settings"].items()}))
 
 
 def _read_header(data: bytes, path) -> tuple[tuple[SensorFile, ...], int]:

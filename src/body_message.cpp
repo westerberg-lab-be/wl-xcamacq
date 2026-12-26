@@ -81,7 +81,8 @@ std::string json_of(const BodySettings& s) {
   std::string out;
   for (const auto& [name, value] : {std::pair{"slowest", s.slowest}, {"fastest", s.fastest}, {"rise_least", s.rise_least},
                                     {"jump", s.jump}, {"quiet_ms", s.quiet_ms}, {"barcode_quiet_ms", s.barcode_quiet_ms},
-                                    {"wait_ms", s.wait_ms}})
+                                    {"wait_ms", s.wait_ms}, {"keep_s", s.keep_s},
+                                    {"after_break", static_cast<double>(s.after_break)}})
     out += (out.empty() ? "{\"" : ",\"") + std::string(name) + "\":" + number(value);
   return out + "}";
 }

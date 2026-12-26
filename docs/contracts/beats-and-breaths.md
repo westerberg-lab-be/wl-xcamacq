@@ -133,12 +133,14 @@ at 200 it looks 150 back.
 
 | Setting | Pulse | Breath | |
 |---|---|---|---|
-| `slowest`, `fastest` | 90, 300 | 10, 90 | a minute; the longest interval is ceil(60000 / slowest) ms, the shortest floor(60000 / fastest) |
+| `slowest`, `fastest` | 90, 300 | 15, 90 | a minute; the longest interval is ceil(60000 / slowest) ms, the shortest floor(60000 / fastest) |
 | `rise_least` | 0.2 | 0.75 | a smaller rise is none: noise without a pulse. In the sensor's unit (wave heights, degrees) |
 | `jump` | 1.0 | 0.5 | how far beyond the usual the signal may go, in usual rises |
 | `quiet_ms` | 60 | 200 | the stretch before a foot whose noise is measured |
 | `barcode_quiet_ms` | 950 | 950 | above, "Whether the time code is running" |
 | `wait_ms` | 100 | 200 | above, how far ahead the filter looks |
+| `keep_s` | 30 | 30 | over a break this long what was usual is kept ("After a short break"); 0: over none |
+| `after_break` | 4 | 2 | which event in line with it is then the first sent, 2 to 8; 8: nothing is kept |
 
 **What bounds the memory:** `slowest` is at least 1 a minute, `fastest` at most 1000, `wait_ms` and `barcode_quiet_ms` at most
 2000. `quiet_ms` is at most the shortest interval, or eight events could have no noise to state an error from. Others are refused by name.
@@ -189,6 +191,30 @@ sample it took, `wait_ms` after the sample n at which the rise was found, the se
 found, not when it is over. So at 120 beats a minute a beat is told about 150 ms after its foot: 24 to the steepest rise, 26 until the
 slope is half of that, 100 of `wait_ms`, 1 of averaging (simulated).
 
+## After a short break
+
+A **break** is whatever ends the measuring: `flat`, `unsteady`, or a gap of the input. Without more, eight new events of each kind are waited
+for. **After a short one what was usual is kept:** the finders of before the break, with their usual rises, lows, tops, intervals and noises, look for the
+next rises from the first sample on that is there again, without watching a longest interval first. New finders start beside them as above,
+as if nothing were kept.
+- **Out of bounds before any rise was found,** by a jump: the break is not over. The old finders begin again at the next sample. So a drop of
+  juice, or a movement, may last a while.
+- **In line** is a rise more than half the usual one, within the bounds of a jump, and, from the second on, neither too early nor more than the longest
+  interval after the last. **The first event sent is the `after_break`-th of its kind in line,** once each other kind has had at least one fewer.
+  From then on all is as before: the new heights and intervals join the usual ones, and the new finders are dropped.
+- **Not in line** after a first one was found: the old finders are dropped, and the new ones, which have lost nothing, wait for eight.
+- **Short** means that the first rise in line is found within `keep_s` of the sample that ended the measuring. Later, the old ones are dropped.
+- **Nothing is kept** at a start, after `lost()`, when the card counts from an earlier sample again, and while its clock is not believed.
+- `starting` is said from the first new rise on, by either set of finders.
+
+The lab chose the fourth for beats, since right after a movement more of those sent are false, and the second for breaths, where no
+difference could be told from chance. What each choice costs and gains: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`.
+
+**Drops of juice at an even pace look like breaths.** Each cools the probe further than a breath does and it warms again as it dries. When a finder starts among them, their size
+becomes the usual one, and the breaths between are too small to count. All drops that come at a rate from `slowest` to `fastest` can be taken for breaths so, and
+are then sent as breaths, **with nothing to show it.** `slowest` 15 instead of 10 a minute only narrows this: every 5 s is now too slow, every 4 s would
+still pass. What cures it is to know when juice was given (XA-041).
+
 ## Predicting
 
 After each event i of a kind its period p_i is the median of the last five intervals. Told from event i, the moment `phase` (0
@@ -196,7 +222,8 @@ to below 1) after the event k on is foot_i + (k + phase) p_i.
 - `at(phase, after)` gives the first such moment after `after`, told from the last event. For the breath, of `breath_in`.
 - **Its error** is the root mean square of what the last ten that can be judged missed, at the same k and phase, together with
   `delay_error_ms` as above. Between two feet the true phase is by even division, so a miss is (1 - phase) x the miss at k plus
-  phase x the miss at k + 1. None before ten can be judged; the first event after a gap has no period, and predicts nothing.
+  phase x the miss at k + 1. None before ten can be judged; an event without a period predicts nothing. Those of before a
+  short break count too, but none that reaches across it.
 - It is never before the last event's own foot.
 - None more than 24 on (`AHEAD`), and none while not measured.
 - **None from an input that has stopped:** when `after` is later than the last sample taken by more than the longest interval,
@@ -211,7 +238,7 @@ to below 1) after the event k on is foot_i + (k + phase) p_i.
 
 One reason is said for each sample that comes in. **The input's own come first**, in this order, for a group with any such
 sample: `card` (never came), `sentinel` (at or below -4.90 V, or no number), `no_barcode` (not alive as of the group's last
-sample), `clipped` (at or beyond `volts_low` or `volts_high`). Each is a gap: nothing is carried over it, and the filter needs L
+sample), `clipped` (at or beyond `volts_low` or `volts_high`). Each is a gap: no sample is carried over it, and the filter needs L
 good groups after it.
 
 Then, of the undone signal:
@@ -220,10 +247,10 @@ Then, of the undone signal:
 |---|---|
 | `flat` | no rise found for longer than the longest interval, by any one finder (one too early does not count); or too little range at a start |
 | `unsteady` | three of a finder's last eight intervals outside the allowed rates; or a jump |
-| `starting` | fewer than eight events of each kind since the last gap; or the card's clock is not believed ("The card's clock") |
+| `starting` | not enough events of each kind yet: fewer than eight, or after a short break fewer than `after_break` in line; or the card's clock is not believed ("The card's clock") |
 
 `flat` and `unsteady` are gaps too: the finders start afresh. Each is said until an event is found, then `starting` until each
-kind has eight; the eighth is sent. **A drop of juice** on the probe is a jump, and so `unsteady`, until eight breaths have come.
+kind has enough; the last of these is sent. **A drop of juice** on the probe is a jump, and so `unsteady`, until breaths in line come again.
 
 **An event is always sent while `none` is said.** The millisecond that sends one may also end the measuring, by a jump or by
 another finder: then `none` and what ends it are both said, at the same time and in this order, and the `Span` of `none` has no
@@ -264,6 +291,6 @@ predictions as the reference, within 0.05 ms, however the samples are cut into b
 **The standard session** (`simbody.standard`; ten minutes, twenty seeds) holds all of these, and a drop of juice every 150 s. An
 event counts as found when one is sent within 100 ms of a beat or 300 ms of a breath, one for one; what is sent beyond that is
 false. Counted are all true ones but the first nine and, for breaths, those from a drop of juice to the ninth after the probe
-is dry, which the contract does not send. Movement excuses nothing. The sensors' true delays differ from their files by
+is dry, which were not sent when the limits were set, and mostly are now. Movement excuses nothing. The sensors' true delays differ from their files by
 `delay_error_ms`, spread evenly over the seeds as a normal distribution. **How well it goes,** and with animals that rest, speed up or
 are restless: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`.

@@ -33,6 +33,8 @@ struct BodySettings {
   double quiet_ms = 0;              ///< the stretch before a foot whose noise is measured
   double barcode_quiet_ms = 0;
   double wait_ms = 0;               ///< how far ahead the filter looks: everything is told this much later
+  double keep_s = 0;                ///< what was usual is kept over a break this long; 0: over none
+  int after_break = 0;              ///< then the first event sent is this one in line with it, 2 to 8; 8: nothing is kept
   bool operator==(const BodySettings&) const = default;
 };
 

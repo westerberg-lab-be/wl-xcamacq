@@ -222,6 +222,7 @@ def undo(facts: SensorFacts, wait_ms: float) -> tuple[np.ndarray, int]:
 # ---- Finding beats and breaths --------------------------------------------------------------------------------------
 
 NOT_MEASURED_V = -4.90
+AFTER_BREAK_LEAST = 2  # one alone has no interval to be judged by
 SETTLE = 1000  # samples from the start before the card's clock is believed; only blocks can say that it no longer is
 LAST = 8  # rises, intervals and quiet stretches that count; events before the first is sent
 OUTSIDE = 3  # this many of the last eight intervals outside the allowed rates are `unsteady`
@@ -261,6 +262,8 @@ class Settings:
     quiet_ms: float  # the stretch before a foot whose noise is measured
     barcode_quiet_ms: float
     wait_ms: float  # how far ahead the filter looks: everything is told this much later
+    keep_s: float  # what was usual is kept over a break this long; 0: over none
+    after_break: int  # after such a break, which event in line with what was usual is the first sent; 8: nothing is kept
 
     def __post_init__(self):
         if self.kinds not in ((Kind.BEAT,), (Kind.BREATH_IN, Kind.BREATH_OUT)):
@@ -268,6 +271,10 @@ class Settings:
         for name in ("slowest", "fastest", "rise_least", "jump", "quiet_ms", "barcode_quiet_ms", "wait_ms"):
             if not (math.isfinite(getattr(self, name)) and getattr(self, name) > 0):
                 raise ValueError(f"{name}: is not above 0")
+        if not (math.isfinite(self.keep_s) and self.keep_s >= 0):
+            raise ValueError("keep_s: is not 0 or more")
+        if type(self.after_break) is not int or not AFTER_BREAK_LEAST <= self.after_break <= LAST:
+            raise ValueError(f"after_break: is not a whole number from {AFTER_BREAK_LEAST} to {LAST}")
         if not self.slowest < self.fastest:
             raise ValueError("fastest: is not above slowest")
         if self.slowest < SLOWEST_LEAST:
@@ -330,7 +337,8 @@ class _Rises:
         self.rises, self.lows, self.tops = deque(maxlen=LAST), deque(maxlen=LAST), deque(maxlen=LAST)
         self.outside, self.noises = deque(maxlen=LAST), deque(maxlen=LAST)
         self.intervals = deque(maxlen=PERIODS)
-        self.feet = deque(maxlen=MISSES + AHEAD + 2)  # (foot, the median interval as of it; none for the first)
+        self.feet = deque(maxlen=MISSES + AHEAD + 2)  # (foot, the median interval as of it, its run)
+        self.run = 0  # feet of one run follow each other without a break
         self.count = 0
         self.counted_at = first
         self.stretch, self.first, self.usual_slope = None, first, math.inf
@@ -339,6 +347,15 @@ class _Rises:
         self.low, self.lowest, self.slope, self.steep, self.there = math.inf, first, 0.0, first, 0.0
         self.top = None  # the highest since a rise was found, until the signal has fallen from it; none while one is sought
         self.kept = True
+
+    def again(self, first: int) -> None:
+        """Afresh from the sample `first`, but judged by what was usual before. The feet of before stay: what was foretold from
+        them, and came before the break, still says how well this one is foretold."""
+        self.outside.clear()
+        self.run += 1
+        self.count, self.counted_at, self.stretch, self.first = 0, first, None, first
+        self.low, self.lowest, self.slope, self.steep, self.there = math.inf, first, 0.0, first, 0.0
+        self.top, self.kept = None, True
 
     def step(self, y, n: int) -> str | None:
         """The sample n of the signal. What it completed: a "rise", one too "early", a "jump", or nothing."""
@@ -381,7 +398,7 @@ class _Rises:
             self.intervals.append(interval)
         self.count += 1
         self.counted_at = n
-        self.feet.append((foot, float(np.median(self.intervals)) if self.intervals else None))
+        self.feet.append((foot, float(np.median(self.intervals)) if self.intervals else None, self.run))
         self.usual_slope = steepest
         end = math.floor(foot) + 1
         if end - self.quiet < self.first:
@@ -409,21 +426,22 @@ class _Rises:
     def missed(self, ahead: int, phase: float) -> float | None:
         """What the last ten predictions of the moment `phase` after the foot `ahead` beats on missed, RMS, in samples."""
         feet = list(self.feet)
-        last = len(feet) - 1 - ahead - (phase > 0)
-        if last - MISSES + 1 < 0 or feet[last - MISSES + 1][1] is None:
-            return None
-        total = 0.0
-        for i in range(last - MISSES + 1, last + 1):
-            foot, period = feet[i]
+        total, judged = 0.0, 0
+        for i in range(len(feet) - 1 - ahead - (phase > 0), -1, -1):
+            foot, period, run = feet[i]
+            if period is None or feet[i + ahead + (phase > 0)][2] != run:  # a break lies between
+                continue
             miss = (1 - phase) * (foot + ahead * period - feet[i + ahead][0])
             if phase > 0:
                 miss += phase * (foot + (ahead + 1) * period - feet[i + ahead + 1][0])
-            total += miss * miss
-        return math.sqrt(total / MISSES)
+            total, judged = total + miss * miss, judged + 1
+            if judged == MISSES:
+                return math.sqrt(total / MISSES)
+        return None
 
     def at(self, phase: float, after: float) -> tuple[float, float] | None:
         """The first moment `phase` of a beat after `after`, and its error, in samples."""
-        foot, period = self.feet[-1]
+        foot, period, _ = self.feet[-1]
         if period is None:
             return None
         ahead = max(0, math.floor((after - foot) / period - phase) + 1)
@@ -446,6 +464,9 @@ class BodyRef:
         self.events: list[Event] = []
         self.changes: list[tuple[int, Why]] = []
         self.finders: list[_Rises] = []
+        self.usual: list[_Rises] = []  # those of before a short break, which seek the first rises after it beside the new ones
+        self.measured = self.in_line = False  # an event was sent since the last break; it was by the usual ones of before
+        self.ended = 0  # when measuring ended
         self.before: Kind | None = None  # the kind of the last rise counted
         self.sent = {kind: 0 for kind in settings.kinds}
         volts = np.asarray(volts, np.float32).astype(np.float64)
@@ -456,6 +477,7 @@ class BodyRef:
         edges = [0, *(np.flatnonzero(np.diff(self.why_in)) + 1).tolist(), n]
         for a, b in zip(edges, edges[1:]):
             if self.why_in[a]:
+                self._broke(a)
                 self._say(a, Why(int(self.why_in[a])))
             else:
                 self._say(a, Why.STARTING)
@@ -506,8 +528,12 @@ class BodyRef:
         y[back : b - a - ahead] = np.convolve(self.x[a:b], self.filter, "valid")
         y = y.tolist()
         first, learning = back, True
+        self._again(first)
         for i in range(back, b - a - ahead):
             now, steps = a + i + ahead, (i,)
+            if self.usual and self._in_line(y, i, now):
+                learning = False
+                continue
             if learning:
                 if i - first + 1 < self.s.longest:
                     continue
@@ -522,9 +548,49 @@ class BodyRef:
             for j in steps:
                 why = self._judge(y, j, now)
                 if why is not None:
+                    if self._broke(now):
+                        self._again(i + 1)
                     self._say(now, why)
                     learning, first = True, i + 1
                     break
+
+    def _broke(self, now: int) -> bool:
+        """Measuring ends, if it had begun: what was usual is kept."""
+        if self.measured and self.s.after_break < LAST:
+            self.usual, self.finders, self.ended = self.finders, [], now
+        ended, self.measured, self.in_line = self.measured, False, False
+        return ended
+
+    def _again(self, first: int) -> None:
+        self.usual_before = None  # the kind of the last rise in line
+        for finder in self.usual:
+            finder.again(first)
+
+    def _in_line(self, y, i: int, now: int) -> bool:
+        """The sample i, judged by what was usual before the break. Whether by it enough rises are in line, so that it is measured
+        again. A rise that is not in line, by its height or by the interval, ends this: then only the new finders are left."""
+        begun = any(f.count for f in self.usual)
+        if not begun and now - self.ended > self.s.keep_s * STEP_HZ:
+            self.usual = []
+            return False
+        done = [finder.step(y, i) for finder in self.usual]
+        if "jump" in done and not begun:  # the break is not over yet
+            self._again(i + 1)
+            return False
+        if "jump" in done or "early" in done or any(
+                any(f.outside) or (f.count and i - f.counted_at > self.s.longest) for f in self.usual):
+            self.usual = []
+            return False
+        ready = all(f.count >= self.s.after_break - 1 for f in self.usual)
+        for finder in [f for f, d in zip(self.usual, done) if d == "rise"]:
+            if ready and finder.count >= self.s.after_break:
+                if not self.in_line:
+                    self.finders, self.in_line, self.before = self.usual, True, self.usual_before
+                self._counted(finder, now)
+            else:
+                self._say(now, Why.STARTING)
+            self.usual_before = finder.kind
+        return self.in_line
 
     def _judge(self, y, i: int, now: int) -> Why | None:
         """The sample i of the signal. Why everything starts afresh after it, if it does."""
@@ -540,11 +606,12 @@ class BodyRef:
 
     def _counted(self, finder: _Rises, now: int) -> None:
         missed, self.before = finder.kind is self.before and len(self.finders) > 1, finder.kind
-        ready = all(f.count >= LAST for f in self.finders) and now >= SETTLE
+        ready = (self.in_line or all(f.count >= LAST for f in self.finders)) and now >= SETTLE
         self._say(now, Why.NONE if ready else Why.STARTING)
         if not ready:
             return
-        foot, period = finder.feet[-1]
+        self.measured, self.usual = True, []
+        foot, period, _ = finder.feet[-1]
         found = ((now + 1) * self.group - 1) / self.rate
         next_ = self._at(finder, 0.0, found)
         self.events.append(Event(

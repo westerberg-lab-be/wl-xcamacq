@@ -53,9 +53,9 @@ std::vector<Message> golden_messages() {
 
 /// The golden file's header (tools/make_golden_body.py).
 std::vector<SensorEntry> golden_sensors() {
-  return {{BodySensor::pulse, "pulse \xC3\xA9.toml", sha256_hex("a pulse clip"), {90, 300, 0.2, 1, 60, 950, 100}},
+  return {{BodySensor::pulse, "pulse \xC3\xA9.toml", sha256_hex("a pulse clip"), {90, 300, 0.2, 1, 60, 950, 100, 30, 4}},
           {BodySensor::breath, "breath.toml", sha256_hex("a breath probe"),
-           {10.123456789, 90, 0.1 + 0.2, 1e-7, 200, 1234567 / 1024.0, 200}}};
+           {10.123456789, 90, 0.1 + 0.2, 1e-7, 200, 1234567 / 1024.0, 200, 12.5, 2}}};
 }
 
 /// A folder of the test's own, gone after it.
@@ -342,7 +342,7 @@ TEST(BodyFile, AFullDiskIsToldAndEveryWholeMessageStays) {
 TEST(BodyFile, NamesTheSensorsFileThatWasUsed) {
   const std::string path = std::string(XSPECTATOR_TESTS) + "/../sensors/example-pulse.toml";
   SensorFacts used = load_sensor(path);
-  const BodySettings settings{90, 300, 0.2, 1, 60, 950, 100};
+  const BodySettings settings{90, 300, 0.2, 1, 60, 950, 100, 30, 4};
   const SensorEntry entry = sensor_entry(BodySensor::pulse, path, used, settings);
   EXPECT_EQ(entry.settings, settings);
   EXPECT_EQ(entry.file, "example-pulse.toml");

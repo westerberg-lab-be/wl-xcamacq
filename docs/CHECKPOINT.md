@@ -100,6 +100,8 @@ both again (below).
   the record: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`). `body.bin` keeps the finder's settings.
 - **Done on `beats-and-breaths`: its Task 6.** A block of the card that comes late moves no beat or breath: they are placed by the card's own
   count (`include/xspectator/sample_clock.hpp`; the contract's "The card's clock"). Sound is still placed by arrival (XA-040).
+- **Done on `beats-and-breaths`: its Task 7.** After a short break what was usual is kept: beats are told again from the fourth in line, breaths from
+  the second, each with its next one foretold (`keep_s`, `after_break`). Drops of juice at an even pace can still pass for breaths (XA-041).
 - **Approved as a design: the sensor suite** (heartbeat, breath, force, heat camera, radar trial, day notes; `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`), with its bench
   tests (`2026-12-25-sensor-bench-tests.md` beside it). The parts are on the lab's order list, for the PI to order. Nothing goes on an animal before the PI approves its §5 as built.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
@@ -118,7 +120,7 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
   to 10 are built, reviewed and on `main` (2026-12-26), in simulation. Calibration and shape files, engines and batch-4 exports made before 2026-12-25 must be made again.
-- **Heartbeats and breaths:** `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, Tasks 1 to 6 built, in simulation. Next: Task 7 (a short break costs little), then the whole-build review; then XA-036 to XA-040.
+- **Heartbeats and breaths:** `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, Tasks 1 to 7 built, in simulation. Next: the whole-build review; then XA-036 to XA-041.
 - **The steel juice spout with the breath probe** (XA-029, WELFARE): a drawing for wl-xreward's check, then the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).

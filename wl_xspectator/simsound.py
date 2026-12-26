@@ -99,6 +99,10 @@ def _facts(values: dict, where: str, extra: tuple[str, ...] = ()) -> DaqFacts:
             and len(set(channels)) == len(channels) and set(CHANNELS) <= set(channels)):
         fail("channels", f"is not {', '.join(CHANNELS)}, and {', '.join(BODY_CHANNELS)} and {GROUND} where the card has "
                          "them, each once, in the card's order")
+    if GROUND in channels and channels[channels.index(GROUND) + 1 :][:1] != ["PULSE"]:
+        fail("channels", "has GROUND, but not right before PULSE")
+    if set(BODY_CHANNELS) & set(channels) and not volts[0] < SENTINEL_V:
+        fail("volts", 'does not reach below -5.0 V, which on PULSE and BREATH says "not measured"')
     delay = values.get("delay_ms")
     if delay is not None and (not _number(delay) or delay < 0):
         fail("delay_ms", "is not a number, 0 or more")

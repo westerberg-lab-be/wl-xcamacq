@@ -287,9 +287,9 @@ def test_a_damaged_card_data_file_is_refused_by_name(tmp_path, field, damage):
 # ---- The pulse's and the breath's channels ----------------------------------------------------------------------------
 
 FOUR = ("MIC", "MIC2", "ACC", "BARCODE_RAW")
-#: A card's list with 5, 6 and 7 inputs, the new ones among the old and GROUND first or before the pulse.
+#: A card's list with 5, 6 and 7 inputs, the new ones among the old and GROUND right before the pulse.
 WIDER = [("PULSE", *FOUR), (*FOUR, "BREATH"), ("MIC", "PULSE", "ACC", "BREATH", "MIC2", "BARCODE_RAW"),
-         ("GROUND", "PULSE", "BREATH", *FOUR), ("GROUND", *FOUR)]
+         ("GROUND", "PULSE", "BREATH", *FOUR), ("MIC", "GROUND", "PULSE", *FOUR[1:])]
 
 
 def _card(channels, delay_ms=None) -> simsound.DaqFacts:
@@ -310,11 +310,27 @@ def test_a_card_lists_the_four_and_any_of_the_new(tmp_path, channels):
 
 @pytest.mark.parametrize("channels", [
     (*FOUR, "PULSE", "PULSE"), ("GROUND", *FOUR, "GROUND"), (*FOUR[:3], "PULSE"), (*FOUR, "EKG"), (*FOUR, 4), (),
+    ("GROUND", *FOUR), (*FOUR, "GROUND"), ("GROUND", *FOUR, "PULSE"), ("PULSE", "GROUND", *FOUR),
 ])
 def test_a_wrong_list_of_channels_is_refused_by_name(tmp_path, channels):
     with pytest.raises(simsound.DaqError) as refused:
         simsound.load_daq(_with_channels(tmp_path, channels))
     assert refused.value.key == "channels"
+
+
+@pytest.mark.parametrize("channels, low, key", [
+    ((*FOUR, "PULSE"), -5.0, "volts"), ((*FOUR, "BREATH"), -5.0, "volts"), ((*FOUR, "BREATH"), -5.1, None), (FOUR, -5.0, None),
+])
+def test_a_card_with_the_pulse_or_the_breath_reaches_below_not_measured(tmp_path, channels, low, key):
+    """-5.0 V says "not measured" there, so it may not lie at the edge of what the card can read."""
+    path = _with_channels(tmp_path, channels)
+    path.write_text(path.read_text().replace("volts = [-10.0, 10.0]", f"volts = [{low}, 10.0]"))
+    if key is None:
+        assert simsound.load_daq(path).volts[0] == low
+        return
+    with pytest.raises(simsound.DaqError) as refused:
+        simsound.load_daq(path)
+    assert refused.value.key == key
 
 
 def test_when_each_channel_is_read_is_by_its_place_in_the_list():

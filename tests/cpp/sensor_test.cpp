@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -20,10 +21,12 @@ namespace {
 
 namespace fs = std::filesystem;
 const std::string kSensors = XSPECTATOR_TESTS "/../sensors/";
-const std::vector<std::string> kKeys = {"name",        "gain",         "zeros_hz",  "poles_hz",  "delay_ms",
-                                        "band_low_hz", "band_high_hz", "volts_low", "volts_high"};
+const std::vector<std::string> kKeys = {"name",        "gain",         "zeros_hz",  "poles_hz",
+                                        "delay_ms",    "delay_error_ms", "band_low_hz", "band_high_hz",
+                                        "volts_low",   "volts_high"};
 const std::vector<std::pair<std::string, std::string>> kGood = {
     {"name", "\"s\""},     {"gain", "2"},          {"zeros_hz", "[0, 40.5]"}, {"poles_hz", "[1.5, 3]"}, {"delay_ms", "0"},
+    {"delay_error_ms", "4"},
     {"band_low_hz", "1"},  {"band_high_hz", "10"}, {"volts_low", "0.3"},      {"volts_high", "5"}};
 
 class SensorFile : public testing::Test {
@@ -69,7 +72,9 @@ TEST_F(SensorFile, EachValueLandsInItsPlace) {
   EXPECT_EQ(f.gain, 2.0);
   EXPECT_EQ(f.zeros_hz, (std::vector<double>{0, 40.5}));
   EXPECT_EQ(f.poles_hz, (std::vector<double>{1.5, 3}));
+  EXPECT_TRUE(f.pole_pairs_hz.empty());  // the one key that may be left out
   EXPECT_EQ(f.delay_ms, 0.0);
+  EXPECT_EQ(f.delay_error_ms, 4.0);
   EXPECT_EQ(f.band_low_hz, 1.0);
   EXPECT_EQ(f.band_high_hz, 10.0);
   EXPECT_EQ(f.volts_low, 0.3);
@@ -101,6 +106,15 @@ TEST_F(SensorFile, AValueThatCannotBeIsNamed) {
   EXPECT_EQ(refused("band_high_hz", "1"), "band_high_hz");
   EXPECT_EQ(refused("volts_high", "0.3"), "volts_high");
   EXPECT_EQ(refused("zeros_hz", "[]"), "nothing");
+}
+
+TEST_F(SensorFile, APairOfPolesHasARealPartBelow0AndAnImaginaryPartAbove0) {
+  write("pole_pairs_hz", "[[-1.5, 2.25], [-3, 1]]");
+  EXPECT_EQ(load_sensor(path_.string()).pole_pairs_hz, (std::vector<std::array<double, 2>>{{-1.5, 2.25}, {-3, 1}}));
+  for (const char* wrong : {"[[1.5, 2.25]]", "[[0, 2.25]]", "[[-1.5, 0]]", "[[-1.5, -2.25]]", "[-1.5, 2.25]", "[[-1.5]]",
+                            "[[-1.5, 2.25, 1]]", "[[-1.5, nan]]", "[[-inf, 1]]", "[[\"-1\", 1]]", "3"})
+    EXPECT_EQ(refused("pole_pairs_hz", wrong), "pole_pairs_hz") << wrong;
+  EXPECT_EQ(refused("pole_pairs_hz", "[]"), "nothing");
 }
 
 TEST_F(SensorFile, AFileThatIsNotThereOrNotTomlIsRefused) {

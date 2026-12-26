@@ -82,6 +82,10 @@ DaqFacts facts_from(const Json& values, const std::string& where, std::initializ
     fail(where, "channels",
          "is not MIC, MIC2, ACC, BARCODE_RAW, and PULSE, BREATH and GROUND where the card has them, each once, in the "
          "card's order");
+  const auto pulse = f.column[static_cast<std::size_t>(Channel::pulse)];
+  if (f.ground && (!pulse || *f.ground + 1 != *pulse)) fail(where, "channels", "has GROUND, but not right before PULSE");
+  if ((pulse || f.column[static_cast<std::size_t>(Channel::breath)]) && !(f.volts_min < kNotMeasuredV))
+    fail(where, "volts", "does not reach below -5.0 V, which on PULSE and BREATH says \"not measured\"");
   if (values.contains("delay_ms")) {
     const Json& delay = values.at("delay_ms");
     if (!finite_number(delay) || delay.get<double>() < 0) fail(where, "delay_ms", "is not a number, 0 or more");

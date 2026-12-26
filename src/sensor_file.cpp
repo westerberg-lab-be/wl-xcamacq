@@ -17,8 +17,10 @@ namespace xspectator {
 namespace {
 
 using Json = nlohmann::json;
-constexpr const char* kKeys[] = {"name",        "gain",         "zeros_hz",  "poles_hz",  "delay_ms",
-                                 "band_low_hz", "band_high_hz", "volts_low", "volts_high"};
+constexpr const char* kKeys[] = {"name",        "gain",         "zeros_hz",  "poles_hz",
+                                 "delay_ms",    "delay_error_ms", "band_low_hz", "band_high_hz",
+                                 "volts_low",   "volts_high"};
+constexpr const char* kPairs = "pole_pairs_hz";  // may be left out
 
 [[noreturn]] void fail(const std::string& where, const std::string& key, const std::string& why) {
   throw SensorError(where + ": " + key + ": " + why, key);
@@ -39,7 +41,7 @@ SensorFacts load_sensor(const std::string& path) {
   for (const char* key : kKeys)
     if (!values.contains(key)) fail(path, key, "is missing");
   for (const auto& [key, value] : values.items())  // in the order of their bytes
-    if (std::find(std::begin(kKeys), std::end(kKeys), key) == std::end(kKeys)) fail(path, key, "is unknown");
+    if (key != kPairs && std::find(std::begin(kKeys), std::end(kKeys), key) == std::end(kKeys)) fail(path, key, "is unknown");
 
   const auto number = [&](const char* key) {
     const Json& v = values.at(key);
@@ -68,7 +70,18 @@ SensorFacts load_sensor(const std::string& path) {
   f.poles_hz = list("poles_hz");
   if (std::find(f.poles_hz.begin(), f.poles_hz.end(), 0.0) != f.poles_hz.end())
     fail(path, "poles_hz", "has a pole at 0 Hz: its output would never settle");
+  if (values.contains(kPairs)) {
+    const Json& pairs = values.at(kPairs);
+    const auto good = [](const Json& p) {
+      return p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number() && std::isfinite(p[0].get<double>()) &&
+             std::isfinite(p[1].get<double>()) && p[0].get<double>() < 0 && p[1].get<double>() > 0;
+    };
+    if (!pairs.is_array() || !std::all_of(pairs.begin(), pairs.end(), good))
+      fail(path, kPairs, "is not a list of [real below 0, imaginary above 0]");
+    for (const Json& p : pairs) f.pole_pairs_hz.push_back({p[0].get<double>(), p[1].get<double>()});
+  }
   f.delay_ms = number("delay_ms");
+  f.delay_error_ms = number("delay_error_ms");
   f.band_low_hz = number("band_low_hz");
   f.band_high_hz = number("band_high_hz");
   if (!(f.band_low_hz < f.band_high_hz)) fail(path, "band_high_hz", "is not above band_low_hz");

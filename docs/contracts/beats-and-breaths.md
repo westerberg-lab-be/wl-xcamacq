@@ -2,10 +2,9 @@
 
 How the pulse clip's and the breath probe's voltages become heartbeats and breaths (the plan:
 `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`; the design: `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`).
-This first part holds the channels, the sensor's file, "not measured" and the time code's test. How beats and breaths are
-found comes with the task that builds it.
 
-- **Its readings:** C++ `include/xspectator/daq.hpp` and `sensor.hpp`.
+- **Its readings:** C++ `include/xspectator/daq.hpp` and `sensor.hpp`; Python `wl_xspectator/bodyref.py`, the reference and the
+  judge, and `wl_xspectator/simbody.py`, the simulation. `tests/test_body.py` runs the rules.
 - **Simulation only.** No clip, no probe and no card has been measured, and none is ordered.
 
 ## The channels
@@ -21,8 +20,9 @@ is in no placed time. The sensor's own `delay_ms` is then taken off.
 ## The sensor's file
 
 `sensors/<name>.toml`, one for the pulse's sensor and one for the breath's, read by `load_sensor`. **Every number of a sensor
-comes from here**; none is in the code. Every key is required, and no other is allowed. **A key that is missing, unknown,
-negative or otherwise wrong is refused by name.** Every number is 0 or more, the voltages too.
+comes from here**; none is in the code. Every key but `pole_pairs_hz` is required, and no other is allowed. **A key that is
+missing, unknown, negative or otherwise wrong is refused by name.** Every number is 0 or more, the voltages too, but for the
+pairs' real parts.
 
 | Key | Holds |
 |---|---|
@@ -30,31 +30,29 @@ negative or otherwise wrong is refused by name.** Every number is 0 or more, the
 | `gain` | volts for one unit of what it feels, as the response below states it; above 0 |
 | `zeros_hz` | the circuit's zeros, real, Hz; may be empty |
 | `poles_hz` | its poles, real, Hz, each above 0; may be empty |
+| `pole_pairs_hz` | its complex poles, a list of `[real, imaginary]` in Hz, real below 0 and imaginary above 0, each for the pair real ± j imaginary; none if left out |
 | `delay_ms` | the constant delay from the sensor to the card's input, the box and its filter included |
-| `band_low_hz`, `band_high_hz` | the band in which the circuit is to be undone; low below high |
+| `delay_error_ms` | how well that delay is known: one standard deviation |
+| `band_low_hz`, `band_high_hz` | the band in which the circuit is to be undone; low below high, and 0 only for a circuit that passes a steady level |
 | `volts_low`, `volts_high` | where the sensor's output stops, as the card reads it; low below high |
 
 **The circuit's response** at f Hz, with j the imaginary unit:
 
     H(f) = gain x product over zeros z of (1 + jf / z) / product over poles p of (1 + jf / p)
+                / product over pairs [a, b] of (1 - jf / (a + jb)) (1 - jf / (a - jb))
 
 and for a zero at 0 Hz the factor is jf, f in Hz. So `gain` is the response at 0 Hz when no zero is there. `delay_ms` is not
 in H. The output's resting voltage is not in the file.
 
-**What it cannot say: a pair of complex poles.** The PulseSensor's schematic of 2012 (its maker's, read 2026-12-26) has one, at
--1.47 ± 2.32j Hz (COMPUTED). The nearest three real poles move the basic wave by 28 ms between 120 and 180 beats a minute
-where the schematic's circuit moves it by 50 ms, and at 90 a minute the two differ by 37 ms (COMPUTED). So a real clip of that
-kind cannot be undone from this file as it is.
-
 **The two examples,** `sensors/example-pulse.toml` and `sensors/example-breath.toml`, are for simulation and tests. **Nothing
-in them was measured**; each number says where it is from. The pulse's circuit is the three real poles above, not the
-PulseSensor's own.
+in them was measured**; each number says where it is from. The pulse's circuit is the PulseSensor's, COMPUTED from its maker's
+schematic of 2012 (read 2026-12-26): it moves the basic wave from 15 ms early at 120 beats a minute to 35 ms late at 180.
 
 ## Not measured
 
 The sync box sends -5.0 V for "not measured". **`PULSE` or `BREATH` at or below -4.90 V is not measured**; it is never a
-pulse or a breath. The card's range must therefore reach -5.0 V with room below it, as ±10 V does; a card's file with a
-narrower range is not refused for it.
+pulse or a breath. **A card's file that lists either, with a range that does not reach below -5.0 V, is refused** (`volts`), and so is one with
+`GROUND` anywhere but right before `PULSE` (`channels`).
 
 ## Whether the time code is running
 
@@ -76,3 +74,136 @@ of a frame. It reads no code.
 within 1 s of the box going off, it is at most 1000.
 
 **What it does not tell:** that the pulse's or the breath's own cable is in, or an open input whose hum swings more than 1 V.
+
+## Undoing the sensor
+
+1. **Averaging.** The card's samples are averaged in whole groups of G = `rate_hz` / 1000, which must be a whole number. Group g
+   holds the samples gG to gG + G - 1, numbered since the card was started, so lost blocks do not shift the groups. Its time is
+   the middle of its samples' times. From here on one step is 1 ms.
+2. **The target** T(f): 1 from `band_low_hz` to `band_high_hz`; (1 - cos(pi f / low)) / 2 below; (1 + cos(pi (f - high) / high))
+   / 2 from high to twice high; 0 above. With `band_low_hz` 0 there is nothing below.
+3. **The filter**, made once, at load. It has L = 2M + 1 numbers h(m), m from -M to M, made of waves under a window:
+   - w(m) = cos(pi m / (2 (M + 1)))^2, and s = 1000 / (2 (M + 1)) Hz;
+   - h(m) = w(m) x (sum over k = 0..K of a_k cos(2 pi k s m / 1000) + sum over k = 1..K of b_k sin(2 pi k s m / 1000)), with
+     K = ceil(2 high / s);
+   - least squares on the grid f_i = i s / 2, i = 0..ceil(8 high / s), of h(f) H(f) against T(f): with P = |H|^2 + 10^-4 x the
+     largest |H|^2 on the grid as the weight, A_ik the sum over m of cos(2 pi f_i m / 1000) times the k-th windowed cosine, solve
+     (A' P A + r I) a = A' Re(T H), r = 10^-12 x the trace of A' P A; the same with sines and Im(T H) for b. The 10^-4 keeps the
+     filter from raising noise where the circuit passes little;
+   - it is good when |h(f) H(f) - 1| is at most 0.05 at the 401 even places from low to high, both ends in.
+   M is the first good one of 50, 100, ..., 2000. **None good: the sensor is refused at load**, by `band_low_hz`; so is a circuit
+   with a zero at 0 Hz and a band from 0, or with more than one zero at 0 Hz.
+4. **The undone signal** y(n) = sum over m of h(m) x(n - m), known once group n + M has come; none unless all L groups are good.
+
+**The lower edge sets how late everything is found**, since M grows with 1 / `band_low_hz`. The pulse's M is 700 ms: its circuit
+passes no steady level, and a band from 1 Hz needs that. The breath probe's circuit does, so its band may start at 0, and M is
+200 ms; from 0.1 Hz it would be 7250 (COMPUTED), and is refused.
+
+## Finding beats and breaths
+
+**Settings,** each from the console, none with a default (`Settings`; the tests' values, ASSUMED but for the rates):
+
+| Setting | Pulse | Breath | |
+|---|---|---|---|
+| `slowest`, `fastest` | 90, 300 | 10, 90 | a minute; the longest interval is ceil(60000 / slowest) ms, the shortest floor(60000 / fastest) |
+| `rise_least` | 0.2 | 0.75 | a smaller rise is none: noise without a pulse. In the sensor's unit (wave heights, degrees) |
+| `jump` | 1.0 | 0.5 | how far beyond the usual the signal may go, in usual rises |
+| `quiet_ms` | 60 | 200 | the stretch before a foot whose noise is measured |
+| `barcode_quiet_ms` | 950 | 950 | above, "Whether the time code is running" |
+
+A **finder** looks for the rises of a signal v: for a beat and for `breath_out` v is y, for `breath_in` it is -y. "Usual" is
+the median of the last eight (of those there are, before eight).
+
+**Starting.** After a gap y is first watched for one longest interval. If its highest less its lowest is under `rise_least` it
+is `flat`, and the next interval is watched. Otherwise finders are made with half that range (at least `rise_least`) as the least
+rise, and the watched stretch itself is judged first, all at once; then sample by sample.
+
+**Each sample n**, for each finder in turn (`breath_in` first), v = v(n):
+1. v under the usual low less `jump` usual rises, or over the usual top plus as much: a **jump**, no pulse and no breath. Not
+   judged before a first rise is over.
+2. While a rise found is not over: keep the highest v. When v has fallen from it by more than the least rise, the rise is over: its
+   low, its top and their difference join the last eight (not for one too early, below), the least rise becomes half the usual one
+   (at least `rise_least`), and v is the new low. Nothing else for this sample. So the second wave of a pulse is no beat.
+3. v under the low: v is the new low, at n, and the steepest slope is 0. Nothing else.
+4. Otherwise the slope at n - 1 is (v(n) - v(n - 2)) / 2; the steepest since the low is kept with its place and value. None
+   while n - 2 lies before the stretch began.
+5. **A rise is found** when v is more than the least rise over the low, and this slope is under half the steepest.
+
+**Its foot** is where the tangent at the steepest place meets a level: place - (value there - level) / slope.
+- **A beat's and a `breath_out`'s** level is the low.
+- **A `breath_in`'s** level is that of the place where the fall sets in: going back from the steepest place, the first whose slope
+  is at most a quarter of the steepest, or the low's place. The low itself will not do: in the pause before a breath in the air
+  at the probe already cools a little, and the tangent met there is early (31 ms by the median in the simulation, against 1).
+- **A `breath_out` is told late,** by about 13 ms in the simulation, since the probe warms slowly while little air flows yet. One
+  `delay_ms` for both kinds cannot take that off, and the stated error does not hold it.
+
+**The foot against the last one of its kind:** less than the shortest interval after it, the rise is **too early**: not an event,
+and an interval outside the allowed rates. Otherwise it is an event, and its interval is outside when over the longest.
+
+**Two breaths in, or two out, in a row** mean that one was missed; the second carries `one_missed`. Beats never do.
+
+**The error stated** is sqrt(noise^2 + `delay_error_ms`^2). The noise is taken from the quiet stretch, the `quiet_ms` samples
+that end at floor(foot): with its own mean taken off it is held against the one before, and half the mean square of
+their difference is the noise's. So what is the same in every beat is not noise. With the usual one q of the last eight,
+the foot moves by sqrt(2 q) / slope: at the level and at the steepest place alike. A stretch that began before the
+watched one is left out. **It does not hold** what the method itself puts early or late, nor a probe that answers unlike its file.
+**The noise's part alone is too small**: were the delay known exactly, twice the stated error would hold 78 % of beats, 64 % of
+breaths in and 30 % of breaths out (six simulated sessions), since movement slower than the quiet stretch is not seen in it, and
+a breath out is late. `delay_error_ms` carries the rest, so **it may not be set to 0 or to a bench test's error alone.**
+
+**An event's time** is its foot's, less `delay_ms`. `found_s` is the time of the card's last sample it took, M ms after the
+sample n at which the rise was found, the sensor's delay not taken off.
+
+## Predicting
+
+After each event i of a kind its period p_i is the median of the last five intervals. Told from event i, the moment `phase` (0
+to below 1) after the event k on is foot_i + (k + phase) p_i.
+- `at(phase, after)` gives the first such moment after `after`, told from the last event. For the breath, of `breath_in`.
+- **Its error** is the root mean square of what the last ten that can be judged missed, at the same k and phase, together with
+  `delay_error_ms` as above. Between two feet the true phase is by even division, so a miss is (1 - phase) x the miss at k plus
+  phase x the miss at k + 1. None before ten can be judged; the first event after a gap has no period, and predicts nothing.
+- None more than 24 on (`AHEAD`), and none while not measured.
+- **An event's `next`** is `at(0, found)` of its own kind: the first still to come when the event is found. With M = 700 ms that is
+  the second to the fifth after it, not the one right after it, which is over by then; so the error is larger than for one beat.
+- **Phase 0 is the foot of the pulse at the ear, not the heart's contraction,** which comes earlier by a time that is not known
+  for our animals.
+
+## What is not measured, and why
+
+One reason is said for each sample that comes in. **The input's own come first**, in this order, for a group with any such
+sample: `card` (never came), `sentinel` (at or below -4.90 V, or no number), `no_barcode` (not alive as of the group's last
+sample), `clipped` (at or beyond `volts_low` or `volts_high`). Each is a gap: nothing is carried over it, and the filter needs L
+good groups after it.
+
+Then, of the undone signal:
+
+| Why | When |
+|---|---|
+| `flat` | no rise found for longer than the longest interval, by any one finder; or too little range at a start |
+| `unsteady` | three of a finder's last eight intervals outside the allowed rates; or a jump |
+| `starting` | fewer than eight events of each kind since the last gap |
+
+`flat` and `unsteady` are gaps too: the finders start afresh. Each is said until an event is found, then `starting` until each
+kind has eight; the eighth is sent. **A drop of juice** on the probe is a jump, and so `unsteady`, until eight breaths have come.
+
+`Span`s tell this for every sample from the first to the last, by when it came in, not by the time of what was wrong: `flat` and
+`unsteady` are said M ms and more after they began.
+
+## The simulation
+
+`wl_xspectator/simbody.py`. **No recording of a macaque's clip or probe was at hand.** No size was chosen to meet a limit.
+
+| From the research note | ASSUMED |
+|---|---|
+| heart 110 to 180 a minute, one jump to 200; breath 28 to 50 | the heart ±4 % with the breath; each beat ±2 %, each breath ±10 % |
+| the clip's circuit, its output's middle at 2.5 V, its end stops | a wave's shape: top 90 ms after its start, a notch, a second wave half as high |
+| the probe's time constant, 0.1 s | the air at the probe: 3 degrees, cooling with 30 ms, warming with 80 |
+| | heights ±20 % slowly, ±5 % each beat; drift of half a wave and half a degree over 20 s |
+| | small movement of 3 % always; bursts about once a minute, 0.5 to 2.5 s, of 0.15 to 0.75 wave heights RMS |
+| | noise 5 mV RMS a sample, hum 10 mV, a card of 16 bits; juice 3 degrees colder than the air, drying with 1.5 s |
+
+**The standard session** (`simbody.standard`; ten minutes, twenty seeds) holds all of these, and a drop of juice every 150 s. An
+event counts as found when one is sent within 100 ms of a beat or 300 ms of a breath, one for one; what is sent beyond that is
+false. Counted are all true ones but the first nine and, for breaths, those from a drop of juice to the ninth after the probe
+is dry, which the contract does not send. Movement excuses nothing. The sensors' true delays differ from their files by
+`delay_error_ms`, spread evenly over the seeds as a normal distribution.

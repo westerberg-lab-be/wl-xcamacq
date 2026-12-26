@@ -294,7 +294,7 @@ and is not known before the delay is measured.
 | `name` | the card's name |
 | `rate_hz` | samples a second, each channel; above 0 |
 | `volts` | `[least, most]`, the range it is set to, least below most |
-| `channels` | `MIC`, `MIC2`, `ACC` and `BARCODE_RAW`; `PULSE`, `BREATH`, either, both or neither; and `GROUND`, or not. Each at most once, in the order the card reads them, which is their order in a frame |
+| `channels` | `MIC`, `MIC2`, `ACC` and `BARCODE_RAW`; `PULSE`, `BREATH`, either, both or neither; and `GROUND`, right before `PULSE`, or not. Each at most once, in the order the card reads them, which is their order in a frame |
 | `delay_ms` | optional: from a block's last sample to its arrival here, once measured; 0 or more |
 
 The number listed, 4 to 7, is the card's **`width`**. `PULSE` and `BREATH` are `beats-and-breaths.md`'s. `GROUND` is a

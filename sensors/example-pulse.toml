@@ -1,24 +1,27 @@
 # AN EXAMPLE FOR SIMULATION AND TESTS. NOTHING IN THIS FILE WAS MEASURED.
 #
-# A pulse clip somewhat like the PulseSensor (docs/research/2026-12-25-devices-pulse-breath.md). Every key is required and
-# a key not listed here is refused by name (docs/contracts/beats-and-breaths.md, "The sensor's file").
+# A pulse clip like the PulseSensor (docs/research/2026-12-25-devices-pulse-breath.md). Every key but `pole_pairs_hz` is
+# required, and a key not listed here is refused by name (docs/contracts/beats-and-breaths.md, "The sensor's file").
 
 name = "example-pulse"
 
-# Volts for one height of the pulse wave, the wave drawn 1 high. ASSUMED.
-gain = 1.0
+# Volts for one height of the pulse wave, the wave drawn 1 high, at 1 Hz and were there no poles. ASSUMED.
+gain = 0.5
 
-# NOT THE PULSESENSOR'S OWN CIRCUIT. From its maker's schematic of 2012 (cdn.sparkfun.com, "PulseSensorAmpd - Schematic",
-# read 2026-12-26) that has, COMPUTED: a zero at 0 Hz, one far above the band, a pole at 5.51 Hz, and a complex pair of poles,
-# -1.47 +/- 2.32j Hz, which this file cannot say: it takes real poles only. These three are the nearest real ones (COMPUTED,
-# least squares from 1 to 15 Hz). They move the basic wave by 28 ms between 120 and 180 beats a minute, the schematic's
-# circuit by 50 ms.
+# The PulseSensor's own circuit, from its maker's schematic of 2012 (cdn.sparkfun.com, "PulseSensorAmpd - Schematic", read
+# 2026-12-26), COMPUTED: a zero at 0 Hz, one far above the band (left out here), a pole at 5.51 Hz, and a pair of complex
+# poles, -1.47 +/- 2.32j Hz. It moves the basic wave by 50 ms between 120 and 180 beats a minute. The version sold today may
+# differ, and its true circuit is measured first, with a flashing test light.
 zeros_hz = [0.0]
-poles_hz = [3.2, 3.2, 3.2]
+poles_hz = [5.51]
+pole_pairs_hz = [[-1.47, 2.32]]
 
 # The add-on board to this card: 1.26 ms, CALCULATED by wl-sync, no board exists
 # (docs/superpowers/specs/2026-12-25-sensor-suite-design.md, section 3). The clip's own is taken as 0. ASSUMED.
 delay_ms = 1.26
+
+# How well that delay is known, one standard deviation. ASSUMED.
+delay_error_ms = 5.0
 
 # From below the slowest heart allowed (90 a minute, 1.5 Hz) to three times the fastest (300 a minute, 5 Hz). ASSUMED.
 band_low_hz = 1.0

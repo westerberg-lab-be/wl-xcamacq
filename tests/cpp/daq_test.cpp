@@ -439,6 +439,25 @@ TEST(DaqFile, AMissingOrWrongKeyIsNamed) {
   EXPECT_EQ(load_daq((folder.path / "card.toml").string()).delay_ms, 1.5);
 }
 
+TEST(DaqFile, ACardWithThePulseOrTheBreathReachesBelowNotMeasured) {
+  Folder folder;
+  const auto key_of = [&](const std::string& low, const std::string& more) {
+    write_text(folder.path / "card.toml", "name = \"c\"\nrate_hz = 1000\nvolts = [" + low +
+                                              ", 5.0]\nchannels = [\"MIC\", \"MIC2\", \"ACC\", \"BARCODE_RAW\"" + more + "]\n");
+    try {
+      load_daq((folder.path / "card.toml").string());
+    } catch (const DaqError& e) {
+      return e.key();
+    }
+    return std::string("nothing");
+  };
+  for (const char* more : {", \"PULSE\"", ", \"BREATH\""}) {
+    EXPECT_EQ(key_of("-5.0", more), "volts") << more;
+    EXPECT_EQ(key_of("-5.1", more), "nothing") << more;
+  }
+  EXPECT_EQ(key_of("-5.0", ""), "nothing");
+}
+
 TEST(DaqFile, ACardHasTheFourAndAnyOfTheNew) {
   Folder folder;
   const auto facts = [&](const std::string& channels) {
@@ -472,6 +491,9 @@ TEST(DaqFile, ACardHasTheFourAndAnyOfTheNew) {
 
   EXPECT_EQ(key_of("[" + four + R"(, "PULSE", "PULSE"])"), "channels");
   EXPECT_EQ(key_of(R"(["GROUND", )" + four + R"(, "GROUND"])"), "channels");
+  EXPECT_EQ(key_of(R"(["GROUND", )" + four + R"(, "PULSE"])"), "channels");  // GROUND is there for the pulse
+  EXPECT_EQ(key_of(R"(["PULSE", "GROUND", )" + four + "]"), "channels");
+  EXPECT_EQ(key_of(R"([)" + four + R"(, "GROUND"])"), "channels");
   EXPECT_EQ(key_of(R"(["MIC", "MIC2", "ACC", "PULSE"])"), "channels");
   EXPECT_EQ(key_of("[" + four + R"(, "EKG"])"), "channels");
   EXPECT_EQ(key_of("[" + four + ", 4]"), "channels");

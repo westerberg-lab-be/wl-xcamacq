@@ -34,6 +34,8 @@ inline constexpr std::array<std::string_view, kChannels> kChannelNames = {"MIC",
                                                                           "PULSE", "BREATH"};
 /// A grounded input in the card's list, read before the pulse so that nothing leaks into it. No channel: used by nothing.
 inline constexpr std::string_view kGroundName = "GROUND";
+/// What the sync box sends on PULSE and BREATH for "not measured": the range of a card with either reaches below it.
+inline constexpr double kNotMeasuredV = -5.0;
 
 /// A card's file or a card's data file that cannot be used, or a card that cannot run. `key` names what was wrong.
 class DaqError : public std::runtime_error {

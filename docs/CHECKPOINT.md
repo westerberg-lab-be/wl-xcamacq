@@ -88,6 +88,8 @@ both again (below).
   turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).
 - **Done on `beats-and-breaths`: the beats and breaths plan's Task 1.** The card's PULSE and BREATH, a sensor's file (`sensors/`,
   `include/xspectator/sensor.hpp`) and the test for the time code (`docs/contracts/beats-and-breaths.md`). Card data files are version 2.
+- **Done on `beats-and-breaths`: its Task 2.** A simulated clip and probe (`wl_xspectator/simbody.py`) and the Python reference that finds beats
+  and breaths (`wl_xspectator/bodyref.py`), judged over twenty simulated sessions (`tests/test_body.py`). Next: the same in C++ (Task 3).
 - **Approved as a design: the sensor suite** (heartbeat, breath, force, heat camera, radar trial, day notes; `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`), with its bench
   tests (`2026-12-25-sensor-bench-tests.md` beside it). The parts are on the lab's order list, for the PI to order. Nothing goes on an animal before the PI approves its §5 as built.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.
@@ -106,7 +108,7 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
   to 9 are built and reviewed, in simulation. Next: a sketch of Task 10's row to the PI. Calibration and shape files, engines and batch-4 exports made before 2026-12-25 must be made again.
-- **Heartbeats and breaths** (XA-027): `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, approved, five tasks, in simulation. Task 1 is built.
+- **Heartbeats and breaths** (XA-027): `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, approved, five tasks, in simulation. Tasks 1 and 2 are built.
 - **The steel juice spout with the breath probe** (XA-029, WELFARE): a drawing for wl-xreward's check, then the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).

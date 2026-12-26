@@ -19,6 +19,10 @@
 // (docs/contracts/states.md), each step carries the states after its last set, judged against --usual's file, which
 // is --animal's; one that cannot be used is named on stderr and judging goes on without it. With --day, the usual is
 // saved at the end with this session added, unless its file could not be used. A test tool, never in a session.
+//
+//   xspectator_replay --sensor FILE                          what `load_sensor` reads, as one line of JSON
+//   xspectator_replay --barcode FILE --rate HZ --quiet-ms MS --out FILE
+//                     `BarcodeAlive` over a file of f32 volts: a u8 for each, alive as of it or not
 
 #include <cmath>
 #include <cstdint>
@@ -38,6 +42,7 @@
 #include "xspectator/head_fit.hpp"
 #include "xspectator/lines.hpp"
 #include "xspectator/message.hpp"
+#include "xspectator/sensor.hpp"
 #include "xspectator/signals.hpp"
 #include "xspectator/sound.hpp"
 #include "xspectator/states.hpp"
@@ -248,6 +253,37 @@ int run(std::map<std::string, std::string>& args) {
   return 0;
 }
 
+int say_sensor(const std::string& path) {
+  const SensorFacts f = load_sensor(path);
+  std::cout << nlohmann::json{{"name", f.name},
+                              {"gain", f.gain},
+                              {"zeros_hz", f.zeros_hz},
+                              {"poles_hz", f.poles_hz},
+                              {"pole_pairs_hz", f.pole_pairs_hz},
+                              {"delay_ms", f.delay_ms},
+                              {"delay_error_ms", f.delay_error_ms},
+                              {"band_low_hz", f.band_low_hz},
+                              {"band_high_hz", f.band_high_hz},
+                              {"volts_low", f.volts_low},
+                              {"volts_high", f.volts_high}}
+                   .dump()
+            << "\n";
+  return 0;
+}
+
+int say_barcode(std::map<std::string, std::string>& args) {
+  const std::vector<std::byte> bytes = bytes_of(args["--barcode"]);
+  BarcodeAlive code(std::stod(args["--rate"]), std::stod(args["--quiet-ms"]));
+  std::ofstream out(args["--out"], std::ios::binary);
+  const std::byte* p = bytes.data();
+  for (std::size_t i = 0; i < bytes.size() / sizeof(float); ++i) {
+    const auto v = take<float>(p);
+    code.block({&v, 1});
+    out.put(code.alive() ? 1 : 0);
+  }
+  return out ? 0 : 1;
+}
+
 int refused(const auto& e) {
   std::cerr << e.key() << "\n" << e.what() << "\n";
   return 2;
@@ -259,6 +295,8 @@ int main(int argc, char** argv) {
   std::map<std::string, std::string> args;
   for (int i = 1; i + 1 < argc; i += 2) args[argv[i]] = argv[i + 1];
   try {
+    if (args.count("--sensor")) return say_sensor(args["--sensor"]);
+    if (args.count("--barcode")) return say_barcode(args);
     return run(args);
   } catch (const SignalsError& e) {
     return refused(e);
@@ -269,6 +307,8 @@ int main(int argc, char** argv) {
   } catch (const HeadShapeError& e) {
     return refused(e);
   } catch (const HeadFitError& e) {
+    return refused(e);
+  } catch (const SensorError& e) {
     return refused(e);
   } catch (const std::exception& e) {
     std::cerr << "xspectator_replay: " << e.what() << "\n";

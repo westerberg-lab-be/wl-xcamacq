@@ -3,6 +3,7 @@
 // A pulse or breath sensor's file (`sensors/<name>.toml`), and whether the sync box's time code is running on the card's
 // BARCODE_RAW (docs/contracts/beats-and-breaths.md). Every number of a sensor comes from its file.
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
@@ -22,19 +23,22 @@ class SensorError : public std::runtime_error {
 };
 
 /// What a sensor's file says. Its circuit's response at f Hz, volts for one unit of what it feels, is
-///   gain x the product over zeros of (1 + jf / zero) / the product over poles of (1 + jf / pole),
+///   gain x the product over zeros of (1 + jf / zero) / the product over poles of (1 + jf / pole)
+///        / the product over pairs [a, b] of (1 - jf / (a + jb)) (1 - jf / (a - jb)),
 /// where a zero at 0 Hz gives the factor jf (f in Hz) instead.
 struct SensorFacts {
   std::string name;
   double gain = 0;                              ///< above 0
   std::vector<double> zeros_hz, poles_hz;       ///< real; zeros 0 or more, poles above 0; either may be empty
+  std::vector<std::array<double, 2>> pole_pairs_hz;  ///< [real below 0, imaginary above 0], each for the pair; none if left out
   double delay_ms = 0;                          ///< the constant delay from the sensor to the card's input, 0 or more
+  double delay_error_ms = 0;                    ///< how well that delay is known, one standard deviation, 0 or more
   double band_low_hz = 0, band_high_hz = 0;     ///< the band in which the circuit is to be undone, low below high
   double volts_low = 0, volts_high = 0;         ///< where its output stops, as the card reads it, low below high
   bool operator==(const SensorFacts&) const = default;
 };
 
-/// Reads `sensors/<name>.toml`. Every key is required; none defaults. Throws SensorError naming the file and the key that
+/// Reads `sensors/<name>.toml`. Every key but `pole_pairs_hz` is required; none defaults. Throws SensorError naming the file and the key that
 /// is missing, unknown, negative or otherwise wrong.
 SensorFacts load_sensor(const std::string& path);
 

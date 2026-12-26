@@ -112,6 +112,7 @@ PACKAGE = "wl_xspectator"
 #: See `mutate.mutate`'s docstring; these values are the ones the workflow used
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
+    "bodyref": "None",
     "calibrate": "None",
     "calibration": "None",
     "frames": "None",
@@ -128,6 +129,7 @@ RETURNS: dict[str, str] = {
     "poseref": "None",
     "rig": "None",
     "signalsref": "None",
+    "simbody": "None",
     "simhead": "None",
     "simrig": "None",
     "simsound": "None",

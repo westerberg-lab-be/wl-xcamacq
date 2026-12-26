@@ -72,6 +72,7 @@ class PageTable:
     run: int
     signals: tuple[SignalEntry, ...]
     cameras: tuple[PageCamera, ...]  # one a slot
+    head_still: str | None = None  # the first signal of kind `head_still`, in the signal file's order; None: there is none
 
 
 @dataclass(frozen=True)
@@ -189,6 +190,8 @@ def _table_document(table: PageTable) -> dict:
     for signal in table.signals:
         if signal.line not in LINES:
             raise PageFormatError(f"signal {signal.name!r}: line {signal.line!r}; one of {', '.join(LINES)}")
+    if table.head_still is not None and table.head_still not in [s.name for s in table.signals]:
+        raise PageFormatError(f"head_still is {table.head_still!r}; the name of one of the signals, or none")
     if len(table.cameras) != SLOTS:
         raise PageFormatError(f"cameras: {len(table.cameras)}, not {SLOTS}")
     cameras = []
@@ -203,7 +206,7 @@ def _table_document(table: PageTable) -> dict:
         raise PageFormatError("two cameras have one role")
     return {
         "v": VERSION, "kind": "table", "run": run, "step_ms": STEP_MS,
-        "signals": [{"name": s.name, "line": s.line} for s in table.signals],
+        "signals": [{"name": s.name, "line": s.line} for s in table.signals], "head_still": table.head_still,
         "states": list(STATES), "cameras": cameras,
     }
 
@@ -346,7 +349,7 @@ def _list(value: object, what: str, length: int | None = None) -> list:
 
 
 def _read_table(document: dict) -> PageTable:
-    _object(document, ("v", "kind", "run", "table_id", "step_ms", "signals", "states", "cameras"), "the table")
+    _object(document, ("v", "kind", "run", "table_id", "step_ms", "signals", "head_still", "states", "cameras"), "the table")
     if document["step_ms"] != STEP_MS:
         raise PageFormatError(f"step_ms is {document['step_ms']!r}, not {STEP_MS}")
     if document["states"] != list(STATES):
@@ -360,7 +363,7 @@ def _read_table(document: dict) -> PageTable:
         cameras.append(PageCamera(
             camera["role"], tuple(_list(camera["keypoints"], "keypoints")), tuple(_list(camera["floors"], "floors")),
         ))
-    table = PageTable(document["run"], signals, tuple(cameras))
+    table = PageTable(document["run"], signals, tuple(cameras), document["head_still"])
     if document["table_id"] != table_id(table):
         raise PageFormatError("table_id is not the table's CRC")
     return table

@@ -1,4 +1,4 @@
-# TEST DATA, NOT A LIST: the twelve signals of the mock-up's made-up session (tools/make_page_session.py), for the rig
+# TEST DATA, NOT A LIST: the thirteen signals of the mock-up's made-up session (tools/make_page_session.py), for the rig
 # beside it. Every place, threshold and band is made up. The rules: docs/contracts/signals.md.
 
 [sound]
@@ -10,6 +10,13 @@ band1_low_hz = 500.0
 band1_high_hz = 1200.0
 band2_low_hz = 60.0
 band2_high_hz = 400.0
+
+[head]  # no head is fitted here: the session makes one up
+likelihood_floor = 0.5
+point_px = 2.0
+points_least = 6
+far_off = 5.0
+rounds_most = 200
 
 [signal.tongue_out]
 kind = "seen"
@@ -111,3 +118,12 @@ feature = "shaking"
 above = -20.0
 on_after_ms = 50.0
 off_after_ms = 200.0
+
+[signal.head_still]  # 5 mm and 5 degrees over 500 ms: the PI's starting value
+kind = "head_still"
+within_mm = 5.0
+within_deg = 5.0
+for_ms = 500.0
+error_most = 1.0
+on_after_ms = 0.0
+off_after_ms = 0.0

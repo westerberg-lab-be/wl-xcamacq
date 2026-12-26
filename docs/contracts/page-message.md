@@ -6,7 +6,7 @@ states judged here, and where the head points. The camera program writes it; the
 (`signals-message.md`) is unchanged by it.
 
 **Version 2 replaces version 1, which is withdrawn:** no reader of it was built outside this repository, and a version 1
-message is refused. New: a fifth camera, the reasons 10 (blocked) and 11 (too rough), and `head` in each step.
+message is refused. No other program reads version 2 yet, so `head_still` came into its table (2026-12-26) with no new number. New: a fifth camera, the reasons 10 (blocked) and 11 (too rough), and `head` in each step.
 
 - **Who owns it:** this repository, until wl-xcon adopts it; a change is then made there first.
 - **Its readings:** Python `wl_xspectator/pagemsg.py` (the reference: `pack_table`, `pack_step`, `unpack`,
@@ -39,7 +39,7 @@ refuses a message that is not in this form: what it read, written again, must be
 Sent when the program opens, at every change and once a second.
 
     {"v":2,"kind":"table","run":R,"table_id":T,"step_ms":50,
-     "signals":[{"name":"licking","line":"confidence"}, ...],
+     "signals":[{"name":"licking","line":"confidence"}, ...],"head_still":"still",
      "states":["drowsy","restless","looking_away"],
      "cameras":[{"role":"face_l","keypoints":["eye_l", ...],"floors":[0.6, ...]}, ... ×5]}
 
@@ -49,6 +49,7 @@ Sent when the program opens, at every change and once a second.
 | `table_id` | below |
 | `step_ms` | 50 |
 | `signals` | at most 64, in the order of a step's rows. `line`: `"confidence"`, `"level"` or `"none"` |
+| `head_still` | the name of the first signal of kind `head_still` (`signals.md`), in the signal file's order, or `null` when there is none: the one a page takes "still or moving" from. A name that is none of `signals` is refused |
 | `states` | exactly these three, in the order of a step's states |
 | `cameras` | exactly five. At most 36 keypoints each; `floors` has one entry a keypoint: the highest floor of the signals that read it, `null` for none |
 
@@ -106,6 +107,8 @@ out**, that is `{"v":2,"kind":"table","run":R,"step_ms":50,...}`; where that CRC
   - `deg_error` is their **total** error, one standard deviation, each above 0: how far off the truth they may be. **It is the one a page
     shows.** `deg_noise` is the part of it that is new in each set, above 0 and never more than the total
     (`signals-message.md`). **An error or a noise that rounds to 0 is written `0.0001`:** never `0.0`, which would say "exact".
+  - No limit for the error is sent. A page calls a head "unsure" when `looking_away`'s `out` holds a source with why 11; on a rig where
+    `looking_away` is not set up it cannot, and "measured" stays right, since the error stands beside each angle.
   - `provisional` is true when the head shape is.
   - `side` is `"left"` or `"right"` (the animal's own) for a head turned away, and `null` for no side. It may be there with
     either state: a face is often lost by the turn, and then the side is told and no angle. It is the side of
@@ -172,9 +175,9 @@ the last step before the sets stop is not given. Its caller fills `run`, `table_
 
 | File | What |
 |---|---|
-| `table_example.json` | 12 signals, of each kind of line; floors with `null` among them; a camera with no keypoints |
-| `table_escapes.json` | names JSON must escape; a slash, which it must not; the largest `run` |
-| `table_numbers.json` | 64 signals |
+| `table_example.json` | 12 signals, of each kind of line, one of them `head_still`; floors with `null` among them; a camera with no keypoints |
+| `table_escapes.json` | names JSON must escape, `head_still` among them; a slash, which it must not; the largest `run` |
+| `table_numbers.json` | 64 signals, `head_still` `null` |
 | `step_example.json` | nothing holds; looking away not calibrated |
 | `step_every_why.json` | one signal for each why; a head too rough to say, its shape provisional |
 | `step_two_states.json` | drowsy and restless at once, with their sources |

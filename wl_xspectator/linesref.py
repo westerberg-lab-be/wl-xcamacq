@@ -79,7 +79,8 @@ def page_table(signal_set: SignalSet, table: message.Table, run: int) -> pagemsg
         n = len(camera.keypoints)
         cameras.append(pagemsg.PageCamera(camera.role, camera.keypoints, tuple(floors[at : at + n])))
         at += n
-    return pagemsg.PageTable(run, signals, tuple(cameras))
+    still = next((rule.name for rule in signal_set.rules if rule.kind == "head_still"), None)
+    return pagemsg.PageTable(run, signals, tuple(cameras), still)
 
 
 class Lines:

@@ -4,6 +4,11 @@
 **Changes** the design of 2026-12-16 in §4.5 (state warnings) and §6 (what the console shows: "always" and "session"),
 and the plan's Tasks 12 and 13. The setup page is not in it.
 
+**Added 2026-12-26 (PI),** from `docs/mockups/sketches/2026-12-26-*.png`: a fifth picture, face front; while the head is free, a drawn
+head in the eyes' place and a row each for its turn, nod and tilt; a click on a row's name zooms its axis; a checkbox hides a row, on
+this page only. The head's panel says whether it is still, by the signal the message's table names, and for how long as far back as the
+page's steps reach. Then the cameras no longer fit whole in a 1280 x 860 window (§2.2), as in the sketch, unless rows are hidden.
+
 Marks: **(PI)** decided in dialogs on 2026-12-24, on sketches with a drawn animal and made-up numbers. **[call]** mine,
 to correct while reading. ASSUMED: a starting number, a setting, not a measurement.
 

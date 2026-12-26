@@ -18,6 +18,7 @@ a.tab { cursor: default; }
 .legend { gap: 5px 14px; }
 .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
 .sw.on { background: #12a5a1; height: 5px; }
+.sw.band { background: linear-gradient(#55606f 0 5px, #faf8f3 5px 7px, #55606f 7px); }
 .ln { fill: none; stroke-width: 1.5; }
 .ln.conf { stroke: #faf8f3; } .ln.loud { stroke: #67b2ea; } .ln.thr { stroke: #8ea0bc; stroke-dasharray: 2 2; }
 .words { min-height: 18px; }
@@ -28,17 +29,32 @@ a.tab { cursor: default; }
 .gaps { flex: 1 1 0; font-size: 12px; line-height: 14px; min-width: 0; color: var(--warn); }
 
 /* the charts: names at the left, time at the right */
-.chartbox { display: grid; grid-template-columns: 118px minmax(0, 1fr); }
+.chartbox { display: grid; grid-template-columns: 150px minmax(0, 1fr); }
 .chartbox canvas { display: block; width: 100%; }
 .pick { cursor: pointer; }
 .lab { font-size: 11.5px; line-height: 19px; height: 19px; color: var(--muted); white-space: nowrap; }
 .lab.lit { color: var(--ink); height: 15px; line-height: 15px; }
 .strip { height: 15px; }
+.labels .lab { display: flex; align-items: flex-start; gap: 6px; position: relative; }
 .labels .lab.apart { margin-top: 5px; }
-.scroll { grid-column: 1 / -1; display: grid; grid-template-columns: 118px minmax(0, 1fr); margin-top: 7px; }
+.labels .lab.two { height: 30px; line-height: 15px; color: var(--ink); }
+.labels .lab.two + .lab.two { margin-top: 3px; }
+.labels .lab.open { height: 120px; color: var(--ink); }
+.lab input { appearance: none; flex: none; width: 11px; height: 11px; margin: 4px 0 0; border: 1px solid var(--slate); border-radius: 2px; background: var(--raised); cursor: pointer; }
+.lab.two input { margin-top: 2px; }
+.lab input:checked::before { content: ""; display: block; width: 9px; height: 9px; background: var(--muted); clip-path: polygon(12% 48%, 26% 34%, 42% 52%, 76% 14%, 90% 28%, 42% 82%); }
+.lab button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lab button:hover { color: var(--ink); text-decoration: underline; text-decoration-color: var(--slate); }
+.lab small { display: block; font-size: 10.5px; color: var(--muted); }
+.lab .top-end, .lab .low-end { position: absolute; right: 7px; font-size: 10.5px; line-height: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lab .top-end { top: 2px; } .lab .low-end { bottom: 2px; }
+.lab input:focus-visible, .lab button:focus-visible, #show-all:focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+.gone { display: flex; gap: 8px; margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--muted); white-space: nowrap; }
+#show-all { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-decoration: underline; cursor: pointer; }
+.scroll { grid-column: 1 / -1; display: grid; grid-template-columns: 150px minmax(0, 1fr); margin-top: 7px; }
 .scroll.many { overflow-y: auto; scrollbar-gutter: stable; }
 #minute .strip { width: calc(100% - var(--bar, 0px)); }
-#minute .marks, #minute .axis { margin-right: var(--bar, 0px); }
+#minute .marks, #minute .axis, #value-box { margin-right: var(--bar, 0px); }
 .marks { position: relative; height: 15px; }
 .marks span { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px; line-height: 14px; color: var(--muted); white-space: nowrap; }
 .axis { position: relative; height: 16px; margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--muted); }
@@ -54,12 +70,12 @@ a.tab { cursor: default; }
 
 /* the cameras: side by side at one height, whatever their shapes */
 #cameras.past { border-color: var(--ink); }
-.four, .faces { display: flex; gap: 8px; }
+.pictures, .faces { display: flex; gap: 8px; }
 .faces { gap: 6px; }
 .view { min-width: 0; }
 .cam { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 5px; overflow: hidden; background: var(--raised); color: inherit; font: inherit; }
 button.cam { cursor: pointer; }
-.cam img, .cam svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cam img, .cam svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; }
 .cam .nothing { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 2px; padding: 8px; text-align: center; font-size: 12.5px; line-height: 1.3; color: var(--warn); border: 1px dashed var(--warn); border-radius: 5px; background: var(--warn-soft); }
 .faces .nothing { font-size: 11px; padding: 3px; }
 .under { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding-top: 3px; font: 600 11px/1.3 var(--cond); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
@@ -80,3 +96,13 @@ dialog .top { margin-bottom: 8px; }
 .kv .warned { font-weight: 600; }
 .skin { fill: #55606f; } .iris { fill: #0f1725; } .eye .pupil.dark { fill: #030711; }
 .aside .panel .top { min-height: 22px; }
+
+/* the free head */
+.head-drawn { display: block; width: 100%; height: auto; border-radius: 5px; background: var(--raised); }
+.skull { fill: #55606f; } .ear { fill: #6f809a; } .brow { fill: #6f809a; } .muzzle { fill: #8ea0bc; } .hole { fill: #030711; }
+.mouth { fill: none; stroke: #030711; stroke-width: 2; }
+.way { fill: none; stroke: #12a5a1; stroke-width: 3.5; } .tip { fill: #12a5a1; }
+.nohead { fill: none; stroke: #e6a646; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.seen { text-align: center; font-size: 12px; }
+.quiet { color: var(--muted); }
+#head-note:empty { display: none; }

@@ -40,6 +40,7 @@ PageTable example_table() {
   t.signals.push_back({"either", LineKind::none});
   t.signals.push_back({"facing", LineKind::confidence});
   t.signals.push_back({"head_still", LineKind::confidence});
+  t.head_still = "head_still";
   t.cameras[0] = {"face_l", {"eye_l", "eye_r", "nose"}, {0.6, 0.6, std::nullopt}};
   t.cameras[1] = {"face_r", {"eye_l", "mouth_top"}, {0.9, 0.123456789}};
   t.cameras[2] = {"body_l", {"hand_l"}, {std::nullopt}};
@@ -52,6 +53,7 @@ PageTable escapes_table() {
   PageTable t;
   t.run = 0xFFFFFFFFu;
   t.signals.push_back({"signäl", LineKind::level});
+  t.head_still = "signäl";
   t.cameras[0] = {"face \"l\"", {"back\\slash", "a/b", "café", "→ arrow", "smile \U0001F600"},
                   std::vector<std::optional<double>>(5)};
   t.cameras[1] = {"côté", {"手"}, {0.5}};
@@ -312,6 +314,9 @@ TEST(PageMessage, RefusesWhatAReaderWould) {
   EXPECT_TRUE(refused_table([](PageTable& t) { t.signals[1].name = t.signals[0].name; }));
   EXPECT_TRUE(refused_table([](PageTable& t) { t.signals.resize(65, {"s", LineKind::none}); }));
   EXPECT_TRUE(refused_table([](PageTable& t) { t.signals[0].line = static_cast<LineKind>(3); }));
+  EXPECT_FALSE(refused_table([](PageTable& t) { t.head_still.reset(); }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.head_still = "another"; }));
+  EXPECT_TRUE(refused_table([](PageTable& t) { t.head_still = ""; }));
   EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[1].role = "face_l"; }));
   EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[0].floors.pop_back(); }));
   EXPECT_TRUE(refused_table([](PageTable& t) { t.cameras[0].keypoints[1] = "eye_l"; }));

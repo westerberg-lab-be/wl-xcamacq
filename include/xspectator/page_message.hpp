@@ -47,6 +47,7 @@ struct PageTable {
   std::uint32_t run = 0;
   std::vector<SignalEntry> signals;
   std::array<PageCamera, message::kSlots> cameras;
+  std::optional<std::string> head_still{};  // the first signal of kind `head_still`, in the file's order; none: there is none
 };
 
 struct PageSignal {

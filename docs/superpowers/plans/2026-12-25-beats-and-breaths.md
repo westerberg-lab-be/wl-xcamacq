@@ -159,5 +159,17 @@ A block's arrival alone placed its samples, so one block held up by 50 ms moved 
 
 - [ ] Failing tests for each limit and each restart, in C++ with a block's arrival made uneven (the reference has no blocks). See them fail. Implement. The contract's lines on lateness and the record are brought up to date, with the old numbers kept beside the new. Commit.
 
+### Task 7: A short break costs little (added 2026-12-26, after Task 5's numbers)
+
+After every break the finder waits for eight new events of each kind. For a restless animal that was most of the 14.6 % of the time with no pulse measured, and a drop of juice every few seconds, as a task gives, would leave no breath measured at all.
+
+- **What was usual is kept over a short break:** after `flat`, `unsteady`, `clipped`, `sentinel` or a gap of at most `keep_s` (settings; 30 s in the tests [ASSUMED]) the usual rises, intervals and noises of before are kept, for each kind. The first new rises are judged by them; **the second one in line with them, in height and in the interval between, is sent,** and `starting` ends. The first is not sent.
+- **Not in line** (either out of the bounds the finder already uses): the kept values are dropped and eight are waited for, as today. Longer breaks, a start, `lost()` and a clock not believed: as today.
+- The clip may have been put back differently: heights are therefore renewed as the new ones come, by the rule in place.
+
+**Limits, set before any result [call]:** every limit of the standard session holds, on the tests' seeds and on 20 not used before; false events in the restless session are no more than before Task 7 (2.24, 2.15 and 1.77 %); a clip that comes back at half or twice its height sends nothing false; C++ and Python agree as in Task 3. **Reported without a limit:** the share measured and found in the restless session, and for breaths with juice on the probe every 5, 10, 20 and 40 s.
+
+- [ ] Failing tests, in both languages, for each line. See them fail. Implement in the reference, then in C++. Contract, record (old numbers beside new), commit.
+
 ## What this does not do
 No sensor's true delay (bench test A), no heart rate from radar or cameras (XA-020, XA-021), no stimulus timed to a beat, no page line: the PI approved its look on 2026-12-26 (`docs/mockups/sketches/`), and it is built after this.

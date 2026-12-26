@@ -38,12 +38,14 @@
 <span><svg viewBox="0 0 16 16"><path class="ln conf" d="M0 10L5 5L10 9L16 4"/></svg>Confidence</span>
 <span><svg viewBox="0 0 16 16"><path class="ln loud" d="M0 10L5 5L10 9L16 4"/></svg>Loudness</span>
 <span><svg viewBox="0 0 16 16"><path class="ln thr" d="M0 8H16"/></svg>Threshold</span>
+<span id="value-key" hidden><i class="sw band"></i>Value, with twice its error</span>
 </div></div>
 <div class="chartbox" id="minute">
 <span></span><div class="marks" id="marks"></div>
 <span class="lab lit">State</span><canvas id="state" class="strip pick" role="img" aria-label="the state over the last minute"></canvas>
 <div class="scroll" id="scroll"><div class="labels" id="labels"></div><canvas id="rows" class="pick" role="img" aria-label="each signal over the last minute"></canvas></div>
-<span></span><div class="axis" id="axis"><span class="start">1 min ago</span><span class="mid">30 s</span><span class="end">now</span><b id="ago" hidden></b></div>
+<div class="scroll" id="value-box" hidden><div class="labels" id="value-labels"></div><canvas id="values" class="pick" role="img" aria-label="the head’s turn, nod and tilt over the last minute"></canvas></div>
+<div class="gone"><span id="hidden-count" role="status"></span><button id="show-all" hidden>Show all</button></div><div class="axis" id="axis"><span class="start">1 min ago</span><span class="mid">30 s</span><span class="end">now</span><b id="ago" hidden></b></div>
 </div>
 </section>
 
@@ -52,7 +54,7 @@
 <span class="sub" id="live-hint">hollow points: unsure · click one to enlarge</span>
 <span class="row" id="back-row" hidden><span class="pill neutral">Not live</span><button class="btn small" id="far-earlier" aria-label="30 s earlier"><i class="tri left"></i>30 s</button><button class="btn small" id="earlier"><i class="tri left"></i>Earlier</button><button class="btn small" id="later">Later<i class="tri right"></i></button><button class="btn small" id="far-later" aria-label="30 s later">30 s<i class="tri right"></i></button><button class="btn small primary" id="to-live">Back to live</button></span>
 </div>
-<div class="four" id="four"></div>
+<div class="pictures" id="pictures"></div>
 </section>
 
 <section class="panel glass" aria-label="Recording">
@@ -64,9 +66,19 @@
 </main>
 
 <aside class="aside">
-<section class="panel glass" aria-label="Eyes"><div class="top"><h2>Eyes</h2><span class="sub">drawn, made up</span></div>
+<section class="panel glass" id="eyes" aria-label="Eyes" hidden><div class="top"><h2>Eyes</h2><span class="sub">drawn, made up</span></div>
 <div class="eyebox"><div class="top"><h3>Left eye</h3><span class="pill ok">Precise</span></div><svg class="eye" viewBox="0 0 480 220" role="img" aria-label="the left eye"><rect class="skin" width="480" height="220"/><ellipse class="iris" cx="240" cy="110" rx="170" ry="88"/><ellipse class="pupil dark" cx="240" cy="110" rx="70" ry="58" stroke-width="4"/><circle class="p1" cx="234" cy="138" r="13" stroke-width="4"/></svg></div>
 <div class="eyebox"><div class="top"><h3>Right eye</h3><span class="pill ok">Precise</span></div><svg class="eye" viewBox="0 0 480 220" role="img" aria-label="the right eye"><rect class="skin" width="480" height="220"/><ellipse class="iris" cx="240" cy="110" rx="170" ry="88"/><ellipse class="pupil dark" cx="240" cy="110" rx="70" ry="58" stroke-width="4"/><circle class="p1" cx="234" cy="138" r="13" stroke-width="4"/></svg></div>
+</section>
+<section class="panel glass" id="head" aria-label="Head" hidden><div class="top"><h2>Head, free</h2><span class="pill neutral" id="head-pill"></span></div>
+<svg class="head-drawn" id="head-drawn" viewBox="0 0 220 200" role="img"></svg>
+<p class="sub seen">as the front camera sees it</p>
+<div class="kv"><span>Turn</span><span class="num" id="head-turn"></span></div>
+<div class="kv"><span>Nod</span><span class="num" id="head-nod"></span></div>
+<div class="kv"><span>Tilt</span><span class="num" id="head-tilt"></span></div>
+<div class="kv" id="head-still-line" hidden><span>Still</span><span class="num" id="head-still"></span></div>
+<p class="sub" id="head-note"></p>
+<p class="sub" id="head-shape" hidden>Shape from video: provisional</p>
 </section>
 <section class="panel glass" aria-label="Behavior"><h2>Behavior</h2>
 <div class="now small" id="side-chips"></div>

@@ -67,7 +67,7 @@ both again (below).
 - **Done on `head-tracking-1`: the head tracking plan's Task 1.** The signals message is version 2: five cameras (slot 4 the
   front face camera), "not due" and "blocked", and the head's place and angles.
 - **Done on `head-tracking-1`: the head tracking plan's Task 3.** The page message is version 2: five cameras, "blocked"
-  and "too rough", and the head's angles. The page to click through shows four pictures and no head until Task 10.
+  and "too rough", and the head's angles. Its pictures and head: Task 10, below.
 - **Done on `head-tracking-1`: the head tracking plan's Task 2.** The rig file says how often each camera is due (`every`) and
   whether the stereoscope is in; "not due" keeps signals, lines and states as they were, "blocked" is said as itself.
 - **Done on `head-tracking-4`: its Task 4.** One calibration file puts all cameras in one frame (`docs/contracts/calibration.md`,
@@ -83,6 +83,8 @@ both again (below).
   board (`docs/calibrating.md`, `board/example.toml`), tried on drawn pictures only. It needs the extra `calibrate` (OpenCV).
 - **Done on `head-tracking-1`: its Task 9.** A whole simulated session, boards to heads, against the truth (`tools/measure_head.py`,
   `tests/test_head_session.py`; the record: `docs/measurements/simulation/2026-12-25-head.md`). The stated errors hold there.
+- **Built on `page-head`: its Task 10, the head on the behavior page**, as the PI approved the sketch, with rows that zoom and rows that hide.
+  The page message's table names the signal that says whether the head is still.
 - **Done on `head-tracking-1`: the whole-build review's fixes to head tracking.** The head is sent with its total error and, beside it, the noise
   in it, which leaves the shape's own errors out (the PI, 2026-12-25). A third, the fit's error, is for comparing heads on other points; the calibration and the shape state their fixed errors. "Still" needs the head in every set. A side camera without a picture says nothing of a
   turned head. A print of the wrong size is refused as far as the marks can tell it (`docs/calibrating.md`).
@@ -115,8 +117,8 @@ TensorRT is not where its Ubuntu packages put it), then `ctest --test-dir build 
 - **The behavior page:** Tasks 1 to 5 of its plan are built, reviewed and approved by the PI as clicked through (XA-011). Task 6
   waits for the camera program and for the pictures' sign-in at wl.works (the plan's Task 6 says how it is to work).
 - **Head tracking** (XA-013) is approved, its design and its plan, `docs/superpowers/plans/2026-12-24-head-tracking.md`: Tasks 1
-  to 9 are built and reviewed, in simulation. Next: a sketch of Task 10's row to the PI. Calibration and shape files, engines and batch-4 exports made before 2026-12-25 must be made again.
-- **Heartbeats and breaths:** `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, all six tasks built, in simulation. Next: the whole-build review; then XA-036 to XA-040.
+  to 10 are built, reviewed and on `main` (2026-12-26), in simulation. Calibration and shape files, engines and batch-4 exports made before 2026-12-25 must be made again.
+- **Heartbeats and breaths:** `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`, Tasks 1 to 6 built, in simulation. Next: Task 7 (a short break costs little), then the whole-build review; then XA-036 to XA-040.
 - **The steel juice spout with the breath probe** (XA-029, WELFARE): a drawing for wl-xreward's check, then the PI.
 0. **The camera back end is approved (2026-12-24)** and lives in the private repository `wl-xpylon`. The order: wl-xgaze's
    XY-095, then Task 1 (`xcore`), then the way in, then the pylon part (XA-007).

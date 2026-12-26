@@ -259,8 +259,10 @@ PageTable page_table(const SignalSet& signals, const message::Table& table, std:
   PageTable out;
   out.run = run;
   const auto kinds = kinds_of(signals);
-  for (std::size_t r = 0; r < signals.rules.size(); ++r)
+  for (std::size_t r = 0; r < signals.rules.size(); ++r) {
     out.signals.push_back({signals.rules[r].name, kinds[r]});
+    if (signals.rules[r].kind == RuleKind::head_still && !out.head_still) out.head_still = signals.rules[r].name;
+  }
   std::vector<std::optional<double>> floors(signals.keypoints);
   for (const Rule& rule : signals.rules) {
     if (!reads_keypoints(rule.kind) || rule.pair) continue;

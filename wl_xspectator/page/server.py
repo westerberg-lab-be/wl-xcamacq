@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import parse_qsl
 
+from wl_xspectator.message import SLOTS
 from wl_xspectator.page import Settings
 from wl_xspectator.page.store import Store
 from wl_xspectator.pagemsg import PageTable, pack_step, pack_table
@@ -28,7 +29,7 @@ SOCKET_TIMEOUT_S = 10.0  # a connection that takes nothing, or asks nothing, thi
 REFUSE_S = 0.2  # how long a connection past the most is given to say its request, so that it hears the refusal
 BODY_MAX = 65536  # what comes with a request is read up to this, and thrown away
 
-_PICTURE = re.compile(r"/picture/([0-3])/([0-9]{1,16})\.jpg")
+_PICTURE = re.compile(rf"/picture/([0-{SLOTS - 1}])/([0-9]{{1,16}})\.jpg")
 _HOST = re.compile(r"(\[[0-9A-Fa-f:.]+\]|[^\[\]:@/\s]+)(:[0-9]+)?")
 _LAB_US = re.compile(r"[0-9]{1,16}")
 _LENGTH = re.compile(r"[0-9]{1,16}")

@@ -164,6 +164,14 @@ def test_a_picture_and_the_past_over_http(serve):
         assert request(server, path)[0] == 404, path
 
 
+def test_every_cameras_picture_is_served(serve):
+    server, store = serve()
+    store.add_message(m.pack_table(table()))
+    for slot in range(5):
+        store.add_picture(picture(slot=slot, number=12))
+        assert request(server, f"/picture/{slot}/12.jpg")[0] == 200, slot
+
+
 def test_nothing_but_get(serve):
     server, store = serve()
     for method in ("POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "BREW"):

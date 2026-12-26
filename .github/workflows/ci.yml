@@ -102,7 +102,7 @@ jobs:
     needs: mutation-map
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180  # part 2 took 115 minutes on 2026-12-26, and hit 120 on its next run with 30 of 46 done
     strategy:
       fail-fast: false
       matrix:

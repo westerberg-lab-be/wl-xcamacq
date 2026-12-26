@@ -77,8 +77,9 @@ def load_sensor(path: str | Path) -> SensorFacts:
     for key in (*_NUMBERS, *(key for key in _OUT if key in values)):
         if not _number(values[key]) or values[key] < 0:
             fail(key, "is not a number, 0 or more")
-    if values["gain"] == 0:
-        fail("gain", "is not above 0")
+    for key in ("gain", "delay_error_ms", "delay_out_error_ms"):
+        if values.get(key) == 0:
+            fail(key, "is not above 0")
     for key in _LISTS:
         if not isinstance(values[key], list) or not all(_number(v) and v >= 0 for v in values[key]):
             fail(key, "is not a list of numbers, 0 or more")

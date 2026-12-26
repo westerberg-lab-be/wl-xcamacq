@@ -40,6 +40,7 @@ SECONDS, BLOCK_MS = 60.0, 10
 # ---- What is found ---------------------------------------------------------------------------------------------------
 
 KNOWN, NEW = range(20), range(40, 60)  # the seeds the settings were chosen on (the test's), and seeds that were new for the first record
+BREAK_S = (30.0, 30.5)  # in the session that is timed
 UNUSED = range(80, 100)  # and seeds never drawn before `after_break` was chosen, on 40 to 79
 CHOSEN = range(40, 80)
 JUICE_S = (40, 20, 10, 5)
@@ -145,6 +146,10 @@ def _why_s(said: dict) -> np.ndarray:
     return held
 
 
+def _commit() -> str:
+    return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+
 def _run(job) -> list[tuple[str, int, dict]]:
     """One simulated session, given to C++ once for each way of arriving, or for each of `CHOICES`."""
     name, make, seed, ways = job
@@ -233,7 +238,7 @@ def _moved(even: list[dict], other: list[dict], how: str) -> str:
 
 
 def found_tables(machine: str) -> list[str]:
-    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
+    commit = _commit()
     ways = ("even", "uneven", "once", "uneven and once", "often", "card slow, uneven", "card fast, uneven")
     sorts = [("standard, the tests' seeds", simbody.standard, KNOWN, ("even",)), ("standard, new seeds", simbody.standard, NEW, ways),
              ("standard, unused seeds", simbody.standard, UNUSED, ("even",)),
@@ -369,19 +374,22 @@ def main() -> None:
         return
     lines = [f"# Simulation: how long `Body` takes a block ({datetime.date.today()})", "",
              f"**Not the rig's: {args.machine}, in ordinary use, on simulated signals.** Written by `tools/measure_body.py --runs "
-             f"{args.runs}`: {SECONDS:g} s in blocks of {BLOCK_MS} ms, each block's shortest time of {args.runs} runs. It says what the "
-             "work takes, not how late a busy machine is.", "",
-             "| Sensor | Card, samples a second | Median block, µs | Longest block, µs | It ends at, s |", "|---|---:|---:|---:|---:|"]
+             f"{args.runs}` at commit `{_commit()}`: {SECONDS:g} s in blocks of {BLOCK_MS} ms, each block's shortest time of {args.runs} runs. It says what the "
+             f"work takes, not how late a busy machine is. From {BREAK_S[0]:g} to {BREAK_S[1]:g} s the box says \"not measured\": a short break, after which the "
+             "finders of before it work beside the new ones.", "",
+             "| Sensor | Card, samples a second | Median block, µs | Longest block before the break, µs | It ends at, s | Longest after it, µs |",
+             "|---|---:|---:|---:|---:|---:|"]
     for rate in (2000.0, 50_000.0):
         card = replace(tb.CARD, rate_hz=rate)
-        body = tb._body(seconds=SECONDS, card=card)
+        body = tb._body(simbody.Script(events=(simbody.Event("sentinel", *BREAK_S),)), SECONDS, card=card)
         for channel, facts, settings in (("PULSE", tb.PULSE, tb.HEART), ("BREATH", tb.BREATH, tb.BREATHS)):
             with tempfile.TemporaryDirectory() as folder:
                 took = np.min([tb._cpp(Path(folder), channel, body.volts, (), facts, settings, card,
                                        round(rate * BLOCK_MS / 1000))["block_ns"] for _ in range(args.runs)], axis=0) / 1000
-            lines.append(f"| {channel} | {rate:g} | {np.median(took):.1f} | {took.max():.1f} | "
-                         f"{(took.argmax() + 1) * BLOCK_MS / 1000:.2f} |")
-    lines += ["", "The longest is a start: the watched stretch, 667 ms of the pulse and 4000 of the breath with the tests' settings, is "
+            before, after = (took[: round(BREAK_S[0] * 1000 / BLOCK_MS)], took[round(BREAK_S[1] * 1000 / BLOCK_MS) :])
+            lines.append(f"| {channel} | {rate:g} | {np.median(took):.1f} | {before.max():.1f} | "
+                         f"{(before.argmax() + 1) * BLOCK_MS / 1000:.2f} | {after.max():.1f} |")
+    lines += ["", "The longest before it is a start: the watched stretch, 667 ms of the pulse and 4000 of the breath with the tests' settings, is "
               "judged at once when it is whole, as the contract says."]
     args.out.write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

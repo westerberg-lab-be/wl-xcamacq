@@ -28,22 +28,25 @@ class SampleClock {
   std::int64_t place(const daq::Block& block) noexcept {
     if (block.first_sample < next_) restart();
     if (!running_) first_ = block.first_sample;
+    anew_ = false;
     next_ = block.first_sample + block.frames;
     const std::int64_t start = daq::sample_ns(block.first_sample - first_, rate_hz_);
     const std::int64_t end = daq::sample_ns(next_ - 1 - first_, rate_hz_);
     const std::int64_t seen = block.arrived_ns - delay_ns_ - end;  // where this block alone puts the count's start
     const std::int64_t most = least_ + (end - least_at_) / kDrift;  // from the least one on, and not block by block: no rounding adds up
     if (!running_) {
-      believe(seen, end, start);
+      anew(seen, end, start);
+    } else if (seen < most - kWrongNs) {
+      anew(seen, end, start);
     } else if (seen <= most) {
-      believe(seen, end, most - seen > kWrongNs ? start : unsure_from_);
+      believe(seen, end);
     } else {
       kept_ = most;
       if (seen - most <= kWrongNs) {
         late_ = 0;
       } else {
         if (late_++ == 0) late_from_ = start;
-        if (late_ >= kLateBlocks && end - late_from_ >= kSettleNs) believe(seen, end, start);
+        if (late_ >= kLateBlocks && end - late_from_ >= kSettleNs) anew(seen, end, start);
       }
     }
     running_ = true;
@@ -55,6 +58,10 @@ class SampleClock {
   std::int64_t time_of(double frame) const noexcept {
     return last_ns_ + std::llround((frame - static_cast<double>(next_ - 1)) * 1e9 / rate_hz_);
   }
+
+  /// Whether the last block's times are by a new belief, at a start or because the old one was wrong: they may lie before those of
+  /// the blocks ahead of it.
+  bool begins_anew() const noexcept { return anew_; }
 
   /// Whether at this frame the times have been believed for long enough.
   bool settled(std::uint64_t frame) const noexcept {
@@ -68,16 +75,20 @@ class SampleClock {
   }
 
  private:
-  void believe(std::int64_t seen, std::int64_t at, std::int64_t unsure_from) noexcept {
+  void believe(std::int64_t seen, std::int64_t at) noexcept {
     kept_ = least_ = seen;
     least_at_ = at;
-    unsure_from_ = unsure_from;
     late_ = 0;
+  }
+  void anew(std::int64_t seen, std::int64_t at, std::int64_t unsure_from) noexcept {
+    believe(seen, at);
+    unsure_from_ = unsure_from;
+    anew_ = true;
   }
 
   double rate_hz_;
   std::int64_t delay_ns_;
-  bool running_ = false;
+  bool running_ = false, anew_ = false;
   std::uint64_t first_ = 0, next_ = 0;  // the frame it counts from, and the one to come
   // By the count, ns since the first frame:
   std::int64_t least_at_ = 0, unsure_from_ = 0, late_from_ = 0;

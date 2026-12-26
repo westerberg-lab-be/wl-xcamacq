@@ -367,6 +367,82 @@ TEST(Body, ACountThatNoLongerFitsTheProgramsClockIsNotMeasuredForASecond) {
   EXPECT_GT(after.size(), 30U);
 }
 
+TEST(Body, AfterTheClockWasMendedTheNextBreathIsForetoldByTheNewTimes) {
+  // Every block 300 ms later for good, from each quarter of a breath: whichever kind is told first after it.
+  // Breaths of 3 s, so that in the second in which the clock is not believed there may be no breath in.
+  auto samples = session(100);
+  for (std::size_t i = 0; i < samples.size() / kWidth; ++i)
+    samples[i * kWidth + kBreath] =
+        static_cast<float>(2 + 1.5 * std::tanh(2 * std::sin(2 * std::numbers::pi * static_cast<double>(i) / kRate / 3)));
+  for (std::uint64_t from = 120'000; from < 126'000; from += 500) {
+    Body body(BodySensor::breath, card(), plain(), breaths());
+    Said said;
+    feed(body, samples, 0, from, 20, said);
+    std::int64_t in_ns = 0;
+    for (const BodyEvent& e : said.events)
+      if (e.kind == BodyKind::breath_in) in_ns = e.time_ns;
+    std::size_t asked = 0;
+    for (std::uint64_t at = from; at < 200'000; at += 20) {
+      daq::Block b = cut(samples, at, at + 20);
+      b.arrived_ns += 300'000'000;
+      body.block(b);
+      if (at < from + 2'000) continue;  // not noticed yet
+      if (const auto next = body.at(0, b.arrived_ns)) {
+        ++asked;
+        const double off = std::remainder(static_cast<double>(next->time_ns - 300'000'000 - in_ns), 3e9);
+        ASSERT_NEAR(off, 0, 2e6) << "asked at " << b.arrived_ns << ", from " << from;
+      }
+    }
+    EXPECT_GT(asked, 1000U);
+  }
+}
+
+TEST(Body, AProgramsClockThatIsSetBackIsFollowed) {
+  constexpr std::int64_t kBack = 60'000'000'000;
+  const auto samples = session(80);
+  for (const std::uint64_t frames : {20U, 33U, 8000U}) {  // also a clock set within a millisecond of samples
+    for (const bool lost : {false, true}) {
+      Body body(BodySensor::pulse, card(), plain(), heart());
+      Said said;
+      const std::uint64_t set = 40'000 / frames * frames;
+      feed(body, samples, 0, set, frames, said);
+      ASSERT_EQ(body.why(), BodyWhy::none);
+      if (lost) body.lost();
+      const std::int64_t beat = said.events.back().time_ns, set_ns = static_cast<std::int64_t>(set) * kFrameNs - kBack;
+      std::int64_t last = set_ns;
+      std::size_t told = 0, changes = 0;
+      for (std::uint64_t at = set; at + frames <= 120'000; at += frames) {
+        daq::Block b = cut(samples, at, at + frames);
+        b.arrived_ns -= kBack;
+        for (const BodyEvent& e : body.block(b)) {
+          ++told;
+          EXPECT_NEAR(std::remainder(static_cast<double>(e.time_ns + kBack - beat), 5e8), 0, 1e4);
+          EXPECT_GT(e.found_ns, e.time_ns);
+          EXPECT_LT(e.found_ns, e.time_ns + 400'000'000);
+          EXPECT_GE(e.found_ns, last);  // within the stretch they do not go back
+          last = e.found_ns;
+          ASSERT_TRUE(e.next_ns || (lost && told < 12));
+          if (e.next_ns) {
+            EXPECT_LT(*e.next_ns, e.found_ns + 510'000'000);
+          }
+        }
+        std::int64_t since = set_ns;
+        for (const BodyChange& c : body.changes()) {
+          ++changes;
+          EXPECT_GE(c.time_ns, since);
+          EXPECT_LE(c.time_ns, b.arrived_ns);
+          since = c.time_ns;
+        }
+      }
+      EXPECT_GT(told, 60U);
+      EXPECT_EQ(changes, 2U);  // starting, and none
+      const std::int64_t end = 120'000 / frames * frames * kFrameNs - kBack;
+      EXPECT_TRUE(body.at(0, end));
+      EXPECT_FALSE(body.at(0, end + 700'000'000));  // a card that stops is seen
+    }
+  }
+}
+
 TEST(Body, WithoutTheCardsDelayTheTimesAreArrivals) {
   daq::DaqFacts c = card();
   c.delay_ms.reset();

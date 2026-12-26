@@ -84,9 +84,9 @@ SensorFacts load_sensor(const std::string& path) {
     for (const Json& p : pairs) f.pole_pairs_hz.push_back({p[0].get<double>(), p[1].get<double>()});
   }
   f.delay_ms = number("delay_ms");
-  f.delay_error_ms = number("delay_error_ms");
+  f.delay_error_ms = above_0("delay_error_ms");
   if (values.contains(kDelayOut)) f.delay_out_ms = number(kDelayOut);
-  if (values.contains(kDelayOutError)) f.delay_out_error_ms = number(kDelayOutError);
+  if (values.contains(kDelayOutError)) f.delay_out_error_ms = above_0(kDelayOutError);
   f.band_low_hz = number("band_low_hz");
   f.band_high_hz = number("band_high_hz");
   if (!(f.band_low_hz < f.band_high_hz)) fail(path, "band_high_hz", "is not above band_low_hz");

@@ -28,7 +28,8 @@
 //                     {"sensor": "pulse" or "breath", "daq": path, "facts": the sensor's file, "settings": {...}, "gaps":
 //                     [[from, before], ...] frames that never came, "at": [[phase, after_ns], ...] asked at the end}.
 //                     Writes a JSON object: "events", "changes", "halves" (`at(0.5, found_ns)` after each block that ended
-//                     with an event of the first kind), "at", "taps", and "block_ns", how long `block` took for each.
+//                     with an event of the first kind), "asked" ([the block's last frame, `at(0, ...)`, `at(0.5, ...)` as of it] after
+//                     each block that gave an event or a change), "at", "taps", and "block_ns", how long `block` took for each.
 //                     With "save": {"path", "sensor_file", "run", "opened_ns", "lab": [program_ns, lab_ns, error_ns, rig_clock]},
 //                     it also writes that `body.bin` as a session would: the state before the first block, then what each gave.
 //   xspectator_replay --body-messages FILE --out FILE
@@ -339,7 +340,7 @@ int say_body(std::map<std::string, std::string>& args) {
   const std::size_t width = card.facts().width();
   const bool pulse = ask.at("sensor").get<std::string>() == "pulse";
   Body body(pulse ? BodySensor::pulse : BodySensor::breath, card.facts(), f, settings);
-  json events = json::array(), changes = json::array(), halves = json::array(), at = json::array(), took = json::array();
+  json events = json::array(), changes = json::array(), halves = json::array(), asked = json::array(), at = json::array(), took = json::array();
   const auto predicted = [](const std::optional<Predicted>& p) {
     return p ? json{p->time_ns, p->error_ms} : json(nullptr);
   };
@@ -361,6 +362,7 @@ int say_body(std::map<std::string, std::string>& args) {
            both.at(3).get<bool>()};
     keep(teller->state(body.why(), save.at("opened_ns").get<std::int64_t>(), lab));
   }
+  const std::int64_t lag_ns = daq::ns_of_ms(card.facts().delay_ms.value_or(0));
   const auto feed = [&](const daq::Block& b) {
     const auto start = std::chrono::steady_clock::now();
     const auto found = body.block(b);
@@ -372,6 +374,9 @@ int say_body(std::map<std::string, std::string>& args) {
     if (!found.empty() && found.back().kind != BodyKind::breath_out)
       halves.push_back(predicted(body.at(0.5, found.back().found_ns)));
     for (const BodyChange& c : body.changes()) changes.push_back({static_cast<int>(c.why), c.time_ns});
+    if (!found.empty() || !body.changes().empty())
+      asked.push_back({b.first_sample + b.frames - 1, predicted(body.at(0, b.arrived_ns - lag_ns)),
+                       predicted(body.at(0.5, b.arrived_ns - lag_ns))});
     if (teller) teller->tell(found, body.changes(), lab, keep);
   };
   for (;;) {
@@ -400,7 +405,7 @@ int say_body(std::map<std::string, std::string>& args) {
     }
   }
   for (const auto& one : ask.at("at")) at.push_back(predicted(body.at(one.at(0).get<double>(), one.at(1).get<std::int64_t>())));
-  std::ofstream(args["--out"]) << json{{"events", events}, {"changes", changes}, {"halves", halves}, {"at", at},
+  std::ofstream(args["--out"]) << json{{"events", events}, {"changes", changes}, {"halves", halves}, {"asked", asked}, {"at", at},
                                        {"taps", undo(f, settings.wait_ms).taps}, {"block_ns", took}};
   if (kept && !kept->close()) throw std::runtime_error(kept->error());
   return 0;

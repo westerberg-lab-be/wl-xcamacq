@@ -352,7 +352,6 @@ class Finder {
   const double delay_error_ms;
   std::uint64_t count = 0;       // the rises that counted since the last gap
   std::int64_t counted_at = 0;   // where the last of them was found
-  std::int64_t foot_ns = 0;      // the last foot's time, the sensor's delay taken off
 
  private:
   struct Foot {
@@ -546,11 +545,18 @@ struct Body::State {
     }
     next_frame = first + b.frames;
     const std::int64_t end_ns = clock.place(b);
+    const auto time_of_its = [&](std::uint32_t i) {
+      return end_ns - static_cast<std::int64_t>(std::floor(static_cast<double>(b.frames - 1 - i) * 1e9 / rate_hz));
+    };
+    if (clock.begins_anew()) {  // the only place where the times may go back
+      any = false;
+      if (in_group > 0) group_ns = time_of_its(0);
+    }
     if (!clock.settled(first)) seeking = measured = false;  // over such a break nothing usual is kept
     if (why == BodyWhy::none && !clock.settled(first))  // the times of late were wrong: not measured until they are believed
-      say(BodyWhy::starting, last_ns + static_cast<std::int64_t>(1e9 / rate_hz));
+      say(BodyWhy::starting, time_of_its(0));
     for (std::uint32_t i = 0; i < b.frames; ++i) {
-      std::int64_t placed = end_ns - static_cast<std::int64_t>(std::floor(static_cast<double>(b.frames - 1 - i) * 1e9 / rate_hz));
+      std::int64_t placed = time_of_its(i);
       if (any) placed = std::max(placed, last_ns + 1);  // never back
       any = true;
       last_ns = placed;
@@ -764,7 +770,6 @@ struct Body::State {
   BodyWhy counted(Finder& f, std::int64_t found_ns) noexcept {
     const bool missed = before == f.kind && finders.size() > 1;
     before = f.kind;
-    f.foot_ns = time_of(f.foot()) - f.delay_ns;
     for (const Finder& one : finders)
       if (!in_line && one.count < kLast) return BodyWhy::starting;
     if (!clock.settled(frame_number)) return BodyWhy::starting;
@@ -774,7 +779,7 @@ struct Body::State {
       BodyEvent& e = events[event_count++];
       e.kind = f.kind;
       e.number = sent[static_cast<std::size_t>(f.kind) - 1]++;
-      e.time_ns = f.foot_ns;
+      e.time_ns = foot_ns(f);
       e.found_ns = found_ns;
       e.error_ms = static_cast<float>(std::hypot(f.noise_ms(), f.delay_error_ms));
       const std::optional<Predicted> next = at(f, 0, found_ns);
@@ -792,14 +797,17 @@ struct Body::State {
     return clock.time_of(stretch_frame + n * group);
   }
 
+  /// The time of its last foot, the sensor's delay taken off. Never kept: the clock may be mended after the foot was found.
+  std::int64_t foot_ns(const Finder& f) const noexcept { return time_of(f.foot()) - f.delay_ns; }
+
   std::optional<Predicted> at(const Finder& f, double phase, std::int64_t after_ns) const noexcept {
-    // From the foot's own time: its delay is taken off already.
-    const double after = after_ns <= f.foot_ns ? (after_ns < f.foot_ns ? -1.0 : 0.0)
-                                               : static_cast<double>(static_cast<std::uint64_t>(after_ns) -
-                                                                     static_cast<std::uint64_t>(f.foot_ns)) / kStepNs;
+    const std::int64_t foot = foot_ns(f);
+    const double after = after_ns <= foot ? (after_ns < foot ? -1.0 : 0.0)
+                                          : static_cast<double>(static_cast<std::uint64_t>(after_ns) -
+                                                                static_cast<std::uint64_t>(foot)) / kStepNs;
     const auto moment = f.at(phase, after);
     if (!moment) return std::nullopt;
-    return Predicted{std::max<std::int64_t>(f.foot_ns + std::llround(moment->after_foot * kStepNs), after_ns + 1),  // rounding
+    return Predicted{std::max<std::int64_t>(foot + std::llround(moment->after_foot * kStepNs), after_ns + 1),  // rounding
                      static_cast<float>(std::hypot(moment->missed * 1000 / kBodyStepHz, f.delay_error_ms))};
   }
 

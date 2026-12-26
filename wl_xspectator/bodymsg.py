@@ -230,7 +230,7 @@ def _read_header(data: bytes, path) -> tuple[tuple[SensorFile, ...], int]:
     try:
         sensors = tuple(_sensor(e) for e in json.loads(body)["sensors"])
         same = _header_json(sensors) == body
-    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError) as e:
         raise FormatError(f"{path}: the header's JSON is not the contract's: {e}") from None
     _require(same, f"{path}: the header's JSON is not in its canonical form")
     return sensors, _FILE.size + size

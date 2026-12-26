@@ -24,8 +24,8 @@ early. So **the least late block is believed, and one that is held up moves noth
 - For each block, o = its arrival, less the card's stated `delay_ms`, less its last frame's number / `rate_hz`. The offset believed is
   **the least o seen, let grow by 100 ppm** of the time counted since that least one, since two clocks may run apart by so much (ASSUMED; the
   card's sheet is to say). A frame lies at its number / `rate_hz` plus that offset.
-- **An event's time is worked out when it is told,** by what is known then, so blocks that came after its foot mend it too. The times of
-  the samples themselves (`found`, a change's) are those of when they came, and never go back.
+- **An event's time is worked out when it is told,** by what is known then, so blocks that came after its foot mend it too. A moment
+  predicted later (`at`) counts from the foot's time as known then. The times of the samples themselves (`found`, a change's) are those of when they came.
 - **Frames that never came change nothing.** `lost()`, or a block whose first frame's number is lower than expected, starts it afresh.
 - **It is not believed at once.** In the first second counted since a start the least late block may not have come yet. No event is told in
   it: it is `starting`. With the tests' settings the finder itself needs longer.
@@ -34,6 +34,9 @@ early. So **the least late block is believed, and one that is held up moves noth
   is believed; and when one comes more than 5 ms earlier than believed, all before it were late. After either it is
   `starting` until a second has been counted since that block. Events told before it was noticed keep their wrong times, for a second or a little more. The
   5 ms, the ten and the second are ASSUMED.
+- **Times go back only where the clock starts afresh or is believed anew,** and there by as much as it takes: when the program's clock was set back a minute, the first
+  block after it is a minute earlier, and so are `found`, the changes and the events from it on. Between two such places the samples' times never go back; an offset up to
+  5 ms smaller than believed holds them still for that long. Until the first block after the clock was set, nothing can show that it was.
 - **What the stated error holds of it: nothing.** With blocks 0 to 5 ms late what is left is some tenths of a ms
   (`docs/measurements/simulation/2026-12-26-beats-and-breaths.md`), small beside `delay_error_ms`. Not seen here: lateness that every block shares, which belongs in `delay_ms`; up to 5 ms of it that comes later;
   and a card whose blocks are longer than a tenth of a second, so that few of them come in the first second.
@@ -54,7 +57,7 @@ pairs' real parts.
 | `poles_hz` | its poles, real, Hz, each above 0; may be empty |
 | `pole_pairs_hz` | its complex poles, a list of `[real, imaginary]` in Hz, real below 0 and imaginary above 0, each for the pair real ± j imaginary; none if left out |
 | `delay_ms` | the constant delay from the sensor to the card's input, the box and its filter included |
-| `delay_error_ms` | the whole scatter of the found times against a trusted sensor's, on the animal: one standard deviation. Not how well the delay alone is known |
+| `delay_error_ms` | above 0: the whole scatter of the found times against a trusted sensor's, on the animal: one standard deviation. Not how well the delay alone is known |
 | `delay_out_ms`, `delay_out_error_ms` | the same two for a breath out; each, if left out, is that of a breath in. A pulse's are used by nothing |
 | `band_low_hz`, `band_high_hz` | the band in which the circuit is to be undone; low below high, and 0 only for a circuit that passes a steady level |
 | `volts_low`, `volts_high` | where the sensor's output stops, as the card reads it; low below high |
@@ -143,7 +146,8 @@ at 200 it looks 150 back.
 | `after_break` | 4 | 2 | which event in line with it is then the first sent, 2 to 8; 8: nothing is kept |
 
 **What bounds the memory:** `slowest` is at least 1 a minute, `fastest` at most 1000, `wait_ms` and `barcode_quiet_ms` at most
-2000. `quiet_ms` is at most the shortest interval, or eight events could have no noise to state an error from. Others are refused by name.
+2000. `quiet_ms` is at most the shortest interval, or eight events could have no noise to state an error from; under 2 ms it is taken as 2, since one
+sample has no scatter. Others are refused by name.
 
 A **finder** looks for the rises of a signal v: for a beat and for `breath_out` v is y, for `breath_in` it is -y. "Usual" is
 the median of the last eight (of those there are, before eight).
@@ -184,7 +188,7 @@ watched one is left out. **It does not hold** what the method itself puts early 
 **The noise's part alone is too small**: were the delay known exactly, twice the stated error would hold 69 % of beats, 64 % of
 breaths in and 30 % of breaths out (six simulated sessions), since movement slower than the quiet stretch is not seen in it, and
 a breath out is late. **The stated error stands on
-`delay_error_ms`**, which carries the rest: it may not be 0, nor a bench test's error alone.
+`delay_error_ms`**, which carries the rest: 0 is refused, for a breath out too, and a bench test's error alone is too little.
 
 **An event's time** is its foot's, less `delay_ms` (a breath out's, less its own). `found_s` is the time of the card's last
 sample it took, `wait_ms` after the sample n at which the rise was found, the sensor's delay not taken off. A rise is told when it is

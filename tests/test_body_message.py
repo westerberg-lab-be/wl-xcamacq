@@ -238,7 +238,7 @@ def test_a_damaged_file_is_refused(tmp_path):
     with pytest.raises(b.FormatError, match="does not start"):
         b.read(path)
     body = whole[16:start]
-    for other in (body.replace(b":", b": ", 1), body.replace(b'"number":4', b'"number":5'), b"[]", b"{", b'{"sensors":[1]}',
+    for other in (body.replace(b":", b": ", 1), body.replace(b'"number":4', b'"number":5'), b"[]", b"{", b'{"sensors":' + b"[" * 100_000, b'{"sensors":[1]}',
                   body.replace(b'"file":"breath.toml"', b'"file":7'), body.replace(b"breath.toml", b"a/breath.toml"),
                   body.replace(b'"wait_ms":100', b'"wait_ms":100.0'), body.replace(b'"wait_ms":100', b'"wait_ms":2001'),
                   body.replace(b'"wait_ms":100', b'"wait_ms":"100"'), body.replace(b'"wait_ms":100', b'"wait_ms":true'),

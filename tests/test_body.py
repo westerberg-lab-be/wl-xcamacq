@@ -54,15 +54,38 @@ NEAR_NS = 50_000  # C++ within 0.05 ms of Python: the plan's limit
 
 
 class Foretold(bodyref.BodyRef):
-    """The judge, which also keeps what it would answer to `at(0.5)` whenever it finds an event."""
+    """The judge, which also keeps what it would answer to `at(0)` and `at(0.5)` after each event and each change of what is
+    said, breaths out included: `asked`, by the millisecond. And `halves`, each event's kind and what its own finder says of
+    half way on."""
+
+    def __init__(self, *args):
+        self.asked: dict[int, tuple] = {}
+        self.halves: list[tuple] = []
+        super().__init__(*args)
 
     def _counted(self, finder, now):
-        if not hasattr(self, "halves"):
-            self.halves = []
         before = len(self.events)
         super()._counted(finder, now)
+        self._ask(now)
         if len(self.events) > before:
             self.halves.append((finder.kind, self._at(finder, 0.5, self.events[-1].found_s)))
+
+    def _say(self, at, why):
+        super()._say(at, why)
+        self._ask(at)
+
+    def _ask(self, now):
+        found_s = ((now + 1) * self.group - 1) / self.rate
+        self.asked[now] = tuple(self._at(self.finders[0], phase, found_s) if self.changes[-1][1] is Why.NONE else None
+                                for phase in (0.0, 0.5))
+
+
+def assert_foretells_the_same(said: dict, run: Foretold) -> None:
+    """`at` in C++ after each block that told something, blocks of a millisecond at most, is what Python's was then."""
+    assert len(said["asked"]) >= len({e.found_s for e in run.events})
+    for frame, *got in said["asked"]:
+        want = run.asked.get((frame + 1) // run.group - 1, (None, None))
+        assert all(map(_same_moment, got, want)), (frame, got, want)
 
 
 def _cpp(folder: Path, channel, volts, gaps, facts, settings, card=CARD, block_frames=40, lag_ns=0, at=(), **more) -> dict:
@@ -117,9 +140,11 @@ def assert_same(said: dict, run: bodyref.BodyRef) -> float:
 
 def _judged(channel, volts, gaps, facts, settings, card=CARD) -> bodyref.BodyRef:
     """What Python says of a session; and C++ must say the same, of every one that a test asks about."""
-    run = bodyref.BodyRef(volts[channel], card.rate_hz, facts, settings, volts["BARCODE_RAW"], gaps)
+    run = Foretold(volts[channel], card.rate_hz, facts, settings, volts["BARCODE_RAW"], gaps)
     with tempfile.TemporaryDirectory() as folder:
-        assert_same(_cpp(Path(folder), channel, volts, gaps, facts, settings, card), run)
+        said = _cpp(Path(folder), channel, volts, gaps, facts, settings, card, block_frames=run.group)
+    assert_same(said, run)
+    assert_foretells_the_same(said, run)
     return run
 
 
@@ -168,7 +193,7 @@ KEYS = ("name", "gain", "zeros_hz", "poles_hz", "delay_ms", "delay_error_ms", "b
     ("gain", "nan"), ("gain", "true"), ("poles_hz", "[0]"), ("poles_hz", "3"), ("zeros_hz", "[1, -1]"), ("delay_error_ms", "inf"),
     ("band_high_hz", "1"), ("volts_high", "0.3"), ("pole_pairs_hz", "[[1.5, 2]]"), ("pole_pairs_hz", "[[-1.5, 0]]"),
     ("pole_pairs_hz", "[[-1.5]]"), ("pole_pairs_hz", "[-1.5, 2]"), ("pole_pairs_hz", "[[-1.5, inf]]"), ("delay_out_ms", "-1"),
-    ("delay_out_ms", "nan"), ("delay_out_error_ms", "-1"), ("delay_out_error_ms", "true"),
+    ("delay_out_ms", "nan"), ("delay_error_ms", "0"), ("delay_out_error_ms", "0.0"), ("delay_out_error_ms", "-1"), ("delay_out_error_ms", "true"),
 ])
 def test_both_languages_refuse_a_wrong_sensor_by_the_same_key(tmp_path, key, value):
     lines = [line for line in PULSE_FILE.read_text().splitlines() if not line.startswith(f"{key} =")]
@@ -523,6 +548,28 @@ def test_after_a_longer_break_eight_are_waited_for():
         assert (kept.events == eight.events) is same
 
 
+def test_a_long_stretch_of_bad_signal_counts_from_its_first_moment():
+    """`keep_s` runs from the end of the measuring, not from each bad millisecond after it."""
+    volts = _beats_like((0, 40, 1.0))
+    volts["PULSE"][round(18 * 2000) : round(22 * 2000)] = -5.0
+    eight, short, long = (_judged("PULSE", volts, (), BARE, replace(HEART, keep_s=k)).events for k in (0, 3, 6))
+    assert short == eight and long != eight
+
+
+@pytest.mark.parametrize("gap_s", [0.2, 0.6, 1.0, 1.4])
+def test_breathing_that_shifts_over_a_break_is_foretold_from_the_new_breaths(gap_s):
+    """Also when a breath out is the first told after it: what C++ foretells then does not hang on a breath in of before."""
+    t = np.arange(0, 60, 1 / 2000)
+    turn = 2 * np.pi * np.where(t < 40, t, t + 0.7) / 1.5
+    volts = {"BREATH": (2 + 1.5 * np.tanh(2 * np.sin(turn))).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
+    volts["BREATH"][round(39.9 * 2000) : round((40 + gap_s) * 2000)] = -5.0
+    run = _judged("BREATH", volts, (), replace(BREATH, gain=1.0, zeros_hz=(), poles_hz=()), BREATHS)
+    first = next(e for e in run.events if e.time_s > 40)
+    feet = _times(run, Kind.BREATH_IN)
+    said = run.asked[round((first.found_s * 2000 + 1) / 2) - 1][0]
+    assert abs((said.time_s - feet[-1] + 0.75) % 1.5 - 0.75) < 0.01
+
+
 def test_after_a_short_break_the_second_of_each_kind_of_breath_is_sent():
     t = np.arange(0, 60, 1 / 2000)
     volts = {"BREATH": (2 + 1.5 * np.tanh(2 * np.sin(2 * np.pi * t / 1.5))).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
@@ -755,9 +802,8 @@ def test_blocks_of_any_size_give_the_same(tmp_path, channel, facts, settings):
         assert_same(one, run)
         assert (one["events"], one["changes"]) == (said[1]["events"], said[1]["changes"]), n
         assert all(_same_moment(got, run.at(*ask)) for got, ask in zip(one["at"], asked)), n
-    halves = [half for kind, half in run.halves if kind is not Kind.BREATH_OUT]
-    assert len(halves) == len(said[1]["halves"]) and any(h is not None for h in halves)
-    assert all(map(_same_moment, said[1]["halves"], halves))
+    assert any(half is not None for _, _, half in said[1]["asked"])
+    assert_foretells_the_same(said[1], run)
 
 
 @pytest.mark.parametrize("delay_ms, off_ns", [(3.0, 0), (None, 3_000_000)])
@@ -900,7 +946,9 @@ def _session(seed: int) -> dict:
             ("BREATH", breath, BREATHS, {Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s})):
         run = Foretold(body.volts[channel], CARD.rate_hz, facts, settings, code, body.gaps)
         with tempfile.TemporaryDirectory() as folder:
-            furthest = assert_same(_cpp(Path(folder), channel, body.volts, body.gaps, facts, settings), run)
+            even = _cpp(Path(folder), channel, body.volts, body.gaps, facts, settings, block_frames=run.group)
+            furthest = assert_same(even, run)
+            assert_foretells_the_same(even, run)
             late = arrivals(np.random.default_rng([seed, 23]).uniform(0, 5, 60_000), 20)  # blocks of 10 ms
             uneven = _cpp(Path(folder), channel, body.volts, body.gaps, facts, settings, block_frames=20, late_ns=late)["events"]
             assert len(uneven) == len(run.events)

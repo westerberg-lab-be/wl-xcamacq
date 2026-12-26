@@ -19,7 +19,8 @@ first.
   shape is provisional), `head_cameras`, `head_used` and `head_left_out` (what it was judged from), `head_mm` and
   `head_deg` (place, and turn, nod and tilt), each with its **total** error in `head_mm_error` and `head_deg_error`, in it the
   fit's error in `head_mm_fit` and `head_deg_fit`, and in that the part that is new in each set in `head_mm_noise` and `head_deg_noise`. Judge where the head is or points by the total, and whether it moved by the
-  noise when both heads rest on the same points, else by the fit's error. The contract
+  noise when both heads rest on the same points, else by the fit's error. Which points those are is told by the keypoints' likelihoods, not by `head_used`: the contract
+  says how. It also
   gives the frame, the units and the signs. It is where the head points, never where the eyes look. Without a calibration
   or a head shape it always says not measured, reason 5 or 6.
 - **`head` in the table:** the head shape (`shape`) and the calibration (`calibration`) it was judged by, each "" when

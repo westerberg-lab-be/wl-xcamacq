@@ -100,8 +100,8 @@ calibration and the shape they are given: else `Signals` refuses, as `head.calib
 **How the errors enter.** Each number of the head comes with three errors, each one standard deviation: the total, in it the fit's, and in that the noise
 (`signals-message.md`).
 - **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`.
-- **What is judged as a change compares heads,** `head_still` and `head_turning`. **Heads on the same points are compared by the noise:** the same cameras, the same
-  number of points used, and none left out in either. Any others are compared by the fit's error, since the shape's points are off by other amounts, and that does not cancel. The two
+- **What is judged as a change compares heads,** `head_still` and `head_turning`. **Heads on the same points are compared by the noise:** the same
+  keypoints of the same cameras at or above the `[head]` floor, and none left out in either (`signals-message.md` says how a record tells). As many points are not enough. Any others are compared by the fit's error, since the shape's points are off by other amounts, and that does not cancel. The two
   errors are taken as independent: on the safe side, since the points they share make the true difference smaller.
 - **An error above `error_most`** makes the signal not measured, too rough (11). It is held against the error that the comparison goes by. In one set that is the noise; when the
   heads compared do not all rest on the same points, it is the fit's error, of each of them.

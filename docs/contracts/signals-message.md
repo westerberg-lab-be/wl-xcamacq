@@ -141,8 +141,10 @@ total error, and beside it two parts of it: the fit's error, and in that the noi
 - **The total error** (`head_mm_error`, `head_deg_error`) says how far the number may be from the truth. It holds the fit's error and the
   fixed offset that the calibration and the shape's zero may leave, the same in every set. Use it for where the head is or points.
 - **The noise** (`head_mm_noise`, `head_deg_noise`) is only the part that differs from set to set. **Compare two heads of one session by it when they rest on
-  the same points:** the same `head_cameras`, the same `head_used`, and `head_left_out` 0 in both. Everything else is then off alike in both, and cancels. (The message
-  counts the points and does not name them, so "the same" is as far as it can tell.)
+  the same points.** Everything else is then off alike in both, and cancels. **Which points a head rests on is in its record,** as long as `head_left_out` is 0: the
+  keypoints that are points of the head shape, in the face cameras with status 0, whose place is a number and whose likelihood is at or above the signal file's `[head]
+  likelihood_floor`. Their number is then `head_used`. Compare which they are: as many points need not be the same points. With `head_left_out` above 0, or another number than
+  `head_used`, they are not known, and so not the same.
 - **The fit's error** (`head_mm_fit`, `head_deg_fit`) holds the noise and what the shape's points are off by. **Compare any other two heads of one session by it:** they
   rest on other points, whose own errors do not cancel; what the calibration and the shape's zero are off by still does. Take the two errors as independent. That is on the
   safe side, since the points that both rest on are off alike and make the true difference smaller. Neither says how far off the truth is.

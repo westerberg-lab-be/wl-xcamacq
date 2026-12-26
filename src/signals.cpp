@@ -175,13 +175,15 @@ Signals::Signals(const SignalSet& signals, double rate_hz, const SignalsRig& rig
   std::size_t from = 0;
   for (std::size_t slot = 0; slot < signals.table.cameras.size(); ++slot) {
     const message::CameraEntry& camera = signals.table.cameras[slot];
-    if (camera.role == "face_left" || camera.role == "face_right") {
-      SideCamera& side = sides_[camera.role == "face_left" ? 0 : 1];
-      side.slot = slot;
-      for (std::size_t k = 0; shape_ && k < camera.keypoints.size(); ++k)
-        if (std::any_of(shape_->points().begin(), shape_->points().end(),
-                        [&](const HeadPoint& p) { return p.name == camera.keypoints[k]; }))
-          side.points.push_back(from + k);
+    const bool left = camera.role == "face_left", side = left || camera.role == "face_right";
+    if (side) sides_[left ? 0 : 1].slot = slot;
+    const bool face = std::find(faces_.begin(), faces_.end(), slot) != faces_.end();
+    for (std::size_t k = 0; face && shape_ && k < camera.keypoints.size(); ++k) {
+      if (std::none_of(shape_->points().begin(), shape_->points().end(),
+                       [&](const HeadPoint& p) { return p.name == camera.keypoints[k]; }))
+        continue;
+      head_points_.push_back({slot, from + k});
+      if (side) sides_[left ? 0 : 1].points.push_back(from + k);
     }
     from += camera.keypoints.size();
   }
@@ -403,7 +405,6 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
     now.fit[i] = head.mm_fit[i];
     now.fit[i + 3] = head.deg_fit[i];
   }
-  now.on = {head.cameras, head.used, head.left_out};
   for (std::size_t i = 0; i < 6; ++i)
     measured = measured && std::isfinite(now.at[i]) && std::isfinite(now.error[i]) && std::isfinite(now.fit[i]);
   bool lost = false;  // no head was found, with the pictures there
@@ -422,6 +423,7 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
     lost = true;
   } else {
     now.why = error_of(rule, now) <= rule.error_most ? 0 : 11;
+    rests_on(keypoints, status, head, now);
   }
   if (rule.kind == RuleKind::head_still) return still(r, now, status);
   if (rule.kind == RuleKind::head_turning) return turning(r, now);
@@ -443,6 +445,16 @@ Signals::Raw Signals::of_head(std::size_t r, std::uint64_t set, std::span<const 
   const Vec3 to{from[0] + std::sin(turn) * std::cos(nod), from[1] + std::sin(nod), from[2] + std::cos(turn) * std::cos(nod)};
   Vec2 met{};
   return {calibration_->meet_screen(from, to, met) && inside(met[0], met[1], rule.polygon), 0};
+}
+
+void Signals::rests_on(std::span<const Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
+                       const message::Head& head, Seen& now) const noexcept {
+  const std::size_t most = std::min(head_points_.size(), now.on.size());
+  for (std::size_t i = 0; i < most; ++i) {
+    const HeadPointSeen& p = head_points_[i];
+    now.on[i] = status[p.slot] == static_cast<std::uint8_t>(message::Status::measured) && measured(keypoints[p.keypoint], *floor_);
+  }
+  now.known = head.left_out == 0 && now.on.count() == head.used;
 }
 
 /// What is held against `error_most`: degrees or mm.

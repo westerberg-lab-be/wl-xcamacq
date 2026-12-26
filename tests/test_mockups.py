@@ -165,6 +165,11 @@ def head(turn=0.0, nod=0.0, tilt=0.0, error=2.0, side=None, provisional=True):
 FACTORS = (("body_left", "sessions", 2.4), ("body_left", "today", 1.9))
 
 
+# How long a test waits for the page before it fails. A wait ends as soon as the page is as asked, so this costs time only
+# where a test fails. 8 s was too short for one run on 2026-12-26, on a shared runner that took 38 minutes for the suite.
+PATIENCE_S = 20.0
+
+
 class Stage:
     """The server, fed by a test: `begin` gives the page program the last minute and goes on, a step each 50 ms."""
 
@@ -290,7 +295,7 @@ def show(browser, stage):
 
     def open_page(size=WIDTHS[0], wait=True, script=None):
         page = browser.new_page(viewport={"width": size[0], "height": size[1]})
-        page.set_default_timeout(8000)
+        page.set_default_timeout(PATIENCE_S * 1000)
         page.on("pageerror", lambda e: wrong.append(str(e)))
         page.on("console", lambda line: wrong.append(line.text) if "Content Security" in line.text else None)
         page.on("request", lambda request: asked.append(request.url))
@@ -334,7 +339,7 @@ def shares(page, chart: str, y: float, *of: float) -> list[str]:
     return [named(c) for c in page.evaluate(SHARES, [chart, y, list(of)])]
 
 
-def comes(page, get, want, seconds: float = 8.0) -> None:
+def comes(page, get, want, seconds: float = PATIENCE_S) -> None:
     """`get()` is `want` before long: what the page shows follows what it is told by up to a second."""
     deadline = time.monotonic() + seconds
     while (got := get()) != want and time.monotonic() < deadline:
@@ -356,7 +361,7 @@ def point_at(page, stage, chart: str, t: float, y: float) -> None:
     page.mouse.move(box["x"] + box["width"] * (1 - (time.time_ns() / 1000 - stage.at(t)) / 60e6), box["y"] + y)
 
 
-def until(page, what: str, arg=None, seconds: float = 8.0) -> None:
+def until(page, what: str, arg=None, seconds: float = PATIENCE_S) -> None:
     """Waits for a condition in the page. Playwright's own wait evaluates a string there, which the page's policy
     (rightly) refuses."""
     deadline = time.monotonic() + seconds

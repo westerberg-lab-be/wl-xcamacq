@@ -146,5 +146,18 @@ session's file `body.bin` is the same messages in order, after a header naming t
 - [ ] `docs/asks/` for wl-xsavefile too: `body.bin`, its folder, and that a finder made anew in a session needs a new `run` and folder. `publishes` in `wl.yaml`.
 - [ ] Full checks: Mac, Linux, sanitizers. Commit. Then the whole-build review.
 
+### Task 6: A late block moves nothing (added 2026-12-26, after Task 5's numbers)
+
+A block's arrival alone placed its samples, so one block held up by 50 ms moved a beat by up to 50 ms, still stated as within 5. The card counts its samples evenly; the arrivals only say where that count lies on the program's clock.
+
+**Interface:** `SampleClock` in `include/xspectator/sample_clock.hpp`, no allocation, no lock: `std::int64_t place(const daq::Block&)` gives the placed time of the block's last frame, the others are counted back from it by the rate; `void restart()`.
+- For each block, o = its arrival less the time its last frame has by the count (frame number / rate). No block can arrive too early, so **the least o tells the truth best:** kept = min(o, kept + 100 ppm of the time since the last block). 100 ppm is what two clocks may differ [ASSUMED; the card's sheet gives less].
+- A gap in the count changes nothing. `lost()`, a count that begins again, or a block earlier than expected restart it. Placed times never go back.
+- The card's `delay_ms` is taken off as before. `Body` uses it; **sound does not yet**, since its rule is in a contract and in golden files: XA-040 keeps that part.
+
+**Limits, set before any result [call]:** with blocks 0 to 5 ms late, every limit of the standard session holds; after the first second a single block 50 ms late moves no event by more than 1 ms; with the card's clock 100 ppm fast or slow over ten minutes no event is off by more than 2 ms more than without; with even arrival every event is where it was, within 0.05 ms.
+
+- [ ] Failing tests for each limit and each restart, in C++ with a block's arrival made uneven (the reference has no blocks). See them fail. Implement. The contract's lines on lateness and the record are brought up to date, with the old numbers kept beside the new. Commit.
+
 ## What this does not do
 No sensor's true delay (bench test A), no heart rate from radar or cameras (XA-020, XA-021), no stimulus timed to a beat, no page line: the PI approved its look on 2026-12-26 (`docs/mockups/sketches/`), and it is built after this.

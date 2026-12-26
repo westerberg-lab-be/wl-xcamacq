@@ -20,7 +20,7 @@ built.** Parts and prices were read on 2026-12-25 at sellers' and makers' pages;
 | Heart and breath rate without contact | to replace the clip one day | when proven | radar, face cameras |
 | Face, ears, hands, grooming, movement in every image | state and covariates | drowsy, restless | the five cameras |
 | Booth climate and door | conditions | no | the multitap's small board |
-| Handler (code), time in the chair, days since the last session, lights on | covariates | no | the session form |
+| Handler (a code, `^H[1-9][0-9]{0,2}$`, such as H3; anything else is refused where it is typed and where it is read), time in the chair, days since the last session, lights on | covariates | no | the session form |
 
 Already saved by others: the eye tracker's unsmoothed 1000/s (wl-xgaze) and the trial events (wl-xcon).
 

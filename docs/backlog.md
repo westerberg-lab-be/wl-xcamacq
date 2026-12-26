@@ -26,7 +26,9 @@ Closing one removes its line in the commit that does the work.
 - **XA-030** Count the eye points' errors once in the head's place: with a scan's shape they are in the fit's error and again in `zero_error_mm`, so the place's total is too large (never too small). It needs the shape file to say which points its origin comes from. — 2026-12-25, [head-fit.md](contracts/head-fit.md)
 - **XA-029** Design the juice spout, its holder and the breath probe's mount as one piece in stainless steel, everything within the animal's reach included; how the steel is kept electrically apart, or tied, is settled with wl-xreward and wl-sync first. Then to the PI. WELFARE. — 2026-12-25, [the plan's §5](superpowers/specs/2026-12-25-sensor-suite-design.md) — waits on: wl-xreward's answer on steel, and the PI's on insulated or tied to one point (wl-sync's rules do not cover metal at the animal; nothing of the spout may touch its box; the juice itself conducts; first ask the recording system's maker and the lab's safety and veterinary people); the PI's photos with a ruler or a 3D scan of chair and juice tube, January 2027
 
-**Next free ID: XA-032.**
+- **XA-032** Say on the behavior page whether a free head is still: the page message does not say which of its signals is the `head_still` one, nor for how long it has been on, so the head's panel says "not known". — 2026-12-26, [page-message.md](contracts/page-message.md) — waits on: a choice of where it is said, the message's table or the page program's config
+
+**Next free ID: XA-033.**
 
 ## Waiting on the PI
 - **XA-013** Build head tracking without a head post, in simulation. — 2026-12-24, [the design](superpowers/specs/2026-12-24-head-tracking-design.md) — building by [the plan](superpowers/plans/2026-12-24-head-tracking.md), Tasks 1 to 9 built — waits on: the PI's yes to a sketch, for Task 10

@@ -10,7 +10,8 @@ settings of `tests/fixtures/page/`. The pictures are a simple drawn animal under
 
 **Made up here, because they are not this repository's to work out:** what wl-xcon will give the page (its rewards, "not
 drinking", the eye tracker's share of drowsy, the session before these minutes, the numbers of the recording), and
-"looking away", which is not measured until the stereo calibration. `console_at` gives them; the page asks for them at
+the free head: its angles, their errors, and with them "looking away" (`HEAD`; no head is fitted here). The front picture
+turns by the same angles, the side ones do not. `console_at` gives them; the page asks for them at
 `/mock/console.json` and `/mock/rewards.json`, which are the mock-up's own and no contract.
 
 OUT gets `write_folder`'s files, `rewards.json` and `console.json` (as they are at the session's end). Play it with
@@ -34,6 +35,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from wl_xspectator import linesref, message, pagemsg, signalsref, simrig, simsound, statesref
+from wl_xspectator.headshape import rotation
 from wl_xspectator.page import Settings, load_settings
 from wl_xspectator.page import server as page_server
 from wl_xspectator.page.source import write_folder
@@ -58,6 +60,12 @@ DRY = (109.0, 139.5)  # no licks at the rewards in between; the first lick after
 LICKED = [r for r in REWARDS if not DRY[0] <= r < DRY[1] - 1]
 AWAY = ((76.0, 101.0),)
 STEPS_LOST = ((143.0, 144.0), (147.0, 150.0))  # the camera program sent nothing: 1 s and 3 s
+#: The free head, made up: from each time on it goes to (turn, nod, tilt), degrees, in the page message's signs.
+HEAD = ((0, (-4, -3, 2)), (14, (25, -2, 4)), (19, (-5, -3, -1)), (46, (-18, 6, -3)), (58, (12, -8, 2)), (76, (58, -4, -2)),
+        (101, (6, -3, 1)), (124, (-24, 10, 8)), (132, (3, -12, 0)), (152, (14, -12, -3)), (166, (-9, 2, 2)))
+HEAD_ERROR = 2.0
+HEAD_ROUGH = (124.0, 132.0)  # its error is far larger: more than the made-up signals allow
+HEAD_LOST = ((28.0, 31.5), (62.0, 63.0), (86.0, 94.0))  # no head could be told from the points; the last while turned left
 HAND_HIDDEN = (120.0, 124.0)  # the left hand, in the left body camera
 LID_LOW = (15.0, 35.0)
 SWAY = (0.055, 0.31)  # the body at rest: this share of the width, this many times a second
@@ -91,6 +99,17 @@ BEFORE = ((0.24, 0.27, "looking_away"), (0.54, 0.61, "drowsy"), (0.7, 0.7005, "r
 
 # ---- The animal, as keypoints ---------------------------------------------------------------------------------------
 
+#: The front camera's head: balls (x to the animal's left, y up, z to the screen; in head radii), how big, how gray.
+_BALLS = (((0, 0.12, -0.12), 1.0, 74), ((1.02, 0.1, -0.2), 0.27, 112), ((-1.02, 0.1, -0.2), 0.27, 112),
+          ((1.08, 0.1, -0.1), 0.15, 84), ((-1.08, 0.1, -0.1), 0.15, 84), ((0.36, 0.2, 0.5), 0.42, 138), ((-0.36, 0.2, 0.5), 0.42, 138),
+          ((0, -0.12, 0.55), 0.46, 138), *(((0, -0.4, z), 0.42 - 0.06 * (z - 0.6), 152) for z in (0.6, 0.72, 0.84, 0.96)))
+#: And where its keypoints are on it.
+_ON_HEAD = {"eye_l": (0.33, 0.24, 0.92), "eye_r": (-0.33, 0.24, 0.92), "lid_l": (0.33, 0.34, 0.92), "lid_r": (-0.33, 0.34, 0.92),
+            "nose": (0, -0.2, 1.36), "mouth_top": (0, -0.52, 1.34), "mouth_low": (0, -0.58, 1.33), "mouth_l": (0.3, -0.55, 1.19),
+            "mouth_r": (-0.3, -0.55, 1.19), "tongue": (0, -0.68, 1.32), "chin": (0, -0.78, 1.1), "ear_l": (1.08, 0.1, -0.1),
+            "ear_r": (-1.08, 0.1, -0.1), "head_top": (0, 1.12, -0.12)}
+_FRONT = 0.27  # a head radius, as a share of the front picture
+
 _DEPTH = {"eye_l": 0.22, "eye_r": 0.22, "lid_l": 0.22, "lid_r": 0.22, "nose": 0.34, "mouth_top": 0.32, "mouth_low": 0.3,
           "mouth_l": 0.27, "mouth_r": 0.27, "tongue": 0.33, "chin": 0.24, "ear_l": -0.08, "ear_r": -0.08, "head_top": 0.0}
 _TURN = math.radians(26)
@@ -100,13 +119,46 @@ def _turned(run: simrig.SimRun) -> None:
     """The face seen from its left or right: each point turned about the head's middle, by a depth made up for it."""
     at = 0
     for slot, names in enumerate(run.names):
-        if run.roles[slot] in ("face_left", "face_right"):  # the front camera sees it straight
+        if run.roles[slot] in ("face_left", "face_right"):
             camera, side = run.rig.slots[slot].camera, 1 if run.roles[slot].endswith("left") else -1
             for i, name in enumerate(names):
                 x = (run.x[:, at + i] + 0.5 - camera.width_px * 0.5) / camera.height_px
                 x = x * math.cos(_TURN) + side * _DEPTH[name] * math.sin(_TURN)
                 run.x[:, at + i] = (x - side * 0.05) * camera.height_px + camera.width_px * 0.5
         at += len(names)
+
+
+def _head(times: np.ndarray, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(sets, 3) turn, nod and tilt; (sets, 3) their errors; (sets,) whether a head was found. All of it made up."""
+    rate = 1 / (times[1] - times[0])
+    starts = np.searchsorted([t for t, _ in HEAD], times, side="right") - 1
+    deg = np.array([a for _, a in HEAD], float)[starts]
+    sway = [1.5 * np.sin(2 * np.pi * (f * times + k / 3)) for k, f in enumerate((0.13, 0.09, 0.07))]
+    noise = np.random.default_rng([seed, 6]).normal(0, 0.25, deg.shape)
+    deg = _smooth(deg, 2 * round(0.3 * rate) + 1) + np.stack(sway, axis=1) + noise
+    rough = ((times >= HEAD_ROUGH[0]) & (times < HEAD_ROUGH[1])).astype(float)
+    wide = _smooth(rough[:, None], 2 * round(0.2 * rate) + 1)
+    error = HEAD_ERROR * (1 + 0.5 * np.abs(deg[:, :1]) / 60 + wide * np.array([3.4, 3.0, 2.6]))
+    found = ~np.any([(times >= a) & (times < b) for a, b in HEAD_LOST], axis=0)
+    return deg, error, found
+
+
+def _front_points(run: simrig.SimRun, slot: int, deg: np.ndarray) -> None:
+    """The front camera's keypoints, on the head turned by `deg`; the lids and the mouth move as the puppet's do."""
+    names, camera = run.names[slot], run.rig.slots[slot].camera
+    at = dict(zip(names, _columns(run, slot, *names)))
+    size = _FRONT * camera.height_px
+    shut = np.stack([(run.y[:, at[f"eye_{s}"]] - run.y[:, at[f"lid_{s}"]]) / (0.07 * camera.height_px) for s in "lr"], axis=1)
+    drop = np.maximum(0, (run.y[:, at["mouth_low"]] - run.y[:, at["mouth_top"]]) / camera.height_px - 0.06)
+    for s in range(run.sets):
+        places = np.array([_ON_HEAD[n] for n in names], float)
+        for k, lid in enumerate(("lid_l", "lid_r")):
+            places[names.index(lid), 1] = 0.24 + 0.1 * np.clip(shut[s, k], 0, 1)
+        for low in ("mouth_low", "tongue", "chin"):
+            places[names.index(low), 1] -= 2 * drop[s]
+        spun = places @ rotation(*deg[s]).T
+        run.x[s, list(at.values())] = camera.width_px / 2 + size * spun[:, 0]
+        run.y[s, list(at.values())] = camera.height_px / 2 - size * (spun[:, 1] - 0.05)
 
 
 def _smooth(values: np.ndarray, sets: int) -> np.ndarray:
@@ -121,9 +173,11 @@ def _columns(run: simrig.SimRun, slot: int, *names: str) -> list[int]:
     return [start + run.names[slot].index(n) for n in names]
 
 
-def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int) -> np.ndarray:
-    """(sets, keypoints, 3): where pose would put each keypoint, and how likely. The noise is made up."""
+def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int, deg: np.ndarray, found: np.ndarray) -> np.ndarray:
+    """(sets, keypoints, 3): where pose would put each keypoint, and how likely. The noise is made up. `deg` and `found`
+    are the free head's."""
     _turned(run)
+    _front_points(run, 4, deg)
     lever = np.zeros(len(times))
     for r in REWARDS:
         lever[(times >= r - 1.6) & (times < r - 0.2)] = 1
@@ -146,6 +200,10 @@ def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int) -> np.ndarray:
     likely[~seen] -= 0.78
     for slot, ear in ((0, "ear_r"), (1, "ear_l")):  # the far ear, behind the head
         likely[:, _columns(run, slot, ear)] -= 0.55
+    likely[np.ix_(~found, _columns(run, 4, *run.names[4]))] -= 0.5  # why no head was found
+    for s, sign in (("l", 1), ("r", -1)):  # what the turn takes out of the front camera's sight
+        far = sign * deg[:, 0] > 35
+        likely[np.ix_(far, _columns(run, 4, f"ear_{s}", f"eye_{s}", f"lid_{s}"))] -= 0.55
     hidden = (times >= HAND_HIDDEN[0]) & (times < HAND_HIDDEN[1])
     likely[hidden, _columns(run, 2, "hand_l")[0]] -= 0.65
     points = np.stack([x + rng.normal(0, 1, (n, k)), y + rng.normal(0, 1, (n, k)), np.clip(likely, 0.02, 0.99)], axis=2)
@@ -161,7 +219,7 @@ def _keypoints(run: simrig.SimRun, times: np.ndarray, seed: int) -> np.ndarray:
 
 
 def _face(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, side: int) -> None:
-    """A face seen from its left (`side` 1), its right (-1) or the front (0)."""
+    """A face seen from its left (`side` 1) or its right (-1)."""
 
     def oval(x, y, rx, ry, gray):
         draw.ellipse([x - rx * h, y - ry * h, x + rx * h, y + ry * h], fill=gray)
@@ -172,9 +230,9 @@ def _face(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, side: int) -> None
     draw.polygon([(back - 0.34 * h, 0.55 * h), (back + 0.3 * h, 0.6 * h), (back + 0.46 * h, 1.02 * h),
                   (back - 0.5 * h, 1.02 * h)], fill=66)
     oval(back, 0.45 * h, 0.4, 0.37, 74)
-    for ear in {1: ("ear_l",), -1: ("ear_r",), 0: ("ear_l", "ear_r")}[side]:  # the near one, or both
-        oval(p[ear][0], p[ear][1], 0.075, 0.095, 112)
-        oval(p[ear][0], p[ear][1], 0.045, 0.06, 84)
+    ear = p["ear_l" if side == 1 else "ear_r"]  # the near one
+    oval(ear[0], ear[1], 0.075, 0.095, 112)
+    oval(ear[0], ear[1], 0.045, 0.06, 84)
     oval(middle, 0.4 * h, 0.27, 0.18, 138)
     jaw = (chin[1] + 0.035 * h + nose[1] - 0.06 * h) / 2
     oval((nose[0] + chin[0]) / 2, jaw, 0.185, (chin[1] + 0.035 * h - jaw) / h, 138)
@@ -190,6 +248,39 @@ def _face(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, side: int) -> None
     oval((p["mouth_l"][0] + p["mouth_r"][0]) / 2, middle_y, 0.1, drop / 2 + 0.004, 34)
     if p["tongue"][2] > 0.5:
         oval(p["tongue"][0], p["tongue"][1], 0.04, 0.055, 186)
+
+
+def _front(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int, deg: np.ndarray) -> None:
+    """The head from the front, as the page draws it: balls, turned by `deg`, the farthest first."""
+    size, turn = _FRONT * h, rotation(*deg)
+
+    def oval(x, y, rx, ry, gray):
+        draw.ellipse([x - rx * size, y - ry * size, x + rx * size, y + ry * size], fill=gray)
+
+    centers = np.array([c for c, _, _ in _BALLS], float) @ turn.T
+    parts = []
+    for (x, y, z), (_, radius, gray) in zip(centers, _BALLS):
+        parts.append((z + max(0.6 * radius, 0.2), w / 2 + size * x, h / 2 - size * (y - 0.05), radius, radius, gray))
+    seen = dict(zip(_ON_HEAD, (np.array(list(_ON_HEAD.values()), float) @ turn.T)[:, 2]))
+    for s in "lr":
+        eye, lid = p[f"eye_{s}"], p[f"lid_{s}"]
+        opening = min(1.0, math.dist(eye[:2], lid[:2]) / (0.1 * size))
+        if seen[f"eye_{s}"] > 0.1:
+            parts.append((seen[f"eye_{s}"] + 1.2, eye[0], eye[1], 0.085, max(0.02, 0.085 * opening), 26))
+    for q in sorted(parts, key=lambda q: q[0]):
+        oval(*q[1:])
+    for k in (-0.09, 0.09):
+        x, y, z = turn @ (k, -0.25, 1.34)
+        if turn[2] @ (k, 0.15, 0.38) > 0:  # on the near side of the muzzle
+            oval(w / 2 + size * x, h / 2 - size * (y - 0.05), 0.035, 0.035, 50)
+    gap = max(0.02, (math.dist(p["mouth_top"][:2], p["mouth_low"][:2]) / size - 0.06) / 2)
+    around = [q for q in np.linspace(-0.95, 0.95, 25) if turn[2] @ (math.sin(q), 0, math.cos(q)) > 0]
+    lips = [turn @ (0.38 * math.sin(q), -0.55 + side * gap * math.cos(q / 0.95 * math.pi / 2) - (side < 0) * gap, 0.96 + 0.38 * math.cos(q))
+            for side, along in ((1, around), (-1, around[::-1])) for q in along]
+    if len(around) > 1:
+        draw.polygon([(w / 2 + size * x, h / 2 - size * (y - 0.05)) for x, y, _ in lips], fill=34)
+    if p["tongue"][2] > 0.5:
+        oval(p["tongue"][0], p["tongue"][1], 0.12, 0.17, 186)
 
 
 def _body(draw: ImageDraw.ImageDraw, p: dict, w: int, h: int) -> None:
@@ -229,6 +320,7 @@ class Session:
     names: tuple[tuple[str, ...], ...]
     roles: tuple[str, ...]
     sizes: tuple[tuple[int, int], ...]  # each camera's, px
+    deg: np.ndarray  # (sets, 3): the made-up head's turn, nod and tilt
 
     def placed(self, run: int, base_us: int) -> Iterator[tuple[int, bytes]]:
         """(when it is known, message): the table each second, and each step at its end."""
@@ -254,8 +346,10 @@ class Session:
         big = 2 * scale  # drawn at twice the size, then halved, so that edges are smooth
         at = {n: (float(x) * big, float(y) * big, float(p)) for n, (x, y, p) in zip(self.names[slot], points)}
         image = Image.new("L", (2 * w, 2 * h), 27)
-        if self.roles[slot].startswith("face"):
-            _face(ImageDraw.Draw(image), at, 2 * w, 2 * h, {"face_left": 1, "face_right": -1}.get(self.roles[slot], 0))
+        if self.roles[slot] == "face_front":
+            _front(ImageDraw.Draw(image), at, 2 * w, 2 * h, self.deg[s])
+        elif self.roles[slot].startswith("face"):
+            _face(ImageDraw.Draw(image), at, 2 * w, 2 * h, 1 if self.roles[slot] == "face_left" else -1)
         else:
             _body(ImageDraw.Draw(image), at, 2 * w, 2 * h)
         return Picture(slot, s, base_us + s * STEP_US, w, h, image.reduce(2).tobytes(), scale,
@@ -316,7 +410,8 @@ def make() -> Session:
     if rate * STEP_US != 1e6:
         raise ValueError("the mock-up's cameras do not take one set a step")
     times = np.arange(run.sets) / rate
-    points = _keypoints(run, times, SEED)
+    deg, error, found = _head(times, SEED)
+    points = _keypoints(run, times, SEED, deg, found)
     signal_file = FIXTURES / "signals.toml"
     table = signalsref.table_of(run, signalsref.signal_names(signal_file))
     signal_set = signalsref.load(signal_file, table)
@@ -360,23 +455,37 @@ def make() -> Session:
             continue
         done = steps.add(record, row)
         if done is not None:
-            out.append(_filled(done, states.now()))
+            k = done.step  # one set a step
+            out.append(_filled(done, states.now(), deg[k], error[k], bool(found[k])))
         states.step(record)
     return Session(page_table, out, points, run.present, run.names, run.roles,
-                   tuple((s.camera.width_px, s.camera.height_px) for s in rig.slots))
+                   tuple((s.camera.width_px, s.camera.height_px) for s in rig.slots), deg)
 
 
-def _filled(step: pagemsg.PageStep, now) -> pagemsg.PageStep:
-    """The step with the states it carries, its times counted from the session's start."""
+def _filled(step: pagemsg.PageStep, now, deg, error, found: bool) -> pagemsg.PageStep:
+    """The step with the states it carries, its times counted from the session's start, and the made-up head. What the
+    head's signals would say follows from it, as `states.md` has it: `facing_screen` and the two `turned`."""
     lab_us = step.lab_us - FOLDER_LAB_US
+    at = lab_us / 1e6
     drowsy, restless, _ = (replace(s, since_lab_us=s.since_lab_us and s.since_lab_us - FOLDER_LAB_US) for s in now)
     if restless.today_from_us is not None:  # judged by these minutes' start, shown as the made-up session's
         restless = replace(restless, today_from_us=round(-BEFORE_S * 1e6))
-    away = pagemsg.PageState(0, 0, 0, ())
-    for a, b in AWAY:
-        if a <= lab_us / 1e6 < b:
-            away = pagemsg.PageState(1, 0, round(a * 1e6), ())
-    return replace(step, lab_us=lab_us, states=(drowsy, restless, away))
+    looking, turned = next((round(a * 1e6) for a, b in AWAY if a <= at < b), None), "left" if deg[0] >= 45 else None
+    rough = found and HEAD_ROUGH[0] <= at < HEAD_ROUGH[1]
+    out = (pagemsg.PageOut("facing_screen", 11 if rough else 7),) if rough or not found else ()
+    if looking is not None:
+        says = pagemsg.PageSource("turned_left", None, None) if turned else pagemsg.PageSource("facing_screen", None, None)
+        away = pagemsg.PageState(1, 0, looking, (says,), out)
+    elif out:
+        away = pagemsg.PageState(2, out[0].why, 0, (), out)
+    else:
+        away = pagemsg.PageState(0, 0, 0, ())
+    if found:
+        three = [tuple(map(float, v)) for v in (deg, error, 0.2 * error)]
+        head = pagemsg.PageHead(0, 0, *three, True, turned)
+    else:
+        head = pagemsg.PageHead(2, 7, None, None, None, True, turned)
+    return replace(step, lab_us=lab_us, states=(drowsy, restless, away), head=head)
 
 
 # ---- Serving the page and its data together -------------------------------------------------------------------------

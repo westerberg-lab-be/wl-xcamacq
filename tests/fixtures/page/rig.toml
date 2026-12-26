@@ -38,7 +38,7 @@ blocked_by_stereoscope = false
 [[camera]]
 slot = 4
 role = "face_front"
-file = "face.toml"
+file = "front.toml"
 serial = ""
 every = 1
 blocked_by_stereoscope = true

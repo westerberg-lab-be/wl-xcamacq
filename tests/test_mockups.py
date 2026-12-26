@@ -38,6 +38,7 @@ RUNS = itertools.count(1000)
 
 CALM, DROWSY, RESTLESS, DRY, AWAY = "#133427", "#452d81", "#e6a646", "#67b2ea", "#6f809a"
 PAPER, AMBER, AMBER_SOFT, TEAL, GROUND, NAVY = "#faf8f3", "#e6a646", "#382a12", "#12a5a1", "#0b111d", "#030711"
+QUIET = "#55606f"
 
 #: What overlaps, is cut, sticks out of its box or stands too close, each in words. Text is taken line by line, as drawn.
 FAULTS = r"""() => {
@@ -58,8 +59,8 @@ FAULTS = r"""() => {
     if (input.tagName === "INPUT" && input.scrollWidth > input.clientWidth) faults.push(`cut: "${input.value}" in its field`);
     lines.push({text: input.value, box: input, r: input.getBoundingClientRect()});
   }
-  for (const drawn of document.querySelectorAll("svg.eye, canvas, .cam")) {
-    lines.push({text: drawn.getAttribute("aria-label") || drawn.className, box: drawn, r: drawn.getBoundingClientRect()});
+  for (const drawn of document.querySelectorAll("svg.eye, svg.head-drawn, canvas, .cam, .lab input")) {
+    lines.push({text: drawn.getAttribute("aria-label") || drawn.id || drawn.className, box: drawn, r: drawn.getBoundingClientRect()});
   }
   const inside = (r, b) => r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 1.5 && r.bottom <= b.bottom + 1.5;
   for (const {text, box, r} of lines) {
@@ -152,9 +153,15 @@ def on(since_us=0, *sources):
     return m.PageState(1, 0, since_us, tuple(m.PageSource(*s) for s in sources))
 
 
-#: In every step of these tests unless one says otherwise: the page has no place for a head yet, and is not upset by one.
+#: In every step of these tests unless one says otherwise: the head is free.
 HEAD = m.PageHead(0, 0, (31.5, -4.0, 2.25), (1.5, 2.0, 3.0), (0.5, 1.0, 1.5), True, None)
 HEAD_LOST = m.PageHead(2, 10, None, None, None, False, None)
+
+
+def head(turn=0.0, nod=0.0, tilt=0.0, error=2.0, side=None, provisional=True):
+    return m.PageHead(0, 0, (turn, nod, tilt), (error,) * 3, (error / 4,) * 3, provisional, side)
+
+
 FACTORS = (("body_left", "sessions", 2.4), ("body_left", "today", 1.9))
 
 
@@ -308,7 +315,7 @@ def named(color: str) -> str:
     def parts(c):
         return [int(c[i:i + 2], 16) for i in (1, 3, 5)]
 
-    for known in (CALM, DROWSY, RESTLESS, DRY, AWAY, PAPER, AMBER_SOFT, TEAL, GROUND, NAVY):
+    for known in (CALM, DROWSY, RESTLESS, DRY, AWAY, PAPER, AMBER_SOFT, TEAL, GROUND, NAVY, QUIET):
         if max(abs(a - b) for a, b in zip(parts(color), parts(known))) <= 2:
             return known
     return color
@@ -454,15 +461,53 @@ def simulated(stage):
     stage.feeder.start()
 
 
+def eyes_stay(stage):
+    return stage.begin(head=lambda t: None, kept=(-20, 0))
+
+
+def turned_away(stage):
+    return stage.begin(head=lambda t: head(-118, -31, -22, 3, "right"), states=lambda t: (off(), off(), on(stage.at(-30)) if t > -30 else off()))
+
+
+def unsure_head(stage):
+    rough = (m.PageOut("facing_screen", 11), m.PageOut("turned_left", 11), m.PageOut("turned_right", 11))
+    return stage.begin(head=lambda t: head(-24, 10, 8, 9), states=lambda t: (off(), off(), off(11)), out=lambda t: ((), (), rough))
+
+
+def lost_head(stage):
+    """No head since 10 s ago, and the side it was last turned to: the longest words of its panel."""
+    lost = m.PageHead(2, 10, None, None, None, True, "right")
+    return stage.begin(head=lambda t: lost if t > -10 else head(-50, 0, 0, 3, "right"), states=lambda t: (off(), off(), off(10)))
+
+
+def zoomed_row(page):
+    page.click("#labels .lab:nth-child(2) button")
+
+
+def zoomed_head(page):
+    page.click("#value-labels .lab:first-child button")
+
+
+def three_hidden(page):
+    for name in ("Mouth open", "Loud noise", "Head tilt"):
+        page.click(f"[aria-label='Show {name}']")
+    assert text(page, "#hidden-count") == "3 rows hidden"
+
+
+def all_hidden(page):
+    while page.locator(".labels input").count():
+        page.locator(".labels input").first.click()
+
+
 def look_back(page):
     page.locator("#rows").click(position={"x": 700, "y": 60})
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
-    until(page, "[...document.querySelectorAll('#four .under .num')].every((n) => n.textContent)")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+    until(page, "[...document.querySelectorAll('#pictures .under .num')].every((n) => n.textContent)")
 
 
 def none_kept(page):
     page.locator("#rows").click(position={"x": 100, "y": 60})
-    until(page, "[...document.querySelectorAll('#four .nothing:not([hidden])')].filter((n) => n.textContent === 'No pictures kept').length === 4")
+    until(page, "[...document.querySelectorAll('#pictures .nothing:not([hidden])')].filter((n) => n.textContent === 'No pictures kept').length === 5")
 
 
 SCENES = {
@@ -472,6 +517,9 @@ SCENES = {
     "learning": (learning, None), "no-answer": (no_answer, None), "no-answer-back": (no_answer, look_back),
     "body-out": (body_out, None), "some-out": (some_out, None), "blocked": (blocked, None),
     "late-today": (late_today, None), "simulated": (simulated, None),
+    "eyes": (eyes_stay, None), "turned": (turned_away, None), "unsure": (unsure_head, None), "head-lost": (lost_head, None),
+    "zoomed": (three_s_gap, zoomed_row), "zoomed-head": (lost_head, zoomed_head), "zoomed-none": (lost_camera, zoomed_row),
+    "hidden": (three_s_gap, three_hidden), "all-hidden": (lost_camera, all_hidden), "simulated-zoomed": (simulated, zoomed_head),
 }
 
 
@@ -490,7 +538,7 @@ def test_nothing_overlaps_is_cut_or_crowded(stage, show, scene):
         then(page)
         page.mouse.move(5, 5)  # what the mouse points at is explained on top of the chart
     if scene == "camera":
-        assert "No picture" in text(page, "#four")
+        assert "No picture" in text(page, "#pictures")
     for width, height in WIDTHS:
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(120)  # two drawings
@@ -543,15 +591,18 @@ def test_the_page_is_plain_and_takes_no_markup_from_data():
     assert not re.search(r"https?://", html) and re.findall(r"https?://\S+", script) == ['http://www.w3.org/2000/svg";']
 
 
-def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show):
+def test_twelve_signals_and_the_cameras_fit_1280_by_860(stage, show, monkeypatch):
+    """With the head posted. A free head's three rows push the cameras' foot out of so low a window: rows can be hidden."""
+    begin = stage.begin
+    monkeypatch.setattr(stage, "begin", lambda **how: begin(**{**how, "head": lambda t: None}))
     for scene in (two_states, lost_camera, no_answer, body_out, some_out, blocked):
         scene(stage)
         page = show()
         if scene is two_states:
-            until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+            until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
             look_back(page)
         assert page.locator("#labels .lab").count() == 12
-        until(page, "(least) => document.querySelectorAll('#four .cam img:not([hidden])').length >= least", 2 if scene is blocked else 3)
+        until(page, "(least) => document.querySelectorAll('#pictures .cam img:not([hidden])').length >= least", 2 if scene is blocked else 3)
         assert page.evaluate("document.getElementById('cameras').getBoundingClientRect().bottom") <= 860
         rows = page.evaluate("[...document.querySelectorAll('#labels .lab')].map((n) => n.getBoundingClientRect().height)")
         assert set(rows) == {19}
@@ -566,6 +617,21 @@ def test_more_than_16_signals_scroll_in_their_box(stage, show):
     assert "extra_7" in page.locator("#labels .lab").all_text_contents(), "a signal with no label shows its own name"
     widths = page.evaluate("['rows', 'state'].map((id) => document.getElementById(id).clientWidth)")
     assert widths[0] == widths[1], "one time axis"
+
+
+def test_a_zoomed_row_in_the_scrolled_box_is_seen_whole(stage, show):
+    more = tuple(m.SignalEntry(f"extra_{i}", "confidence") for i in range(8))
+    stage.begin(table=replace(stage.session.table, signals=stage.session.table.signals + more))
+    page = show()
+    page.locator("#labels .lab:last-child button").click()  # scrolls to it
+    comes(page, lambda: page.locator("#labels .lab:last-child").bounding_box()["height"], 120)
+    page.evaluate("document.getElementById('scroll').scrollTop = 1e4")
+    page.wait_for_timeout(120)
+    box, row = page.locator("#scroll").bounding_box(), page.locator("#labels .lab:last-child").bounding_box()
+    assert box["y"] <= row["y"] and row["y"] + 120 <= box["y"] + box["height"] + 1
+    assert page.locator("#value-labels .lab").count() == 3 and page.locator("#values").is_visible(), "the head's rows do not scroll"
+    page.locator("#labels .lab:last-child input").click()
+    assert text(page, "#hidden-count") == "1 row hidden" and page.locator("#labels .lab.open").count() == 0
 
 
 def test_a_scroll_bar_that_takes_room_moves_no_time(stage, show):
@@ -702,36 +768,55 @@ def test_a_lost_camera_is_never_calm_or_off(stage, show):
     for name in ("hand_up_left", "moving", "in_chair", "voice"):
         assert colors(page, "rows", bar(page, stage, name), *times) == [AMBER_SOFT] * 3
     assert "no picture from the camera" in text(page, "#gaps") and "no sound input" in text(page, "#gaps")
-    assert "No picture" in text(page, "#four .view:nth-child(3)")
+    assert "No picture" in text(page, "#pictures .view:nth-child(4)")
 
 
 def test_a_camera_that_stops_does_not_leave_its_last_picture_as_live(stage, show):
     stage.begin()
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     stage.end()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 0")
-    assert "since" in text(page, "#four")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 0")
+    assert "since" in text(page, "#pictures")
 
 
-def test_five_cameras_are_counted_and_four_are_shown(stage, show):
-    """The front face camera has no place on the page yet: it is counted, and it neither breaks nor moves the others."""
+def test_five_cameras_are_counted_and_shown(stage, show):
     assert len(stage.session.table.cameras) == 5
     stage.begin(kept=(-20, 0))
     page = show()
     until(page, "document.getElementById('recorded').textContent === 'all 5 cameras'")
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
-    names = ["Face left", "Face right", "Body left", "Body right"]
-    assert page.locator("#four .under span:first-child").all_text_contents() == names
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+    names = ["Face left", "Face front", "Face right", "Body left", "Body right"]
+    assert page.locator("#pictures .under span:first-child").all_text_contents() == names
+    boxes = page.evaluate("[...document.querySelectorAll('#pictures .cam')].map((n) => [n.clientWidth, n.clientHeight])")
+    assert abs(boxes[1][0] - boxes[1][1]) <= 1, "square"
+    assert max(h for _, h in boxes) - min(h for _, h in boxes) <= 1, "all of one height"
     look_back(page)
-    assert page.locator("#four .view").count() == 4 and page.locator("#faces .view").count() == 2
-    # The one with no place stops: nothing on the page but the count can say so.
+    assert page.locator("#pictures .view").count() == 5 and page.locator("#faces .view").count() == 2
+    page.click("#pictures .view:nth-child(2) .cam")
+    assert text(page, "#big-title").startswith("Face front, ")
+    # The front one stops: its place says so, and the count.
     stage.begin(slots=(0, 1, 2, 3))
     stage.said()["recording"]["cameras"] = 4
     page = show()
     until(page, "document.getElementById('recorded').textContent === '4 of 5 cameras'")
     assert "warned" in page.locator("#recorded").get_attribute("class")
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 4")
+    assert "No picture yet" in text(page, "#pictures .view:nth-child(2)")
+
+
+def test_a_front_picture_of_another_shape_stands_whole_in_its_square(stage, show, monkeypatch):
+    """The real front camera's picture is a little wider than high: not cut, not stretched, and its points with it."""
+    given = stage.picture
+    monkeypatch.setattr(stage, "picture", lambda slot, number, at: replace(
+        given(slot, number, at), **(dict(height=240, gray=bytes([90]) * (320 * 240)) if slot == 4 else {})))
+    stage.begin()
+    page = show()
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+    got = page.evaluate("""() => { const f = document.querySelector('#pictures .view:nth-child(2) .cam'), i = f.querySelector('img');
+        return [f.clientWidth - f.clientHeight, i.naturalWidth, i.naturalHeight, getComputedStyle(i).objectFit,
+                f.querySelector('svg').getAttribute('viewBox')]; }""")
+    assert abs(got[0]) <= 1 and got[1:] == [320, 240, "contain", "0 0 320 240"]
 
 
 def test_blocked_and_too_rough_are_said_in_plain_words(stage, show):
@@ -962,13 +1047,325 @@ def test_looking_away_not_set_up_does_not_turn_the_strip_amber(stage, show):
     assert colors(page, "state", 7, stage.at(-50), stage.at(-5)) == [AMBER_SOFT] * 2
 
 
+# ---- The free head ----------------------------------------------------------------------------------------------------
+
+
+def panel(page) -> list[str]:
+    return [text(page, f"#head-{n}") for n in ("pill", "turn", "nod", "tilt", "note")]
+
+
+def test_the_head_stands_in_the_eyes_place_only_when_it_is_free(stage, show):
+    stage.begin(head=lambda t: None)
+    page = show()
+    wait_chips(page, "Calm")
+    assert page.locator("#eyes").is_visible() and page.locator("#head").is_hidden()
+    assert page.locator("#value-labels .lab").count() == 0 and page.locator("#value-key").is_hidden()
+    stage.begin()
+    until(page, "!document.getElementById('head').hidden")
+    assert page.locator("#eyes").is_hidden() and page.locator("#value-key").is_visible()
+    assert page.locator("#value-labels .lab").all_text_contents() == [
+        "Head turn45° left to right", "Head nod45° up to down", "Head tilt45° left to right"]
+    heights = page.evaluate("[...document.querySelectorAll('#value-labels .lab')].map((n) => n.getBoundingClientRect().height)")
+    assert heights == [30, 30, 30]
+
+
+@pytest.mark.parametrize("begin, says, kind", [
+    (lambda s: s.begin(head=lambda t: head(14, -12, -3)), ["Measured", "14° left ± 2°", "12° down ± 2°", "3° left ± 2°", ""], "ok"),
+    (lambda s: s.begin(head=lambda t: head(0.3, 0.2, -0.4, 0.2)), ["Measured", "0° ± 1°", "0° ± 1°", "0° ± 1°", ""], "ok"),
+    (lambda s: s.begin(head=lambda t: head(58, 4, 2, 3, "left"), states=lambda t: (off(), off(), on(1))),
+     ["Turned left", "58° left ± 3°", "4° up ± 3°", "2° right ± 3°", "Looking away from the screen"], "neutral"),
+    (turned_away, ["Turned right", "118° right ± 3°", "31° down ± 3°", "22° left ± 3°", "Looking away from the screen"], "neutral"),
+    (unsure_head, ["Unsure", "24° right ± 9°", "10° up ± 9°", "8° right ± 9°", "Large error: more than the signals allow"], "warn"),
+    (lost_head, ["Not measured", "–", "–", "–", "Not measured: hidden by the stereoscope. Last seen turned right"], "warn"),
+    (lambda s: s.begin(head=lambda t: HEAD_LOST), ["Not measured", "–", "–", "–", "Not measured: hidden by the stereoscope"], "warn"),
+])
+def test_the_heads_situations_are_said(stage, show, begin, says, kind):
+    begin(stage)
+    page = show()
+    comes(page, lambda: panel(page), says)
+    assert page.locator("#head-pill").get_attribute("class") == f"pill {kind}"
+    assert page.locator("#head-drawn .nohead").count() == (says[0] == "Not measured")
+    assert page.locator("#head-drawn .skull").count() == (0 if says[0] == "Not measured" else 3)
+    assert text(page, "#head-still") == "not known", "the message does not say which signal judges it"
+
+
+def test_a_state_with_a_rough_source_out_makes_the_head_unsure(stage, show):
+    """`facing` too rough while `turned` is known: the state is judged, and the limit is passed all the same."""
+    stage.begin(states=lambda t: (off(), off(), off()), out=lambda t: ((), (), (m.PageOut("facing_screen", 11),)))
+    page = show()
+    comes(page, lambda: panel(page)[0], "Unsure")
+    stage.begin(states=lambda t: (off(), off(), off()), out=lambda t: ((), (), (m.PageOut("facing_screen", 7),)))
+    page = show()
+    comes(page, lambda: panel(page)[0], "Measured")
+
+
+def test_provisional_is_said_for_a_shape_from_video_alone(stage, show):
+    for provisional in (True, False):
+        stage.begin(head=lambda t: head(provisional=provisional))
+        page = show()
+        comes(page, lambda: panel(page)[0], "Measured")
+        assert page.locator("#head-shape").is_visible() == provisional
+
+
+def test_silence_leaves_no_head_standing(stage, show):
+    stage.begin(head=lambda t: head(20, 0, 0))
+    page = show()
+    comes(page, lambda: panel(page)[1], "20° left ± 2°")
+    stage.end()
+    comes(page, lambda: panel(page), ["Not measured", "–", "–", "–", "Not measured: no data"], 2.0)
+
+
+def test_the_drawn_head_turns_as_the_front_camera_sees_it(stage, show):
+    """The animal's left is right in the picture. The dark dots are its eyes and nostrils."""
+    middle = """() => { const c = [...document.querySelectorAll('#head-drawn .hole')], s = document.querySelector('#head-drawn .skull');
+        const mean = (k) => c.reduce((a, n) => a + Number(n.getAttribute(k)), 0) / c.length;
+        const eyes = c.filter((n) => Number(n.getAttribute('r')) > 3).sort((a, b) => a.getAttribute('cx') - b.getAttribute('cx'));
+        return [mean('cx') - 110, mean('cy') - 98, eyes.length > 1 ? eyes[1].getAttribute('cy') - eyes[0].getAttribute('cy') : 0]; }"""
+    seen = {}
+    for name, deg in {"ahead": (0, 0, 0), "left": (40, 0, 0), "right": (-40, 0, 0), "up": (0, 30, 0), "down": (0, -30, 0),
+                      "tilt": (0, 0, 20)}.items():
+        stage.begin(head=lambda t, deg=deg: head(*deg))
+        page = show()
+        until(page, "(want) => document.getElementById('head-drawn').dataset.key === want", ",".join(map(str, deg)))
+        seen[name] = page.evaluate(middle)
+    assert abs(seen["ahead"][0]) < 1 and seen["left"][0] > 20 and seen["right"][0] < -20
+    assert seen["up"][1] < seen["ahead"][1] - 10 and seen["down"][1] > seen["ahead"][1] + 10
+    # Tilted toward its right shoulder, which is left in the picture: the crown goes left, so the eye at the right goes up.
+    assert abs(seen["ahead"][2]) < 1 and seen["tilt"][2] < -5
+
+
+def line_or(color: str) -> str:
+    """PAPER for a thin line's color, which shares its pixels with what is beside it; any other color itself."""
+    return PAPER if int(color[1:3], 16) > 100 and color not in (AWAY, QUIET, AMBER) else color
+
+
+def value_y(page, name: str, value: float, low=-45.0, high=45.0) -> float:
+    """How far down the values' chart `value` of the row is drawn, px."""
+    top, height = page.evaluate("""(name) => { const r = document.querySelector(`[aria-label='Show ${name}']`).parentElement.getBoundingClientRect();
+        return [r.top - document.getElementById('values').getBoundingClientRect().top, r.height]; }""", name)
+    return top + height - 2 - (value - low) / (high - low) * (height - 4)
+
+
+def test_a_value_is_a_line_in_a_band_of_twice_its_error(stage, show):
+    stage.begin(head=lambda t: head(20, 0, 20, 5) if not -30 <= t < -26 and not -15 <= t < -14 else HEAD_LOST)
+    page = show()
+    comes(page, lambda: panel(page)[1], "20° left ± 5°")
+    at = stage.at(-40)
+    said = {v: line_or(colors(page, "values", value_y(page, "Head turn", v), at)[0]) for v in (20, 27, 13, 35, 5)}
+    assert said == {20: PAPER, 27: QUIET, 13: QUIET, 35: GROUND, 5: GROUND}, "10 degrees to each side of 20"
+    # The tilt is positive toward its right shoulder, and left is up in both rows.
+    assert line_or(colors(page, "values", value_y(page, "Head tilt", -20), at)[0]) == PAPER
+    zero = colors(page, "values", value_y(page, "Head turn", 0), *(at + k * 20_000 for k in range(20)))
+    assert set(zero) == {GROUND, AWAY}, "dashed"
+    middle = value_y(page, "Head turn", 0)
+    assert set(colors(page, "values", middle, *(stage.at(-29.7 + k * 0.2) for k in range(17)))) == {AMBER_SOFT}
+    assert AMBER in colors(page, "values", middle - 4, *(stage.at(-29.7 + k * 0.05) for k in range(60)))
+    short = colors(page, "values", value_y(page, "Head turn", 20), *(stage.at(-14.8 + k * 0.05) for k in range(12)))
+    assert set(short) == {NAVY}, "a short gap is a break, and no line crosses it"
+    assert "Head hidden by the stereoscope" in text(page, "#gaps")
+    point_at(page, stage, "values", -40, middle)
+    assert text(page, "#tip").startswith("Head turn: 20° left ± 5°, ")
+    point_at(page, stage, "values", -28, middle)
+    assert text(page, "#tip").startswith("Head turn: not measured, hidden by the stereoscope")
+
+
+# ---- Zooming a row, and hiding one ------------------------------------------------------------------------------------
+
+
+def ends(page) -> list[str]:
+    return page.locator(".lab .top-end, .lab .low-end").all_text_contents()
+
+
+def row_height(page, name: str) -> float:
+    return page.locator(f"[aria-label='Show {name}']").locator("..").bounding_box()["height"]
+
+
+def test_a_click_on_a_name_zooms_its_axis_and_a_second_puts_it_back(stage, show):
+    wave = lambda t: 0.7 + 0.1 * (round(t) % 2)  # noqa: E731
+    stage.begin(signals=lambda t: {"moving": (0, 0, wave(t)), "voice": (0, 0, -42.0 if t < -30 else -52.0)},
+                head=lambda t: head(10 if t < -30 else 14, 0, 0, 1))
+    page = show()
+    moving, voice, turn = (page.get_by_role("button", name=n) for n in ("Moving", "Voice", "Head turn"))
+    before = page.locator("#rows").bounding_box()["height"]
+    assert moving.get_attribute("aria-expanded") == "false" and ends(page) == []
+    moving.click()
+    comes(page, lambda: ends(page), ["0.80", "0.70"])
+    assert row_height(page, "Moving") == 120 and moving.get_attribute("aria-expanded") == "true"
+    comes(page, lambda: page.locator("#rows").bounding_box()["height"], before + 101)
+    # The line fills the row: at its top and at its foot in turn. The threshold, 0.5, is not in the range and not drawn.
+    top = page.evaluate("rows.find((r) => r.name === 'Moving').top")
+    times = [stage.at(-40 + k * 0.05) for k in range(60)]
+    for y in (top + 2, top + 114):
+        assert PAPER in map(line_or, colors(page, "rows", y, *times))
+    # One at a time; a level in dB.
+    voice.click()
+    comes(page, lambda: ends(page), ["−42 dB", "−52 dB"])
+    assert row_height(page, "Moving") == 19 and row_height(page, "Voice") == 120
+    # A head row, its band included: 10 - 2 and 14 + 2.
+    turn.click()
+    comes(page, lambda: ends(page), ["16° left", "8° left"])
+    assert row_height(page, "Head turn") == 120 and row_height(page, "Voice") == 19
+    comes(page, lambda: page.locator("#rows").bounding_box()["height"], before)
+    y = value_y(page, "Head turn", 10, 8, 16)
+    comes(page, lambda: line_or(colors(page, "values", y, stage.at(-40))[0]), PAPER)
+    turn.click()
+    assert ends(page) == [] and row_height(page, "Head turn") == 30
+
+
+def test_the_name_is_reached_and_pressed_by_key(stage, show):
+    stage.begin()
+    page = show()
+    comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
+    page.focus("[aria-label='Show Head nod']")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    assert row_height(page, "Head nod") == 120
+    focused = "document.activeElement.textContent"
+    assert page.evaluate(focused).startswith("Head nod"), "the keyboard keeps its place"
+    page.keyboard.press("Escape")
+    assert row_height(page, "Head nod") == 30 and page.evaluate(focused).startswith("Head nod")
+    page.keyboard.press("Space")
+    assert row_height(page, "Head nod") == 120
+    # Escape closes an enlarged picture first, and only that.
+    page.locator("#pictures .cam").first.click()
+    page.keyboard.press("Escape")
+    assert not page.evaluate("document.getElementById('big').open") and row_height(page, "Head nod") == 120
+    page.focus("[aria-label='Show Voice']")
+    page.keyboard.press("Space")
+    assert text(page, "#hidden-count") == "1 row hidden"
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == "Show Loud noise"
+
+
+def test_a_zoomed_row_with_a_gap_and_one_with_no_value(stage, show):
+    dead = {"voice": (2, 4, None)}
+    stage.begin(signals=lambda t: {"moving": (2, 1, None)} | dead if -30 <= t < -26 else dead, head=lambda t: HEAD_LOST)
+    page = show()
+    page.get_by_role("button", name="Moving").click()
+    comes(page, lambda: ends(page), ["0.95", "0.85"])
+    foot = page.evaluate("rows.find((r) => r.name === 'Moving').top") + 116.5
+    assert set(colors(page, "rows", foot, *(stage.at(-29.7 + k * 0.2) for k in range(17)))) == {AMBER_SOFT}
+    assert PAPER not in colors(page, "rows", foot - 57, stage.at(-28)), "no line across it"
+    page.get_by_role("button", name="Voice").click()
+    comes(page, lambda: ends(page), ["no value", ""])
+    assert row_height(page, "Voice") == 120
+    page.get_by_role("button", name="Head turn").click()
+    comes(page, lambda: ends(page), ["no value", ""])
+    page.wait_for_timeout(100)
+    assert colors(page, "values", 60, stage.at(-30)) == [AMBER_SOFT]
+
+
+def test_a_zoomed_range_changes_in_steps(stage, show):
+    """A noisy angle under the same few round numbers, not a range that follows each of its values."""
+    stage.begin(head=lambda t: head(10 + 0.9 * ((round(t * 20) * 7919) % 100) / 100, 0, 0, 1))
+    page = show()
+    page.get_by_role("button", name="Head turn").click()
+    comes(page, lambda: len(ends(page)) == 2 and all(ends(page)), True)
+    seen = set()
+    for _ in range(25):
+        seen.add(tuple(ends(page)))
+        page.wait_for_timeout(50)
+    assert seen == {("13° left", "8° left")}
+
+
+def test_hidden_rows_leave_the_chart_and_come_back(stage, show):
+    stage.begin()
+    page = show()
+    comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
+    assert page.locator("#show-all").is_hidden() and text(page, "#hidden-count") == ""
+    three_hidden(page)
+    assert page.locator("#labels .lab").count() == 10 and page.locator("#value-labels .lab").count() == 2
+    comes(page, lambda: page.locator("#rows").bounding_box()["height"], 10 * 19 + 2 * 5)
+    # A choice is kept for the next visit, by the row's name.
+    page.reload()
+    comes(page, lambda: text(page, "#hidden-count"), "3 rows hidden")
+    names = page.locator(".labels .lab").all_text_contents()
+    assert len(names) == 12 and not any(n.startswith(("Mouth open", "Loud noise", "Head tilt")) for n in names)
+    page.click("#show-all")
+    assert page.locator(".labels .lab").count() == 15 and page.locator("#show-all").is_hidden()
+    page.reload()
+    comes(page, lambda: page.locator(".labels .lab").count(), 15)
+    assert page.locator("[aria-label*='State']").count() == 1 and page.locator("[aria-label='Show State']").count() == 0
+
+
+@pytest.mark.parametrize("script", [
+    "Object.defineProperty(window, 'localStorage', {get() { throw new Error('none'); }});",
+    "localStorage.setItem('behavior.hidden', '{\"not\": \"a list\"}');", "localStorage.setItem('behavior.hidden', '[[');",
+    "localStorage.setItem('behavior.hidden', '[\"signal:of another rig\", 3]');"])
+def test_a_browser_that_keeps_nothing_shows_every_row(stage, show, script):
+    stage.begin()
+    page = show(script=script)
+    comes(page, lambda: page.locator(".labels .lab").count(), 15)
+    assert text(page, "#hidden-count") == ""
+    page.click("[aria-label='Show Voice']")
+    assert page.locator(".labels .lab").count() == 14 and text(page, "#hidden-count") == "1 row hidden"
+
+
+def test_every_row_hidden(stage, show):
+    lost_camera(stage)
+    page = show()
+    comes(page, lambda: page.locator("#value-labels .lab").count(), 3)
+    all_hidden(page)
+    assert text(page, "#hidden-count") == "15 rows hidden" and page.locator("#show-all").is_visible()
+    assert page.evaluate("document.activeElement.id") == "show-all"
+    page.wait_for_timeout(150)
+    # Its drawing alone: the state, the strip, the words and the shares go on.
+    assert chips(page) == ["NOT MEASURED"] and colors(page, "state", 7, stage.at(-12)) == [AMBER_SOFT]
+    assert page.locator("#shares .kv").count() == 12
+    gaps = text(page, "#gaps")
+    for name in ("Left hand raised", "Moving", "In the chair", "Voice", "Loud noise"):
+        assert name in gaps
+    page.click("#show-all")
+    assert page.locator(".labels .lab").count() == 15
+
+
+def test_a_hidden_rows_gap_is_still_named(stage, show):
+    """Four signals out are said as two and "2 more"; a hidden one is never among the "more"."""
+    names = ("tongue_out", "mouth_open", "moving", "in_chair")
+    stage.begin(signals=lambda t: {n: (2, 1, None) for n in names} if t > -20 else {},
+                head=lambda t: HEAD_LOST if t > -20 else HEAD)
+    page = show()
+    comes(page, lambda: "Tongue out, Mouth open and 2 more no picture from the camera" in text(page, "#gaps"), True)
+    for name in ("In the chair", "Head turn", "Head nod", "Head tilt"):
+        page.click(f"[aria-label='Show {name}']")
+    comes(page, lambda: "In the chair, Tongue out and 2 more no picture from the camera" in text(page, "#gaps"), True)
+    assert "Head hidden by the stereoscope" in text(page, "#gaps")
+    assert page.evaluate("getComputedStyle(document.getElementById('gaps')).color") == "rgb(230, 166, 70)"
+
+
+@pytest.mark.parametrize("chart", ["rows", "values"])
+def test_a_click_in_the_chart_after_hiding_and_zooming_names_the_right_moment(stage, show, chart):
+    stage.begin(kept=(-59, 0), signals=lambda t: {"moving": (1, 0, 0.9)} if t < -10 else {})
+    page = show()
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+    for name in ("Tongue out", "Mouth open", "Head turn"):
+        page.click(f"[aria-label='Show {name}']")
+    page.get_by_role("button", name="Moving").click()
+    page.wait_for_timeout(120)
+    # What the mouse points at is the row that stands there now.
+    top = page.evaluate("document.querySelector(\"[aria-label='Show Moving']\").parentElement.getBoundingClientRect().top - document.getElementById('rows').getBoundingClientRect().top")
+    point_at(page, stage, "rows", -30, top + 60)
+    assert text(page, "#tip").startswith("Moving: on")
+    point_at(page, stage, chart, -30, 40)
+    clicked = time.time_ns() // 1000
+    page.mouse.down()
+    page.mouse.up()
+    said = int(re.fullmatch(r"Cameras, (\d+) s ago", text(page, "#cameras-title"))[1])
+    assert abs(said - (clicked - stage.at(-30)) / 1e6) <= 1.5
+    assert row_height(page, "Moving") == 120, "a click in the chart zooms nothing"
+    until(page, "[...document.querySelectorAll('#pictures .under .num')].every((n) => n.textContent)")
+    shown = text(page, "#pictures .under .num >> nth=0")
+    near = {time.strftime("%H:%M:%S", time.localtime(stage.at(-30 + d / 10) / 1e6)) for d in range(-15, 16)}
+    assert shown[:-2] in near
+    page.click("#to-live")
+
+
 # ---- Pictures, and looking back ---------------------------------------------------------------------------------------
 
 
 def test_a_past_picture_says_not_live_and_its_time(stage, show):
     two_states(stage)
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     assert text(page, "#cameras-title") == "Cameras, live" and not page.locator("#back-row").is_visible()
     box = page.locator("#rows").bounding_box()
     clicked = time.monotonic()
@@ -979,10 +1376,10 @@ def test_a_past_picture_says_not_live_and_its_time(stage, show):
         return -1 <= int(said) - 12 <= time.monotonic() - clicked + 1
 
     assert page.locator("#back-row .pill").text_content() == "Not live" and page.locator("#back-row").is_visible()
-    until(page, "[...document.querySelectorAll('#four .under .num')].every((n) => n.textContent)")
+    until(page, "[...document.querySelectorAll('#pictures .under .num')].every((n) => n.textContent)")
     title = text(page, "#cameras-title")
     assert seconds_ago(re.fullmatch(r"Cameras, (\d+) s ago", title)[1]), title
-    times = page.locator("#four .under .num").all_text_contents()
+    times = page.locator("#pictures .under .num").all_text_contents()
     # The picture's own time, which is a kept one's: on a tenth from `zero`, within 150 ms of the moment asked for.
     asked = time.time_ns() / 1000 - (12 + time.monotonic() - clicked) * 10**6
     clocks = {time.strftime("%H:%M:%S", time.localtime((asked + d * 10**5) / 1e6)) for d in range(-25, 25)}
@@ -990,12 +1387,12 @@ def test_a_past_picture_says_not_live_and_its_time(stage, show):
     assert page.evaluate("getComputedStyle(document.getElementById('cameras')).borderTopColor") == "rgb(250, 248, 243)"
     assert PAPER in colors(page, "rows", 40, *(int(asked) + d * 20_000 for d in range(-60, 60)))
     assert seconds_ago(re.fullmatch(r"(\d+) s ago", text(page, "#ago"))[1])
-    before = text(page, "#four .under .num >> nth=0")
+    before = text(page, "#pictures .under .num >> nth=0")
     page.click("#earlier")
-    until(page, "(was) => { const t = document.querySelector('#four .under .num').textContent; return t && t !== was; }", before)
+    until(page, "(was) => { const t = document.querySelector('#pictures .under .num').textContent; return t && t !== was; }", before)
     page.click("#later")
     # Enlarged, it says so too.
-    page.locator("#four .cam").first.click()
+    page.locator("#pictures .cam").first.click()
     assert re.fullmatch(r"Face left, \d+ s ago, not live", text(page, "#big-title"))
     until(page, "document.querySelector('#big .under .num').textContent")
     page.keyboard.press("Escape")
@@ -1007,12 +1404,12 @@ def test_back_to_live_by_button_and_by_itself(stage, show):
     stage.server.settings = replace(stage.settings, live_after_s=1.5)
     stage.begin(kept=(-20, 0))
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     look_back(page)
     page.click("#to-live")
     assert text(page, "#cameras-title") == "Cameras, live" and not page.locator("#back-row").is_visible()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
-    assert page.locator("#four .under .num").all_text_contents() == [""] * 4
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
+    assert page.locator("#pictures .under .num").all_text_contents() == [""] * 5
     look_back(page)
     began = time.monotonic()
     page.click("#earlier")  # a click starts the time over
@@ -1025,20 +1422,20 @@ def test_looking_back_never_leaves_a_live_picture_under_not_live(stage, show):
     """The camera computer does not answer: the pictures go at once, and the page does not look for ever."""
     stage.begin(kept=(-20, 0))
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     page.route("**/past*", lambda route: None)
     page.locator("#rows").click(position={"x": 700, "y": 60})
     assert page.locator("#back-row .pill").is_visible()
-    assert page.locator("#four .cam img:not([hidden])").count() == 0
-    assert page.locator("#four .nothing").all_text_contents() == ["Looking"] * 4
-    until(page, "[...document.querySelectorAll('#four .nothing')].every((n) => n.textContent === 'No answer')")
+    assert page.locator("#pictures .cam img:not([hidden])").count() == 0
+    assert page.locator("#pictures .nothing").all_text_contents() == ["Looking"] * 5
+    until(page, "[...document.querySelectorAll('#pictures .nothing')].every((n) => n.textContent === 'No answer')")
 
 
 def test_earlier_stops_at_what_is_kept(stage, show):
     stage.server.settings = replace(stage.settings, keep_s=45)
     stage.begin(kept=(-59, 0))
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     look_back(page)
     before = int(re.search(r"(\d+) s ago", text(page, "#cameras-title"))[1])
     clicked = time.monotonic()
@@ -1055,19 +1452,19 @@ def test_earlier_stops_at_what_is_kept(stage, show):
 def test_a_moment_not_kept_says_so(stage, show):
     two_states(stage)  # pictures are kept for the last 20 s
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     none_kept(page)
-    assert page.locator("#four .nothing").all_text_contents() == ["No pictures kept"] * 4
+    assert page.locator("#pictures .nothing").all_text_contents() == ["No pictures kept"] * 5
     assert page.locator("#back-row").is_visible()
 
 
 def test_an_unsure_point_is_hollow(stage, show):
     stage.begin()
     page = show()
-    until(page, "document.querySelectorAll('#four .cam img:not([hidden])').length === 4")
+    until(page, "document.querySelectorAll('#pictures .cam img:not([hidden])').length === 5")
     camera = stage.session.table.cameras[0]
     picture = stage.picture(0, 0, 0)
-    dots = page.locator("#four .view:first-child circle")
+    dots = page.locator("#pictures .view:first-child circle")
     classes = dots.evaluate_all("(all) => all.map((d) => d.getAttribute('class'))")
     floors = [stage.settings.display_floor if f is None else f for f in camera.floors]
     want = ["unsure" if likely < floor else "" for (_, _, likely), floor in zip(picture.keypoints, floors)]
@@ -1121,6 +1518,9 @@ def test_the_session_has_what_the_page_must_show(session):
     whys = {n: {s.signals[i].why for s in session.steps} for i, n in enumerate(e.name for e in session.table.signals)}
     assert 1 in whys["moving"] and 4 in whys["voice"] and 7 in whys["hand_up_left"]
     assert all(any(s.signals[i].state == 1 for s in session.steps) for i in range(12)), "every signal is on at some time"
+    heads = [s.head for s in session.steps]
+    assert {(h.state, h.side) for h in heads} >= {(0, None), (0, "left"), (2, None), (2, "left")} and all(h.provisional for h in heads)
+    assert {o.why for s in session.steps if s.head.state == 0 for o in s.states[2].out} == {11}, "a head too rough to say"
     numbers = [s.step for s in session.steps]
     assert sorted(b - a - 1 for a, b in zip(numbers, numbers[1:]) if b - a > 1) == [20, 60], "gaps of 1 s and 3 s"
     dry = session.console_at(130, 0)["not_drinking"]["spans"][0]

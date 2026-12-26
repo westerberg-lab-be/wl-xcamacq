@@ -19,6 +19,10 @@ const DB_SPAN = 60;          // a level's row spans this many dB, its threshold 
 const MOVE_S = 1, FAR_S = 30;  // Earlier and Later, and the larger step beside each
 const ANSWER_MS = 4000;      // looking back gives up after this
 const ROW = 19, GROUP = 5, MOST_ROWS = 16;
+const HIGH = 30, BETWEEN = 3;  // a value's row, and the space between two of them
+const OPEN = 120;            // a zoomed row's height
+const SETTLE_MS = 5000;      // a zoomed row's range grows at once, and shrinks no more often than this
+const KEPT = "behavior.hidden";  // where the browser keeps the hidden rows' names
 const COLOR = {calm: "#133427", drowsy: "#452d81", restless: "#e6a646", not_drinking: "#67b2ea", looking_away: "#6f809a"};
 const NAME = {calm: "Calm", drowsy: "Drowsy", restless: "Restless", not_drinking: "Not drinking", looking_away: "Looking away",
   not_measured: "Not measured"};
@@ -26,7 +30,7 @@ const ORDER = ["drowsy", "restless", "not_drinking", "looking_away"];
 const JUDGED = ["drowsy", "restless", "looking_away"];  // a step's three states, in its order
 const PAPER = "#faf8f3", AMBER = "#e6a646", AMBER_SOFT = "#382a12", SLATE = "#6f809a", GROUND = "#0b111d", TEAL = "#12a5a1",
   SKY = "#67b2ea", QUIET = "#55606f";
-const OFF = 0, ON = 1, UNKNOWN = 2, NO_DATA = 8, LEARNING = 9;
+const OFF = 0, ON = 1, UNKNOWN = 2, NO_DATA = 8, LEARNING = 9, TOO_ROUGH = 11;
 const NO_ANSWER = 90, NO_LAB_TIME = 91;  // the page's own whys, of what wl-xcon knows: numbers no message will use
 const WHY = {1: "no picture from the camera", 2: "the lamp is not right", 3: "the model is missing", 4: "no sound input",
   5: "not calibrated", 6: "not set up", 7: "points unsure", 8: "no data", 9: "learning its usual",
@@ -54,6 +58,8 @@ let basis = null;        // lab time less axis time
 let ahead = null;        // axis time less this browser's steady clock, from the live steps
 let told = null, toldAt = -1e9;        // wl-xcon's made-up answer, and when it came
 let rewards = null, rewardsAt = -1e9;
+let hidden = keptHidden();  // the keys of the rows not drawn, those of other tables too
+let zoomed = null;       // the row whose axis is zoomed: {key, range: {low, high, unit} or null, at (performance.now)}
 let back = null;         // looking back: {at (axis), until (this browser's clock, ms)}
 
 const gapUs = () => page.gap_s * 1e6;
@@ -86,6 +92,7 @@ function takeTable(answer) {
   if (same) return;
   forget(!run);
   layRows();
+  layShares();
   layCameras();
   fetchSteps();
   ask();
@@ -238,8 +245,8 @@ function settled(pieces, isGap, calmly) {
   return merged;
 }
 
-/** A signal's last minute as stretches {from, to, key: "on" | "off" | "short" | "gap", why}. */
-function signalRow(i, from, now) {
+/** A row's last minute as stretches {from, to, key: "on" | "off" | "short" | "gap", why}; `says(step)` is [state, why]. */
+function stretchesOf(says, from, now) {
   const pieces = [];
   const add = (a, b, key, why) => {
     const before = last(pieces);
@@ -253,7 +260,7 @@ function signalRow(i, from, now) {
   for (let number = first; number * STEP < now; ++number) {
     const step = steps.get(number), at = number * STEP;
     if (!step) { if (newest && number > newest.step && now - (newest.step + 1) * STEP <= LATE) break; add(at, Math.min(at + STEP, now), "gap", NO_DATA); continue; }
-    const [state, why] = step.signals[i];
+    const [state, why] = says(step);
     add(at, at + STEP, state === ON ? "on" : state === UNKNOWN ? "gap" : "off", why);
   }
   for (const p of pieces) if (p.key === "gap" && p.to - p.from < gapUs()) p.key = "short";
@@ -334,52 +341,163 @@ function upright(c, x, height, color, width, dash) {
   c.setLineDash([]);
 }
 
-let rowTops = [];
-const signalStretches = [];
-function drawRows(from, now) {
-  const [c, width, height] = sized($("rows"), rowTops.length ? last(rowTops) + ROW : 0);
+/** The rows of the last minute, in order, hidden ones too: {key, name, group, chart, says(step) -> [state, why], signal's `i`
+ *  or a value's `read`, ...}. `key` is what the browser keeps. While drawn a row has its `top` and `high` in its chart. */
+let rows = [];
+const drawn = (chart) => rows.filter((r) => r.chart === chart && !hidden.has(r.key));
+const highOf = (row) => zoomed && zoomed.key === row.key ? OPEN : row.chart === "rows" ? ROW : HIGH;
+
+const HEAD_ANGLES = [["turn", "left", "right", "left to right"], ["nod", "up", "down", "up to down"], ["tilt", "left", "right", "left to right"]];
+/** The message's tilt is positive toward its right shoulder: turned round here, so that left is up in both rows. */
+const signed = (axis, deg) => axis === 2 ? -deg : deg;
+const degrees = (axis, v) => { const n = Math.abs(Math.round(v)); return `${n}°${n ? ` ${HEAD_ANGLES[axis][v > 0 ? 1 : 2]}` : ""}`; };
+/** An error is never said to be 0: that would be "exact". */
+const angleWords = (axis, [value, error]) => `${degrees(axis, value)} ± ${Math.max(1, Math.round(error))}°`;
+
+/** A value's row: `read(step)` gives [value, its error] or null. Heart rate and breathing will be more of these. */
+const headRows = () => HEAD_ANGLES.map(([name, , , across], axis) => ({
+  key: `head:${name}`, name: `Head ${name}`, about: "Head", group: "head", chart: "values", own: {low: -45, high: 45}, least: 4, finest: 1, note: `45° ${across}`,
+  says: (step) => step.head ? [step.head.state, step.head.why] : [UNKNOWN, NO_DATA],
+  read: (step) => step.head && step.head.deg ? [signed(axis, step.head.deg[axis]), step.head.deg_error[axis]] : null,
+  words: (pair) => angleWords(axis, pair), end: (v) => degrees(axis, v)}));
+
+const signalRows = () => page.table.signals.map(({name, line}, i) => ({
+  key: `signal:${name}`, name: page.signals[i].label, group: page.signals[i].group, chart: "rows", i, level: line === "level", line,
+  least: line === "level" ? 2 : 0.1, finest: line === "level" ? 1 : 0.01, says: (step) => step.signals[i],
+  read: (step) => line === "none" || step.signals[i][2] === null ? null : [step.signals[i][2], 0],
+  end: (v, unit) => line === "level" ? `${Math.round(v)} dB`.replace("-", "−") : v.toFixed(unit < 0.1 ? 2 : 1)}));
+
+/** The range that holds everything `row` shows of the last minute, error and all, in round steps; null for no value. */
+function rangeOf(row, from) {
+  let low = Infinity, high = -Infinity;
+  for (let number = Math.floor(from / STEP); newest && number <= newest.step; ++number) {
+    const step = steps.get(number), pair = step && row.read(step);
+    if (pair) { low = Math.min(low, pair[0] - 2 * pair[1]); high = Math.max(high, pair[0] + 2 * pair[1]); }
+  }
+  if (low > high) return null;
+  const rough = Math.max(high - low, row.least) / 10, ten = 10 ** Math.floor(Math.log10(rough));
+  const unit = Math.max(row.finest, [1, 2, 5, 10].map((n) => n * ten).find((u) => u >= rough * 0.999));
+  let first = Math.floor(low / unit + 1e-6), end = Math.ceil(high / unit - 1e-6);
+  while ((end - first) * unit < row.least * 0.999) { --first; ++end; }
+  if (row.line === "confidence") { first = Math.max(first, 0); end = Math.min(end, Math.round(1 / unit)); }
+  return {low: first * unit, high: end * unit, unit};
+}
+
+/** The zoomed row's range: wider at once when something would leave it, narrower only now and then. */
+function zoomRange(row, from) {
+  const next = rangeOf(row, from), was = zoomed.range, now = performance.now();
+  if (!next || !was || next.low < was.low - 1e-9 || next.high > was.high + 1e-9 || now - zoomed.at > SETTLE_MS) {
+    zoomed.range = next;
+    zoomed.at = now;
+  }
+  const range = zoomed.range, label = row.label;
+  say(label.querySelector(".top-end"), range ? row.end(range.high, range.unit) : "no value");
+  say(label.querySelector(".low-end"), range ? row.end(range.low, range.unit) : "");
+  return range;
+}
+
+/** The rows of one chart; [its context, time -> x, its height]. */
+function drawChart(chart, from, now) {
+  const list = drawn(chart), [c, width, height] = sized($(chart), list.length ? last(list).top + last(list).high : 0);
   const at = (t) => (t - from) / MINUTE * width;
-  page.table.signals.forEach((signal, i) => {
-    const top = rowTops[i], bar = top + ROW - 6, level = signal.line === "level";
-    c.fillStyle = GROUND;
-    c.fillRect(0, top + 1, width, ROW - 2);
-    const pieces = signalStretches[i] = signalRow(i, from, now);
-    for (const p of pieces) {
-      const a = Math.max(0, at(p.from)), b = Math.min(width, at(p.to));
-      if (p.key === "on") { c.fillStyle = TEAL; c.fillRect(a, bar, Math.max(2, b - a), 5); }
-      else if (p.key === "gap") amber(c, a, bar, b - a, 5);
-      else if (p.key === "short") {  // a break in the ground itself
-        c.clearRect(a, top + 1, Math.max(3, b - a), ROW - 2);
-        c.fillStyle = SLATE;
-        for (let x = a + 0.5; x < Math.max(b - 1, a + 1); x += 5) c.fillRect(x, bar + 1.5, 2, 2);
-      }
-    }
-    if (signal.line === "none") return;
-    const room = ROW - 8, y = (value, threshold) => {
-      const share = level ? 0.5 + (value - threshold) / DB_SPAN : value;
-      return top + 2 + room * (1 - Math.max(0, Math.min(1, share)));
-    };
-    const trace = new Path2D(), dashes = new Path2D();
-    let drawing = false, dashing = null;
-    for (let number = Math.floor(from / STEP); number <= (newest ? newest.step : 0); ++number) {
-      const step = steps.get(number), row = step && step.signals[i], x = Math.max(0, at((number + 0.5) * STEP));
-      const limit = row ? row[3] : null, height = limit === null ? null : y(limit, limit);
-      if (height !== dashing && height !== null) dashes.moveTo(x, height);
-      if (height !== null) dashes.lineTo(x, height);
-      dashing = height;
-      if (!row || row[2] === null || (level && limit === null)) { drawing = false; continue; }
-      if (drawing) trace.lineTo(x, y(row[2], limit)); else trace.moveTo(x, y(row[2], limit));
-      drawing = true;
-    }
-    c.lineWidth = 1;
-    c.strokeStyle = QUIET;
-    c.setLineDash([2, 3]);
-    c.stroke(dashes);
-    c.setLineDash([]);
-    c.strokeStyle = level ? SKY : PAPER;
-    c.stroke(trace);
-  });
+  for (const row of list) {
+    const range = zoomed && zoomed.key === row.key ? zoomRange(row, from) : undefined;
+    c.save();
+    c.beginPath();
+    c.rect(0, row.top, width, row.high);
+    c.clip();
+    (chart === "rows" ? drawSignal : drawValue)(c, row, at, width, from, range);
+    c.restore();
+  }
   return [c, at, height];
+}
+
+/** A break in the ground itself, with dots: a gap too short to matter. */
+function shortGap(c, a, b, top, high, middle) {
+  c.clearRect(a, top, Math.max(3, b - a), high);
+  c.fillStyle = SLATE;
+  for (let x = a + 0.5; x < Math.max(b - 1, a + 1); x += 5) c.fillRect(x, middle, 2, 2);
+}
+
+function dashedLine(c, path, color) {
+  c.lineWidth = 1;
+  c.strokeStyle = color;
+  c.setLineDash([2, 3]);
+  c.stroke(path);
+  c.setLineDash([]);
+}
+
+function drawSignal(c, row, at, width, from, range) {
+  const {i, top, high, level} = row, bar = top + high - 6;
+  c.fillStyle = GROUND;
+  c.fillRect(0, top + 1, width, high - 2);
+  for (const p of row.pieces) {
+    const a = Math.max(0, at(p.from)), b = Math.min(width, at(p.to));
+    if (p.key === "on") { c.fillStyle = TEAL; c.fillRect(a, bar, Math.max(2, b - a), 5); }
+    else if (p.key === "gap") amber(c, a, bar, b - a, 5);
+    else if (p.key === "short") shortGap(c, a, b, top + 1, high - 2, bar + 1.5);
+  }
+  if (row.line === "none" || range === null) return;
+  const room = high - 8, y = (value, threshold) => {
+    const share = range ? (value - range.low) / (range.high - range.low) : level ? 0.5 + (value - threshold) / DB_SPAN : value;
+    return top + 2 + room * (1 - Math.max(0, Math.min(1, share)));
+  };
+  const inside = (limit) => !range || (limit >= range.low && limit <= range.high);  // a threshold outside the zoom is not at its edge
+  const trace = new Path2D(), dashes = new Path2D();
+  let drawing = false, dashing = null;
+  for (let number = Math.floor(from / STEP); number <= (newest ? newest.step : 0); ++number) {
+    const step = steps.get(number), said = step && step.signals[i], x = Math.max(0, at((number + 0.5) * STEP));
+    const limit = said ? said[3] : null, height = limit === null || !inside(limit) ? null : y(limit, limit);
+    if (height !== dashing && height !== null) dashes.moveTo(x, height);
+    if (height !== null) dashes.lineTo(x, height);
+    dashing = height;
+    if (!said || said[2] === null || (level && limit === null)) { drawing = false; continue; }
+    if (drawing) trace.lineTo(x, y(said[2], limit)); else trace.moveTo(x, y(said[2], limit));
+    drawing = true;
+  }
+  dashedLine(c, dashes, QUIET);
+  c.strokeStyle = level ? SKY : PAPER;
+  c.stroke(trace);
+}
+
+/** A value as a line in a gray band of twice its error, over a dashed zero. */
+function drawValue(c, row, at, width, from, range) {
+  const {top, high} = row, {low, high: most} = range || row.own, middle = top + high / 2;
+  const y = (v) => top + high - 2 - Math.max(0, Math.min(1, (v - low) / (most - low))) * (high - 4);
+  c.fillStyle = GROUND;
+  c.fillRect(0, top, width, high);
+  if (range !== null && low <= 0 && most >= 0) {
+    const zero = new Path2D(), at0 = Math.floor(y(0)) + 0.5;
+    zero.moveTo(0, at0);
+    zero.lineTo(width, at0);
+    dashedLine(c, zero, SLATE);
+  }
+  for (const p of row.pieces) {
+    const a = Math.max(0, at(p.from)), b = Math.min(width, at(p.to));
+    if (p.key === "gap") { c.fillStyle = GROUND; c.fillRect(a, top, b - a, high); amber(c, a, middle - 4, b - a, 8); }
+    else if (p.key === "short") shortGap(c, a, b, top, high, middle - 1);
+  }
+  let run = [];
+  const end = () => {  // each stretch by itself: nothing is drawn across what was not measured
+    if (run.length) {
+      if (run.length === 1) run.push([run[0][0] + STEP / MINUTE * width, ...run[0].slice(1)]);
+      const band = new Path2D(), line = new Path2D();
+      run.forEach(([x, v, e], k) => { band[k ? "lineTo" : "moveTo"](x, y(v + 2 * e)); line[k ? "lineTo" : "moveTo"](x, y(v)); });
+      for (const [x, v, e] of run.reverse()) band.lineTo(x, y(v - 2 * e));
+      c.fillStyle = QUIET;
+      c.fill(band);
+      c.strokeStyle = PAPER;
+      c.lineWidth = 1.2;
+      c.stroke(line);
+    }
+    run = [];
+  };
+  for (let number = Math.floor(from / STEP); newest && number <= newest.step; ++number) {
+    const step = steps.get(number), pair = step && row.read(step);
+    if (!pair || (run.length && Math.abs(pair[0] - last(run)[1]) > 180)) end();  // from 180 left to 180 right is one way round
+    if (pair) run.push([Math.max(0, at((number + 0.5) * STEP)), ...pair]);
+  }
+  end();
 }
 
 const clock = (lab, tenths) => {
@@ -418,6 +536,7 @@ function drawMarks(marks, from, width) {
 let stateStretches = [], sessionStretches = [], shownFrom = 0, sessionFrom = 0, shownNow = 0;
 
 function draw() {
+  if (headFree() !== rows.some((r) => r.chart === "values")) layRows();
   const now = present();
   const at = now === null ? 0 : now;
   const from = at - MINUTE;
@@ -433,15 +552,18 @@ function draw() {
   say(axis[1], basis === null ? "" : clock(toLab((sessionFrom + at) / 2)));
 
   const [top, x, high] = strip($("state"), stateStretches, from, at);
-  const [rows, , deep] = drawRows(from, at);
+  // Each row's stretches, the hidden ones' too: what is said of gaps does not depend on what is drawn.
+  for (const row of rows) row.pieces = stretchesOf(row.says, from, at);
   const width = $("rows").clientWidth, marks = rewardMarks(from, at);
-  for (const t of marks) { upright(top, x(t), high, PAPER, 1, [1, 2]); upright(rows, x(t), deep, PAPER, 1, [1, 2]); }
+  const charts = [[top, high], ...["rows", "values"].map((id) => drawChart(id, from, at)).map(([c, , deep]) => [c, deep])];
+  for (const t of marks) for (const [c, deep] of charts) upright(c, x(t), deep, PAPER, 1, [1, 2]);
   drawMarks(marks, from, width);
   const line = back && back.at >= from ? x(back.at) : null;
-  if (line !== null) { upright(top, line, high, PAPER, 2.5, []); upright(rows, line, deep, PAPER, 2.5, []); }
+  if (line !== null) for (const [c, deep] of charts) upright(c, line, deep, PAPER, 2.5, []);
   sayAxis(line, width, at);
   sayStates(last(pieces), pieces, at);
   sayGaps();
+  sayHead(at);
   sayCameras(at);
 }
 
@@ -619,28 +741,113 @@ function sayStates(piece, pieces, now) {
   });
 }
 
-/** Why rows of the last minute are amber, in words: the signals of each reason together. */
+/** Why rows of the last minute are amber, in words: the signals of each reason together, a hidden one always by its name. */
 function sayGaps() {
-  const by = new Map(), parts = [];
-  signalStretches.forEach((pieces, i) => {
-    const gap = pieces.filter((p) => p.key === "gap").pop();
-    if (gap) by.set(gap.why, [...(by.get(gap.why) || []), page.signals[i].label]);
-  });
+  const by = new Map(), heads = new Map(), parts = [];
+  for (const row of rows) {
+    const gap = row.pieces.filter((p) => p.key === "gap").pop();
+    if (!gap) continue;
+    if (row.about) heads.set(gap.why, row.about);
+    else by.set(gap.why, [...(by.get(gap.why) || []), row]);
+  }
   if (!labKnown()) parts.push(["", "Lab time unknown: no reward lines"]);
   else if (!fresh(rewardsAt)) parts.push(["", "Rewards not known: no reward lines"]);
   else if (rewards.some((r) => !r.lab_us)) parts.push(["", "The rewards’ lab time unknown: no reward lines"]);
-  for (const [why, labels] of [...by].sort((a, b) => b[1].length - a[1].length)) {
-    const all = labels.length === page.signals.length && labels.length > 1;
-    parts.push([all ? "All signals" : labels.length > 3 ? `${labels.slice(0, 2).join(", ")} and ${labels.length - 2} more` : labels.join(", "), WHY[why]]);
+  for (const [why, out] of [...by].sort((a, b) => b[1].length - a[1].length)) {
+    const all = out.length === page.signals.length && out.length > 1;
+    const first = [...out].sort((a, b) => hidden.has(b.key) - hidden.has(a.key)), away = first.filter((r) => hidden.has(r.key)).length;
+    const named = first.slice(0, out.length > 3 ? Math.max(2, away) : out.length).map((r) => r.name), more = out.length - named.length;
+    parts.push([all ? "All signals" : more ? `${named.join(", ")} and ${more} more` : named.join(", "), WHY[why]]);
   }
+  for (const [why, about] of heads) parts.push([about, WHY[why]]);
   phrases($("gaps"), parts);
+}
+
+// ---- The free head ----------------------------------------------------------------------------------------------------
+
+/** With the head posted the message has no head, and the eyes keep their place. */
+const headFree = () => newest !== null && newest.head !== null;
+
+/** Whether the head's error is above what the signal file allows (`error_most`). The camera program judged it: the head's
+ *  signals that "looking away" reads are then not measured, too rough. Without `[looking_away]` nothing here can tell. */
+const tooRough = ({out}) => out.some((o) => o.why === TOO_ROUGH);
+
+// The head as balls: where (x to the animal's left, which is right in the picture; y up; z to the screen), how big, its class.
+const BALLS = [[[0, 0.12, -0.12], 1, "skull"], ...[-1, 1].flatMap((s) => [[[s * 1.02, 0.1, -0.2], 0.27, "ear"],
+  [[s * 1.08, 0.1, -0.1], 0.15, "skull"], [[s * 0.36, 0.2, 0.5], 0.42, "brow"]]), [[0, -0.12, 0.55], 0.46, "brow"],
+  ...[0.6, 0.72, 0.84, 0.96].map((z) => [[0, -0.4, z], 0.42 - 0.06 * (z - 0.6), "muzzle"])];
+const DOTS = [-1, 1].flatMap((s) => [[[s * 0.33, 0.24, 0.92], 0.085], [[s * 0.09, -0.25, 1.34], 0.035]]);  // eyes, nostrils
+const SIZE = 54, CENTER = [110, 98];
+
+/** R = Ry(turn) Rx(-nod) Rz(tilt), as the design has it: a place on the head to where it is, turned. */
+function turner(deg) {
+  const [[sa, ca], [sb, cb], [sc, cc]] = deg.map((d) => d * Math.PI / 180).map((r) => [Math.sin(r), Math.cos(r)]);
+  return ([x, y, z]) => {
+    [x, y] = [x * cc - y * sc, x * sc + y * cc];
+    [y, z] = [y * cb + z * sb, -y * sb + z * cb];
+    return [x * ca + z * sa, y, -x * sa + z * ca];
+  };
+}
+
+function drawHead(box, deg) {
+  const key = deg ? deg.map(Math.round).join() : "none";
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  const shape = (tag, name, given) => {
+    const made = document.createElementNS(SVG, tag);
+    made.setAttribute("class", name);
+    for (const [k, v] of Object.entries(given)) made.setAttribute(k, v);
+    return made;
+  };
+  const place = ([x, y]) => [CENTER[0] + SIZE * x, CENTER[1] - SIZE * y].map((v) => Math.round(v * 10) / 10);
+  const ball = (q, size, name) => { const [cx, cy] = place(q); return shape("circle", name, {cx, cy, r: SIZE * size}); };
+  if (!deg) { box.replaceChildren(ball([0, 0.12], 1, "nohead")); return; }
+  const turn = turner(deg), parts = [];  // [how near, what]
+  for (const [p, size, name] of BALLS) { const q = turn(p); parts.push([q[2] + Math.max(size * 0.6, 0.2), ball(q, size, name)]); }  // the inner ear before the ear
+  // What is on the skin is seen while the skin there faces the camera.
+  for (const [p, size] of DOTS) { const q = turn(p); if (q[2] > 0.1) parts.push([q[2] + 1.2, ball(q, size, "hole")]); }
+  const lips = [];
+  for (let k = -6; k <= 6; ++k) {
+    const t = k / 6 * 0.95;
+    if (turn([Math.sin(t), 0, Math.cos(t)])[2] > 0) lips.push(place(turn([0.38 * Math.sin(t), -0.55 - 0.03 * Math.cos(t), 0.96 + 0.38 * Math.cos(t)])).join(" "));
+  }
+  if (lips.length > 1) parts.push([3, shape("path", "mouth", {d: `M${lips.join("L")}`})]);
+  const a = place(turn([0, -0.3, 1.36])), b = place(turn([0, -0.3, 2.05])), long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (long > 24) {  // where it points, once that is well to a side
+    const [u, v] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long], e = [b[0] - 9 * u, b[1] - 9 * v];
+    parts.push([4, shape("path", "way", {d: `M${a}L${e}`})]);
+    parts.push([5, shape("path", "tip", {d: `M${b}L${e[0] - 6 * v} ${e[1] + 6 * u}L${e[0] + 6 * v} ${e[1] - 6 * u}Z`})]);
+  }
+  box.replaceChildren(...parts.sort((p, q) => p[0] - q[0]).map((p) => p[1]));
+}
+
+/** The free head's panel, in the eyes' place. What is not measured is so at once: the last angles are never left standing. */
+function sayHead(now) {
+  const free = headFree();
+  $("head").hidden = !free;
+  $("eyes").hidden = free;
+  if (!free) return;
+  const silent = present() === null || now - (newest.step + 1) * STEP > LATE;
+  const {state, why, deg, deg_error, provisional, side} = silent ? {state: UNKNOWN, why: NO_DATA, side: null} : newest.head;
+  const known = state !== UNKNOWN, rough = known && tooRough(newest.states[2]), away = newest.states[2].state === ON;
+  const pill = $("head-pill");
+  say(pill, !known ? "Not measured" : rough ? "Unsure" : side ? `Turned ${side}` : "Measured");
+  pill.className = `pill ${!known || rough ? "warn" : side ? "neutral" : "ok"}`;
+  HEAD_ANGLES.forEach(([name], axis) => say($(`head-${name}`), known ? angleWords(axis, [signed(axis, deg[axis]), deg_error[axis]]) : "–"));
+  // "Still" stays "not known": the page message does not say which of its signals is the one that judges it.
+  say($("head-note"), !known ? `Not measured: ${WHY[why]}${side ? `. Last seen turned ${side}` : ""}`
+    : rough ? "Large error: more than the signals allow" : away ? "Looking away from the screen" : "");
+  $("head-shape").hidden = !provisional;
+  const box = $("head-drawn");
+  drawHead(box, known ? deg : null);
+  box.setAttribute("aria-label", known ? `the head, turned ${$("head-turn").textContent}` : "the head is not measured");
 }
 
 // ---- The cameras ------------------------------------------------------------------------------------------------------
 
 const SVG = "http://www.w3.org/2000/svg";
-/** The pictures there is room for, by slot: the first four. The front face camera (slot 4) gets its place with the head's row. */
-const SHOWN = 4;
+const FRONT = 4;  // the front face camera's slot; its picture stands between the two side ones
+const PLACES = [0, FRONT, 1, 2, 3];
 const cameras = [];
 const title = (role) => { const text = role.replaceAll("_", " "); return text[0].toUpperCase() + text.slice(1); };
 
@@ -665,6 +872,7 @@ class View {
     this.links = LINKS.filter((l) => l.every((n) => keypoints.includes(n))).map((l) => l.map((n) => keypoints.indexOf(n)));
     this.lines = this.links.map(() => this.marks.appendChild(document.createElementNS(SVG, "line")));
     this.dots = keypoints.map(() => this.marks.appendChild(document.createElementNS(SVG, "circle")));
+    this.square = slot === FRONT;
     this.shape(role.startsWith("body") ? 200 : 320, role.startsWith("body") ? 320 : 200);
     this.none("No picture yet");
   }
@@ -672,8 +880,9 @@ class View {
   shape(width, height) {  // side by side at one height: each as wide as its pictures ask
     if (this.width === width && this.height === height) return;
     this.width = width; this.height = height;
-    this.box.style.flex = `${width / height} 1 0`;
-    this.frame.style.aspectRatio = `${width} / ${height}`;
+    const wide = this.square ? 1 : width / height;  // the front picture stands whole in a square, whatever its own shape
+    this.box.style.flex = `${wide} 1 0`;
+    this.frame.style.aspectRatio = String(wide);
     this.marks.setAttribute("viewBox", `0 0 ${width} ${height}`);
   }
 
@@ -733,7 +942,7 @@ class Camera {
     this.slot = slot;
     this.main = new View(slot, true);
     this.main.frame.addEventListener("click", () => enlarge(slot));
-    this.side = page.table.cameras[slot].role.startsWith("face") ? new View(slot, false) : null;
+    this.side = slot !== FRONT && page.table.cameras[slot].role.startsWith("face") ? new View(slot, false) : null;
     this.big = null;
     this.clear();
   }
@@ -800,8 +1009,8 @@ async function picture({slot, set}) {
 
 function layCameras() {
   if ($("big").open) $("big").close();
-  cameras.splice(0, cameras.length, ...page.table.cameras.slice(0, SHOWN).map((_, slot) => new Camera(slot)));
-  $("four").replaceChildren(...cameras.map((c) => c.main.box));
+  cameras.splice(0, cameras.length, ...page.table.cameras.map((_, slot) => new Camera(slot)));
+  $("pictures").replaceChildren(...PLACES.map((slot) => cameras[slot].main.box));
   $("faces").replaceChildren(...cameras.filter((c) => c.side).map((c) => c.side.box));
 }
 
@@ -869,7 +1078,7 @@ function sayCameras(now) {
 function enlarge(slot) {
   const camera = cameras[slot], view = camera.big = new View(slot, false);
   $("big-view").replaceChildren(view.box);
-  view.box.style.width = `min(100%, calc(80vh * ${camera.main.width / camera.main.height}))`;
+  view.box.style.width = `min(100%, calc(80vh * ${view.square ? 1 : camera.main.width / camera.main.height}))`;
   if (back) camera.pastIn(view); else camera.liveIn(view);
   sayCameras(present() ?? 0);
   $("big").showModal();
@@ -877,23 +1086,85 @@ function enlarge(slot) {
 
 // ---- The page ---------------------------------------------------------------------------------------------------------
 
+/** The hidden rows' keys as the browser kept them; none when it keeps nothing, or something else. */
+function keptHidden() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT));
+    return new Set(Array.isArray(kept) ? kept.filter((k) => typeof k === "string") : []);
+  } catch { return new Set(); }
+}
+
+/** Hiding is this page's drawing only: every row goes on being judged, counted and named. */
+function hide(change) {
+  change();
+  if (zoomed && hidden.has(zoomed.key)) zoomed = null;
+  try { localStorage.setItem(KEPT, JSON.stringify([...hidden])); } catch { /* then all are shown at the next visit */ }
+  layRows();
+}
+
+function zoom(key) {
+  zoomed = key === null || (zoomed && zoomed.key === key) ? null : {key, range: null, at: 0};
+  layRows();
+}
+
+function rowLabel(row) {
+  const label = make("div", `lab${row.chart === "values" ? " two" : ""}`), box = make("input"), name = make("button", "", row.name);
+  const open = Boolean(zoomed) && zoomed.key === row.key;
+  box.type = "checkbox";
+  box.checked = true;
+  box.title = "Untick to hide this row";
+  box.setAttribute("aria-label", `Show ${row.name}`);
+  box.addEventListener("change", () => hide(() => hidden.add(row.key)));
+  name.type = "button";
+  name.title = open ? "Back to its own range" : "Zoom its range";
+  name.setAttribute("aria-expanded", String(open));
+  name.addEventListener("click", () => zoom(row.key));
+  if (row.note && !open) name.append(make("small", "", row.note));  // open, the range stands at the axis
+  label.append(box, name);
+  label.classList.toggle("open", open);
+  if (open) label.append(make("span", "top-end"), make("span", "low-end"));
+  return label;
+}
+
+/** Lays out the rows that are not hidden. Called again when the table, the zoom, what is hidden or the head's being free
+ *  changes; what had the keyboard's focus keeps it, or passes it to what stands there now. */
 function layRows() {
-  rowTops = [];
-  signalStretches.length = 0;
-  let top = 0, group = page.signals.length ? page.signals[0].group : null;
-  const labels = page.signals.map((signal) => {
-    const label = make("div", "lab", signal.label);
-    if (signal.group !== group) { top += GROUP; label.classList.add("apart"); group = signal.group; }
-    rowTops.push(top);
-    top += ROW;
-    return label;
-  });
-  $("labels").replaceChildren(...labels);
-  const many = page.signals.length > MOST_ROWS;
+  const controls = () => [...$("minute").querySelectorAll(".labels input, .labels button")];
+  const focus = controls().indexOf(document.activeElement);
+  rows = [...signalRows(), ...(headFree() ? headRows() : [])];
+  if (zoomed && !rows.some((r) => r.key === zoomed.key)) zoomed = null;
+  for (const row of rows) row.pieces = [];
+  for (const chart of ["rows", "values"]) {
+    let top = 0, before = null;
+    $(chart === "rows" ? "labels" : "value-labels").replaceChildren(...drawn(chart).map((row) => {
+      row.label = rowLabel(row);
+      if (before && row.group !== before.group) { top += GROUP; row.label.classList.add("apart"); }
+      else if (before && chart === "values") top += BETWEEN;
+      row.top = top;
+      row.high = highOf(row);
+      top += row.high;
+      before = row;
+      return row.label;
+    }));
+  }
+  const signals = drawn("rows"), many = signals.length > MOST_ROWS;
+  const all = controls();
+  $("value-box").hidden = !drawn("values").length;
+  $("value-key").hidden = !headFree();
   $("scroll").classList.toggle("many", many);
-  $("scroll").style.maxHeight = many ? `${rowTops[MOST_ROWS - 1] + ROW}px` : "";
+  if (many) {  // room for the first 16, and for a zoomed one wherever it is
+    const end = signals[MOST_ROWS - 1], beyond = signals.slice(MOST_ROWS).some((r) => r.high === OPEN);
+    $("scroll").style.maxHeight = `${end.top + end.high + (beyond ? OPEN - ROW : 0)}px`;
+  } else $("scroll").style.maxHeight = "";
   // A scroll bar with a width of its own narrows the rows: what stands over and under them keeps to the same width.
   $("minute").style.setProperty("--bar", `${$("scroll").offsetWidth - $("scroll").clientWidth}px`);
+  const gone = rows.filter((r) => hidden.has(r.key)).length;
+  say($("hidden-count"), gone ? `${gone} ${gone === 1 ? "row" : "rows"} hidden` : "");
+  $("show-all").hidden = !gone;
+  if (focus >= 0) (all[Math.min(focus, all.length - 1)] || $("show-all")).focus({preventScroll: true});
+}
+
+function layShares() {
   $("shares").replaceChildren(...page.signals.map((signal) => {
     const row = make("div", "kv");
     row.append(make("span", "", signal.label), make("span", "num", "not known"));
@@ -917,15 +1188,18 @@ const times = (p) => basis === null ? "" : `, ${clock(toLab(p.from), false)} to 
 function pointed(event) {
   const {canvas} = event, box = canvas.getBoundingClientRect(), share = (event.clientX - box.left) / box.width;
   const from = canvas.id === "session" ? sessionFrom : shownFrom, at = from + share * (shownNow - from);
-  if (canvas.id !== "rows") {
+  if (canvas.id !== "rows" && canvas.id !== "values") {
     const slack = (shownNow - from) / box.width * 2;  // a stretch drawn wider than it lasted
     const list = canvas.id === "session" ? sessionStretches : stateStretches;
     const p = list.find((q) => q.key !== "calm" && q.from <= at && at < Math.max(q.to, q.from + slack)) || list.find((q) => q.from <= at && at < q.to);
     return p && p.key.split("+").map((s) => NAME[s]).join(" and ") + (p.key === "not_measured" ? `: ${WHY[Math.min(...p.why.filter(Boolean))]}` : "") + times(p);
   }
-  const y = event.clientY - box.top, i = rowTops.findIndex((top) => y >= top && y < top + ROW);
-  const p = i >= 0 && signalStretches[i] && signalStretches[i].find((q) => q.from <= at && at < q.to);
-  return p && `${page.signals[i].label}: ${{on: "on", off: "off", short: `a short gap, ${WHY[p.why]}`, gap: `not measured, ${WHY[p.why]}`}[p.key]}${times(p)}`;
+  const y = event.clientY - box.top, row = drawn(canvas.id).find((r) => y >= r.top && y < r.top + r.high);
+  const p = row && row.pieces.find((q) => q.from <= at && at < q.to);
+  if (!p) return "";
+  const step = steps.get(Math.floor(at / STEP)), pair = row.words && step && row.read(step);
+  if (pair) return `${row.name}: ${row.words(pair)}${basis === null ? "" : `, ${clock(toLab(at), false)}`}`;
+  return `${row.name}: ${{on: "on", off: "off", short: `a short gap, ${WHY[p.why]}`, gap: `not measured, ${WHY[p.why]}`}[p.key]}${times(p)}`;
 }
 
 $("key").replaceChildren(...["calm", ...ORDER, "not_measured"].map((s) => {
@@ -933,14 +1207,14 @@ $("key").replaceChildren(...["calm", ...ORDER, "not_measured"].map((s) => {
   entry.append(make("i", `sw ${s}`), NAME[s]);
   return entry;
 }));
-for (const id of ["session", "state", "rows"]) {
+for (const id of ["session", "state", "rows", "values"]) {
   $(id).addEventListener("mousemove", (e) => {
     mouse = {canvas: e.currentTarget, clientX: e.clientX, clientY: e.clientY};
     tip(mouse, page && pointed(mouse));
   });
   $(id).addEventListener("mouseleave", () => { mouse = null; $("tip").hidden = true; });
 }
-for (const id of ["state", "rows"]) $(id).addEventListener("click", (e) => {
+for (const id of ["state", "rows", "values"]) $(id).addEventListener("click", (e) => {
   const box = e.currentTarget.getBoundingClientRect();
   lookBack(shownFrom + (e.clientX - box.left) / box.width * MINUTE);
 });
@@ -948,6 +1222,12 @@ for (const [id, seconds] of [["far-earlier", -FAR_S], ["earlier", -MOVE_S], ["la
   $(id).addEventListener("click", () => move(seconds));
 }
 $("to-live").addEventListener("click", goLive);
+$("show-all").addEventListener("click", () => {
+  hide(() => { for (const row of rows) hidden.delete(row.key); });
+  const first = $("minute").querySelector(".labels input");
+  if (first) first.focus({preventScroll: true});
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && zoomed && !$("big").open) zoom(null); });
 $("big-close").addEventListener("click", () => $("big").close());
 $("big").addEventListener("close", () => { for (const camera of cameras) camera.big = null; $("big-view").replaceChildren(); });
 

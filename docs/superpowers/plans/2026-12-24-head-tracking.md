@@ -262,18 +262,19 @@ corners), and writes the file with `rms_px` a camera. `tools/calibrate.py --chec
 
 - [x] **The sketch:** approved 2026-12-26, `docs/mockups/sketches/2026-12-26-page-body-and-head.png` and `2026-12-26-head-panel.png`. They are the look to build. Heart rate and breathing wait for
   the plan of beats and breaths, which brings their messages; everything here is made so that they are only more rows of the same kind.
-- [ ] **The head panel** stands in the side column in place of the eyes when the head is free (the message has a head; with a posted head the eyes stay): the drawn head as the front camera sees it, turn, nod and tilt in words
+- [x] **The head panel** stands in the side column in place of the eyes when the head is free (the message has a head; with a posted head the eyes stay): the drawn head as the front camera sees it, turn, nod and tilt in words
   ("14° left ± 2°", the total error), still or moving, "provisional" for a shape from video. Four situations as in the sketch: measured, turned left or right, unsure (the error is larger than the signal file's limit), not measured with its reason and the side last seen.
-- [ ] **Three rows** (turn, nod, tilt), 30 px high, under the signals: the value as a line, a gray band of twice the total error, zero dashed, a gap of more than 2 s dashed amber. Two lines of name: what it is, and its range.
-- [ ] **The fifth picture:** face front, square, between the two side pictures.
-- [ ] **Zoom (the PI):** a click on a row's name zooms its up-and-down axis, for every row, signals too: the row grows to 120 px and its range shrinks to what the last minute holds, band included, with the range's ends written at the axis. A second click, or Escape, puts it back. One row at a time.
+  **Open:** "still or moving" says "not known" until the page is told which signal judges it (XA-032).
+- [x] **Three rows** (turn, nod, tilt), 30 px high, under the signals: the value as a line, a gray band of twice the total error, zero dashed, a gap of more than 2 s dashed amber. Two lines of name: what it is, and its range.
+- [x] **The fifth picture:** face front, square, between the two side pictures.
+- [x] **Zoom (the PI):** a click on a row's name zooms its up-and-down axis, for every row, signals too: the row grows to 120 px and its range shrinks to what the last minute holds, band included, with the range's ends written at the axis. A second click, or Escape, puts it back. One row at a time.
   A click in the chart itself still shows the pictures of that moment. The name is a button: it can be reached and pressed by keyboard and says whether it is open. While zoomed the range only changes in steps, so that the line does not jump about.
-- [ ] **Hide (the PI):** a checkbox at each row's name. A hidden row leaves the chart and the page says "3 rows hidden" with "Show all" beside it. **Hiding changes only this page's drawing:** states, gaps in words, shares and recording go on, and a hidden row that is not measured is still named in amber. The choice is kept in the
+- [x] **Hide (the PI):** a checkbox at each row's name. A hidden row leaves the chart and the page says "3 rows hidden" with "Show all" beside it. **Hiding changes only this page's drawing:** states, gaps in words, shares and recording go on, and a hidden row that is not measured is still named in amber. The choice is kept in the
   browser for the next visit, by the row's name; when the browser keeps nothing, all rows are shown. The state row cannot be hidden.
-- [ ] Tests in the browser at both sizes: overlap, clipping and color as before; each situation of the head panel; zoom by mouse and by key, on a signal and on a head row, with a gap and with no data; all rows hidden; a hidden row's gap still named; the choice after a reload; a click in the chart after hiding and
+- [x] Tests in the browser at both sizes: overlap, clipping and color as before; each situation of the head panel; zoom by mouse and by key, on a signal and on a head row, with a gap and with no data; all rows hidden; a hidden row's gap still named; the choice after a reload; a click in the chart after hiding and
   zooming names the right moment; the drawn head turned left points right in the picture.
-- [ ] Then `docs/mockups/behavior.*` and `tools/make_page_session.py`.
-- [ ] **Commit:** `Show the head on the behavior page`
+- [x] Then `docs/mockups/behavior.*` and `tools/make_page_session.py`.
+- [x] **Commit:** `Show the head on the behavior page`
 
 ### Task 11: The summary for training (§6), when the files exist
 

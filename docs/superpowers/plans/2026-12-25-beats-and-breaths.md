@@ -140,6 +140,10 @@ session's file `body.bin` is the same messages in order, after a header naming t
 **Files:** Create `tools/measure_body.py`, `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`. Modify `docs/backlog.md`, `docs/CHECKPOINT.md`, `docs/asks/` (what wl-xcon must take: the message, and a line "heart" and "breath" for the behavior page, its look is approved, 2026-12-26).
 
 - [ ] The record states, for steady, rising and restless simulated animals: found, false, time error, the prediction's error, how long after its foot a beat is known, the share not measured. It names the machine and says that no real sensor was involved.
+- [ ] **Added after Task 4 (2026-12-26): `body.bin` keeps the settings it was made with.** Its header carries every number of `BodySettings` for each sensor, so that a file says by itself how its beats were found. No such file exists yet, so the format's version stays 1. Tests in both languages, golden files made anew.
+- [ ] **Uneven arrival is measured:** the card's blocks arriving late by a random 0 to 5 ms (ASSUMED) and once by 50 ms; what that does to a beat's time error and to its stated error. If a limit is missed, the record says so and a backlog line asks for the cure; the limit is not moved.
+- [ ] **Backlog lines** for what is not built: the queue to the writing thread, the transport of the message, the clocks' drift in the lab time's error, and the behavior page's two rows. Closes XA-027. The next free ID here is XA-036 (XA-033 to XA-035 are taken on `page-head`, on its way to `main`).
+- [ ] `docs/asks/` for wl-xsavefile too: `body.bin`, its folder, and that a finder made anew in a session needs a new `run` and folder. `publishes` in `wl.yaml`.
 - [ ] Full checks: Mac, Linux, sanitizers. Commit. Then the whole-build review.
 
 ## What this does not do

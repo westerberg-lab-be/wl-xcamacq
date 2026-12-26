@@ -66,7 +66,7 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **Finding beats and breaths** runs on the camera computer, in C++. It sends the time of each, or "not measured" with the reason. To follow a beat closely a task
   needs a prediction of the next one; its error is measured before use.
 - **A missing sensor warns and the session goes on.** Its data say "not measured", never a number.
-- **Labeled from the first pictures on:** three points on each ear; inner and outer brow; both lids and corners of each eye; both nostrils and the nose tip; lip corners and middles; jaw
+- **Labeled first, by one person in a few days (the PI, 2026-12-26):** the points of the eyes, nose, mouth, ears and hands in the list below. The others follow later. **The whole list:** three points on each ear; inner and outer brow; both lids and corners of each eye; both nostrils and the nose tip; lip corners and middles; jaw
   tip; tongue tip; throat; shoulders, elbows, wrists, fingertips; knees and feet. Lab members mark them in the lab's tool.
 
 ## 4. Order of work
@@ -95,7 +95,7 @@ single beats. The numbers are this document's **[call]**: for one animal, over 1
 
 **Breath: in front of the nostril only, on top of the juice tube** (the PI). One shaped piece holds the juice tube and, above it, the probe, so that the animal gets one thing in front of its face and
 the probe always sits in the same place. It gives way when pushed and is used only in head-fixed sessions. If the signal there is not good enough, the data go to the PI before anything else is tried; nothing goes
-inside the nostril. **The piece is stainless steel** (the PI: monkeys break plastic), and so is a guard around the thin probe, which an animal could bite through **[call]**. This session
+inside the nostril. **The piece is stainless steel** (the PI: monkeys break plastic), and so is a guard around the thin probe, which an animal could bite through **[call]**. It is held by the rig and comes in one size (the PI, 2026-12-26), so in some animals the breath signal may be weak; its place is set at the rig for each animal. This session
 designs all of it, the spout included. Steel at the mouth may join the animal electrically to the juice line and the holder, beside electrodes in the brain: how it is kept apart, or tied to one
 ground, is settled before anything is made. To find out on the bench: whether juice, licking or the tube's own warmth reaches the probe, and how much later the signal comes than inside.
 

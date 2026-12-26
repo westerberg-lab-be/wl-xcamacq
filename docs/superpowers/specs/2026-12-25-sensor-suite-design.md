@@ -55,8 +55,13 @@ amplifiers, the heat camera with two network converters, and the radar. The add-
 - **All seven are saved as numbers** by the sync box's computer, about 500 a second, each with its lab time.
 - **Pulse and breath also leave the sync box as voltages** (the PI): to the neural recording card and to the camera computer's input card, which then takes six
   signals. The recording card stays the PXIe-6353 with room for a second.
-  From the add-on board's input the delay is constant (calculated by wl-xmultitap and wl-sync, both designs still open): pulse about 1.23 ms to the recording card and 1.26 ms to the camera computer, breath probe
-  1.53 and 1.56 ms. The sensors' own delays come on top.
+  From the add-on board's input the delay is constant (CALCULATED by wl-sync, its `breakout-rev-b` at 195654d, 2026-12-26; no board exists): to the camera computer 1.26 ms for the pulse and 1.56 ms for the breath probe, up to
+  0.02 ms on top, and a slot of 0 to 10 µs that its firmware must hold constant; to the recording card about 0.03 ms less. The sensors' own delays come on top. The two outputs are insulated BNCs, each with its own filter, and no supply may ever be put on them.
+- **The camera computer's input card:** six signals, high impedance, set to ±10 V, since -5.0 V ("not measured", at or below -4.90 V) is the very edge of a ±5 V range. The planned MCC USB-1608GX is no longer made. **Proposed [call]: NI PCIe-6341.** From its maker's sheet and shop page, read
+  2026-12-26: 16 inputs, 16 bits, ±10 V, 500 kS/s over all channels together (six at 50 kS/s need 300), more than 10 GΩ, a small slot, 1,418 USD, 12 to 13 weeks. **Linux:** NI's compatibility list, read 2026-12-26, supports the PCIe-6341 on Ubuntu 24.04 from its drivers of 2024 Q4 on, and the 2026 Q4 drivers name 6.17 as the least kernel there;
+  the USB-6341 is not supported on Linux.
+  **Its slot, as wl-xcon proposes for its computer design (not decided; it goes to the PI):** one network card with two 25G ports instead of a camera card and a fiber card, one port for the cameras alone, the other to the rig's switch. The cameras' side allows it: five cameras send about 8.7 Gb/s over one 10G fiber (COMPUTED).
+  To prove in the four-hour bench test (XA-008): no picture lost while the other port is busy. The heat camera takes a port of the board itself.
 - **Which seven are sent** is chosen when a session opens, saved with it, and fixed until it ends. If the hub's link falls back to half speed, all seven are "not measured".
 - **The heat camera** goes by its own fiber to a network port of the camera computer. It needs a free view of the nose: no mirror, no window, so not with the
   stereoscope. About 17 GB an hour before lossless compression (COMPUTED).

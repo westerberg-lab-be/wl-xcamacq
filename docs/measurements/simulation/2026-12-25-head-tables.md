@@ -1,6 +1,6 @@
 # Simulation: the head's errors against the truth, the tables (2026-12-26)
 
-**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 08938686addd. What it means is in the record beside it. No time was measured.
+**A simulation: invented head, drawn boards, noise from a random number generator. No camera, no animal.** Written by `tools/measure_head.py --rigs 40 --heads 1000` at commit 638c796b30c0. What it means is in the record beside it. No time was measured.
 
 40 rigs, 1000 heads each, turned up to 120 degrees, nodded up to 40, tilted up to 30, up to 60 mm from the usual place along each axis. Points placed with 2 px of noise, x and y each, as the setting says.
 
@@ -271,13 +271,20 @@ A head that turns at 100 degrees a second, as in section 9.
 | Front camera | still, 10 mm and 10 deg over 0.2 s | still, 2 mm and 2 deg over 0.5 s | turning, 50 deg/s over 0.2 s | turning, 5 deg/s over 0.5 s |
 |---|---:|---:|---:|---:|
 | every set | 0.0 / 100.0 / 0.0 | 0.0 / 100.0 / 0.0 | 100.0 / 0.0 / 0.0 | 100.0 / 0.0 / 0.0 |
-| every second set | 0.0 / 89.0 / 11.0 | 0.0 / 99.6 / 0.4 | 98.0 / 0.0 / 2.0 | 99.6 / 0.0 / 0.4 |
+| every second set | 0.0 / 84.4 / 15.6 | 0.0 / 99.6 / 0.4 | 96.6 / 0.0 / 3.4 | 99.6 / 0.0 / 0.4 |
 
-A head that turns as fast as the contract needs to promise "off" for still, 10 mm and 10 deg over 0.2 s, worked out for each rig from the largest fit error of its own session: 100 to 117 degrees a second. The rule: off in more than 90 of 100 sets.
+A head that turns as far as the contract needs to promise "off" for still, 10 mm and 10 deg over 0.2 s, and 1.28 errors of a difference more, worked out for each rig from the largest fit error of its own session: 102 to 130 degrees a second. The rule: off in more than 90 of 100 sets.
 
 | Front camera | on / off / not measured | the lowest rig's off |
 |---|---:|---:|
-| every set | 0.0 / 100.0 / 0.0 | 99.0 |
-| every second set | 0.0 / 99.2 / 0.8 | 93.7 |
+| every set | 0.0 / 100.0 / 0.0 | 98.3 |
+| every second set | 0.0 / 99.5 / 0.5 | 92.5 |
+
+A head at rest, seen by the side cameras alone, each point under the likelihood's floor in 5 of 100 sets, each by itself.
+
+| Shape | still, 10 mm and 10 deg over 0.2 s | still, 2 mm and 2 deg over 0.5 s | turning, 50 deg/s over 0.2 s | turning, 5 deg/s over 0.5 s |
+|---|---:|---:|---:|---:|
+| from a scan | 70.3 / 0.0 / 29.7 | 10.2 / 0.0 / 89.8 | 0.0 / 96.4 / 3.6 | 0.0 / 95.3 / 4.7 |
+| from video | 71.5 / 0.0 / 28.5 | 54.3 / 0.0 / 45.7 | 0.0 / 97.6 / 2.4 | 0.0 / 97.6 / 2.4 |
 
 Sections 8 and 11 together: sets in which a head at rest was said to move or to turn: 0.

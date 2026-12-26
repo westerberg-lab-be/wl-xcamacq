@@ -542,13 +542,12 @@ class _Seen:
     error: tuple[float, ...] = ()  # of a change: the noise
     due: bool = True  # False: no face camera was; kept for `head_still` alone
     fit: tuple[float, ...] = ()  # the fit's error: a change's, between heads on other points
-    on: tuple[int, int, int] = (0, 0, 0)  # what it rests on: `cameras`, `used`, `left_out`
+    on: frozenset[int] | None = None  # the keypoints it rests on; None where they are not known
 
 
 def _same_points(a: _Seen, b: _Seen) -> bool:
-    """Whether both rest on the same points, as far as the message can tell: then their fixed errors cancel, and they are compared by
-    their noise, else by the fit's. It does not say which point was left out."""
-    return a.on == b.on and a.on[2] == 0
+    """Whether both rest on the same points: then their fixed errors cancel, and they are compared by their noise, else by the fit's."""
+    return a.on is not None and a.on == b.on
 
 
 def _short_way(degrees: float) -> float:
@@ -589,11 +588,14 @@ class Signals:
                 name = f"signal.{rule.name}.{key}"
                 raise SignalsError(f"{name}: does not reach the camera's picture before, {every} sets back", name)
         cameras, start = signal_set.table.cameras, 0
+        self.head_points = []  # (slot, keypoint) of the face cameras' keypoints that are points of the shape
         self.steady = {}  # each side camera's keypoints that are points of the shape
         for c in cameras:
             if c.role in FACES[:2]:
                 self.steady[c.role] = c.slot, [start + i for i, n in enumerate(c.keypoints)
                                                if rig.shape is not None and n in rig.shape.names]
+            if c.slot in self.faces and rig.shape is not None:
+                self.head_points += [(c.slot, start + i) for i, n in enumerate(c.keypoints) if n in rig.shape.names]
             start += len(c.keypoints)
         self.reset()
 
@@ -732,7 +734,7 @@ class Signals:
         numbers = tuple(float(np.float32(v)) for v in (*head.mm, *head.deg, *errors, *fit))
         measured = head.state == State.OFF and all(map(math.isfinite, numbers))
         at, error, fit = numbers[:6], numbers[6:12], numbers[12:]
-        seen_on = int(head.cameras), int(head.used), int(head.left_out)
+        seen_on = None
         lost = False  # no head was found, with the pictures there
         if len(keypoints) != self.set.keypoints:
             why = 3
@@ -746,6 +748,7 @@ class Signals:
             why, lost = int(head.why) or 7, True
         else:
             why = 0 if self._error(rule, at, error) <= rule.error_most else 11
+            seen_on = self._rests_on(keypoints, status, head)
         if rule.kind == "head_still":
             return self._still(r, set_, _Seen(why, at, error, True, fit, seen_on), status)
         if rule.kind == "head_turning":
@@ -763,6 +766,13 @@ class Signals:
         ahead = math.sin(turn) * math.cos(nod), math.sin(nod), math.cos(turn) * math.cos(nod)
         met = self.calibration.meet_screen(at[:3], [a + b for a, b in zip(at[:3], ahead)])
         return met is not None and _inside(*met, rule.polygon), 0
+
+    def _rests_on(self, keypoints, status, head: Head) -> frozenset[int] | None:
+        """The keypoints `HeadFit` gave the head from, by its own rule: the shape's points in the face cameras measured, at or above the
+        floor. None when it left one out, for the message does not say which, or used another number of them."""
+        on = frozenset(k for slot, k in self.head_points if int(status[slot]) == Status.MEASURED and np.isfinite(keypoints[k]).all()
+                       and float(keypoints[k][2]) >= self.set.head.likelihood_floor)
+        return on if head.left_out == 0 and head.used == len(on) else None
 
     def _error(self, rule: Rule, at, error) -> float:
         """What is held against `error_most`: degrees or mm."""

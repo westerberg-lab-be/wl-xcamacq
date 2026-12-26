@@ -8,6 +8,7 @@
 // nothing and takes no lock.
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -153,6 +154,9 @@ class Signals {
   /// `why`: the reason this set's places are not measured, or 0.
   Raw moving(std::size_t r, std::uint64_t set, std::span<const message::Keypoint> keypoints, std::uint8_t why) noexcept;
 
+  /// The most keypoints there can be, a bit each: of a fixed size, so that keeping them allocates nothing.
+  using Points = std::bitset<message::kSlots * message::kMaxKeypoints>;
+
   /// The head in a set that was judged: its place and angles with their errors, or why it was not measured.
   struct Seen {
     std::uint64_t set = 0;
@@ -161,20 +165,24 @@ class Signals {
     std::uint8_t why = 0;
     std::array<double, 6> at{}, error{};  // x, y, z, mm; turn, nod, tilt, degrees. A change's error is the noise
     std::array<double, 6> fit{};       // the fit's error: a change's, between heads on other points
-    struct RestsOn {  // the head's fields of these names
-      std::uint8_t cameras = 0, used = 0, left_out = 0;
-      bool operator==(const RestsOn&) const = default;
-    } on;
+    Points on{};         // the points it rests on, a bit for each of `head_points_`
+    bool known = false;  // whether `on` holds them: the message names no point that was left out
 
-    /// Whether both rest on the same points, as far as the message can tell: then their fixed errors cancel. It does not say
-    /// which point was left out.
-    [[nodiscard]] bool same_points(const Seen& other) const noexcept { return on == other.on && on.left_out == 0; }
+    /// Whether both rest on the same points: then their fixed errors cancel.
+    [[nodiscard]] bool same_points(const Seen& other) const noexcept { return known && other.known && on == other.on; }
   };
   struct Heads {
     std::vector<Seen> ring;  // `head_still` and `head_turning`: by set
     std::uint64_t back = 0;  // how many sets the kind looks back
     std::optional<std::uint64_t> last;  // `turned`: the last head measured well enough, its set and its turn
     double turn = 0;
+  };
+  /// The points `HeadFit` gave the head from, by its own rule: those of the shape in the face cameras measured, at or above the floor. Not known when
+  /// it left one out, or used another number of them.
+  void rests_on(std::span<const message::Keypoint> keypoints, std::span<const std::uint8_t, message::kSlots> status,
+                const message::Head& head, Seen& now) const noexcept;
+  struct HeadPointSeen {
+    std::size_t slot = 0, keypoint = 0;
   };
   struct SideCamera {
     std::size_t slot = 0;
@@ -200,6 +208,7 @@ class Signals {
   std::vector<History> history_;
   std::vector<double> scratch_;  // the speeds whose median `moving` takes
   std::vector<std::size_t> faces_;
+  std::vector<HeadPointSeen> head_points_;  // the face cameras' keypoints that are points of the shape
   std::array<std::uint32_t, message::kSlots> every_{};
   std::array<SideCamera, 2> sides_;  // left, right
   std::optional<Calibration> calibration_;

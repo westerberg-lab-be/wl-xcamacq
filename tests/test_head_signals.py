@@ -33,15 +33,27 @@ def the_table(names=NAMES) -> message.Table:
     return replace(hr.table(), signals=tuple(names))
 
 
+SAME = "the same points"  # all that are seen but one
+#: What a head rests on instead. "another point": as many as `SAME`, and another one missing.
+OTHERS = ("a camera", "a point fewer", "another point", "a point left out", "a count the points do not bear out")
+
+
+@dataclass(frozen=True)
+class Resting(message.Head):
+    """A head that rests on the points `on` says: `script` makes the points and the counts so."""
+
+    on: str = SAME
+
+
 def head(x=0.0, y=0.0, z=0.0, turn=0.0, nod=0.0, tilt=0.0, mm_error=0.2, deg_error=0.8,
-         mm_fit=None, deg_fit=None, mm_noise=None, deg_noise=None, on=(0b10011, 20, 0)) -> message.Head:
-    """`on`: the cameras, the points used and those left out. `mm_error` and `deg_error` are the total errors, all of it noise unless the noise is
+         mm_fit=None, deg_fit=None, mm_noise=None, deg_noise=None, on=SAME) -> Resting:
+    """`on`: `SAME` or one of `OTHERS`. `mm_error` and `deg_error` are the total errors, all of it noise unless the noise is
     given, and all of it the fit's unless that is."""
     mm_noise, deg_noise = (e if n is None else n for n, e in ((mm_noise, mm_error), (deg_noise, deg_error)))
     mm_fit, deg_fit = (e if f is None else f for f, e in ((mm_fit, mm_error), (deg_fit, deg_error)))
     numbers = [tuple(float(np.float32(v)) for v in three)
                for three in ((x, y, z), (mm_error,) * 3, (mm_fit,) * 3, (mm_noise,) * 3, (turn, nod, tilt), (deg_error,) * 3, (deg_fit,) * 3, (deg_noise,) * 3)]
-    return message.Head(0, 0, 0, *on, *numbers)
+    return Resting(0, 0, 0, 0, 0, 0, *numbers, on=on)
 
 
 def none(why=Why.LIKELIHOOD) -> message.Head:
@@ -70,7 +82,22 @@ def script(heads, seen=None, status=None) -> Script:
     drawn.seen[[t is None for t in turns]] = False
     if status is not None:
         drawn.status[:] = status
-    return Script(list(heads), hr.keypoints(drawn), drawn.status, np.arange(len(heads)))
+    heads = [resting(h, drawn, k) if isinstance(h, Resting) else h for k, h in enumerate(heads)]
+    return Script(heads, hr.keypoints(drawn), drawn.status, np.arange(len(heads)))
+
+
+def resting(h: Resting, drawn: hr.Drawn, k: int) -> Resting:
+    """Set `k`'s points as `h.on` says, and the head's cameras and counts from them, as `HeadFit` gives them."""
+    there = drawn.seen[k] & (drawn.status[k] == Status.MEASURED)[:, None]
+    first, second = (np.argwhere(there)[:2].tolist() + [None] * 2)[:2]
+    for spot in {"a point fewer": (first, second), "another point": (second,)}.get(h.on, (first,)):
+        if spot is not None:
+            drawn.seen[k][tuple(spot)] = False
+    if h.on == "a camera":
+        drawn.seen[k, FRONT] = False
+    there = drawn.seen[k] & (drawn.status[k] == Status.MEASURED)[:, None]
+    return replace(h, cameras=sum(1 << int(c) for c in np.flatnonzero(there.any(axis=1))),
+                   used=int(there.sum()) + (h.on == "a count the points do not bear out"), left_out=int(h.on == "a point left out"))
 
 
 def inputs_of(s: Script) -> rp.Inputs:
@@ -251,6 +278,18 @@ def test_turning_is_faster_than_its_number_and_than_noise(tmp_path):
             assert set(said[20:]) == {then}, rate
 
 
+def test_a_jump_at_the_end_is_no_turning_when_the_whole_window_is_slow(tmp_path):
+    """8 degrees between the last two of the heads on the same points are fast. But the oldest head of the window, on other points, says 0
+    degrees in 200 ms: not turning."""
+    heads = [head(turn=8.0, on="another point")] * 28 + [head(turn=0.0)] * 2 + [head(turn=8.0)]
+    heads = [replace(h, deg_error=(0.2,) * 3, deg_fit=(0.2,) * 3, deg_noise=(0.2,) * 3) for h in heads]
+    said = judge(tmp_path, script(heads, seen=[0.0] * 31))["turning"]
+    assert said[30] == (OFF, 0)
+    # The same end after a window that began as far away is one.
+    heads[:28] = [replace(h, deg=(-8.0, 0.0, 0.0)) for h in heads[:28]]
+    assert judge(tmp_path, script(heads, seen=[0.0] * 31))["turning"][30] == (ON, 0)
+
+
 def test_toward_and_away_are_from_the_screens_center(tmp_path):
     there = script(ramp(-200.0, start=60.0, sets=61))  # from 60 left, past the center at set 30, to 60 right
     said = judge(tmp_path, there)
@@ -387,13 +426,12 @@ def test_against_the_world_the_total_error_counts_and_for_a_change_the_noise(tmp
         assert judge(tmp_path, script(heads, seen=[0.0] * 26))["still"][-1][0] == state
 
 
-SAME = (0b10011, 20, 0)
-OTHERS = {"a camera": (0b10001, 20, 0), "a point fewer": (0b10011, 19, 0), "a point left out": (0b10011, 20, 1)}
+UNKNOWN = ("a point left out", "a count the points do not bear out")
 FIXED = {"mm_error": 9.0, "deg_error": 9.0, "mm_fit": 1.5, "deg_fit": 1.5, "mm_noise": 0.2, "deg_noise": 0.2}
 # By the noise 1.41 more may pass, by the fit's error 10.61, and by the total, which never counts here, 63.6.
 
 
-@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+@pytest.mark.parametrize("on", OTHERS)
 @pytest.mark.parametrize("where", ["the last", "one between"])
 def test_heads_on_other_points_are_still_by_the_fits_error(tmp_path, on, where):
     """Their fixed errors are others and need not cancel, so what one of them alone shows is no movement within the fit's error. One set in the
@@ -403,23 +441,23 @@ def test_heads_on_other_points_are_still_by_the_fits_error(tmp_path, on, where):
             for number in ("x", "tilt"):
                 k = 30 if where == "the last" else 20
                 heads = [head(**{number: by if s == k else 0.0}, **FIXED) for s in range(31)]
-                heads[k] = replace(heads[k], cameras=of[0], used=of[1], left_out=of[2])
+                heads[k] = replace(heads[k], on=of)
                 said = judge(tmp_path, script(heads, seen=[0.0] * 31))["still"]
                 assert said[30] == (same if of == SAME else other), (by, of, number)
 
 
-@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+@pytest.mark.parametrize("on", OTHERS)
 def test_heads_on_other_points_turn_by_the_fits_error(tmp_path, on):
     """The last head and the oldest of the window, set 10 for set 30. When the oldest rests on other points, set 11 still shows the turn."""
     for by, same, other in ((9.0, (OFF, 0), (OFF, 0)), (12.0, (ON, 0), (NM, 11)), (20.5, (ON, 0), (NM, 11)), (20.7, (ON, 0), (ON, 0))):
         for k, then in ((None, same), (30, other), (10, same), (20, same)):
             heads = [head(**FIXED)] * 30 + [head(turn=by, **FIXED)]
             if k is not None:
-                heads[k] = replace(heads[k], cameras=on[0], used=on[1], left_out=on[2])
+                heads[k] = replace(heads[k], on=on)
             assert judge(tmp_path, script(heads, seen=[0.0] * 31))["turning"][30] == then, (by, k)
 
 
-@pytest.mark.parametrize("on", OTHERS.values(), ids=list(OTHERS))
+@pytest.mark.parametrize("on", OTHERS)
 def test_among_heads_on_other_points_those_on_the_same_still_show_a_movement(tmp_path, on):
     """Every second head rests on other points, with a jump of 5 degrees that is no movement. The heads that rest on the same points as the
     last one tell a real movement from it by their noise, also when the fit's error is above `error_most`."""
@@ -430,16 +468,40 @@ def test_among_heads_on_other_points_those_on_the_same_still_show_a_movement(tmp
         said = judge(tmp_path, script([turn(s, 12.0 if s > 40 else 0.0) for s in range(80)], seen=[0.0] * 80))
         assert set(said["still"][20:41]) == {rest}
         assert set(said["turning"][20:41:2]) == {(OFF, 0)}, "the oldest of its window is on the same points"
-        after = (OFF, 0) if on[2] == 0 else (NM, 11)
+        after = (NM, 11) if on in UNKNOWN else (OFF, 0)
         assert said["still"][41] == said["still"][43] == after and said["still"][42] == (OFF, 0)
         assert said["turning"][42] == (ON, 0)
 
 
-def test_with_a_point_left_out_in_every_set_the_fits_error_counts(tmp_path):
-    """The message does not say which point it was, so it need not be the same one."""
-    out = [head(**FIXED, on=OTHERS["a point left out"])] * 30 + [head(turn=12.0, **FIXED, on=OTHERS["a point left out"])]
+@pytest.mark.parametrize("on", UNKNOWN)
+def test_where_the_points_are_not_known_in_every_set_the_fits_error_counts(tmp_path, on):
+    """The message does not say which point was left out, nor what a count holds that its keypoints do not: it need not be the same."""
+    out = [head(**FIXED, on=on)] * 30 + [head(turn=12.0, **FIXED, on=on)]
     said = judge(tmp_path, script(out, seen=[0.0] * 31))
     assert said["still"][30] == (NM, 11) == said["turning"][30]
+
+
+def test_a_point_exactly_at_the_floor_is_one_the_head_rests_on(tmp_path):
+    """As `HeadFit` takes it. Were it not counted, the points would not be known, and the turn not be told from a jump between points."""
+    s = script([head(**FIXED)] * 30 + [head(turn=12.0, **FIXED)], seen=[0.0] * 31)
+    first = np.flatnonzero(s.points[0, :, 2] == rp.LIKELY)[0]
+    s.points[:, first, 2] = signalsref.load(SIGNALS, the_table()).head.likelihood_floor
+    said = judge(tmp_path, s)
+    assert said["still"][30] == (OFF, 0) and said["turning"][30] == (ON, 0)
+
+
+@pytest.mark.parametrize("status", [Status.NOT_DUE, Status.BLOCKED])
+def test_a_camera_that_was_not_measured_gives_the_head_no_points(tmp_path, status):
+    """Whatever its keypoints say: `HeadFit` does not take them."""
+    heads = [head(**FIXED)] * 30 + [head(turn=12.0, **FIXED)]
+    without = np.zeros(message.SLOTS, np.uint8)
+    without[[2, 3]], without[FRONT] = Status.NOT_DUE, status
+    s, all_there = script(heads, seen=[0.0] * 31, status=without), script(heads, seen=[0.0] * 31)
+    front = slice(2 * s.points.shape[1] // 3, None)  # the last of the three face cameras in the table
+    assert np.isnan(s.points[:, front, 0]).all() and (all_there.points[:, front, 2] == rp.LIKELY).any()
+    s.points[:, front] = all_there.points[:, front]
+    said = judge(tmp_path, s)
+    assert said["still"][30] == (OFF, 0) and said["turning"][30] == (ON, 0)
 
 
 def test_the_error_a_comparison_goes_by_is_held_against_error_most(tmp_path):
@@ -450,9 +512,9 @@ def test_the_error_a_comparison_goes_by_is_held_against_error_most(tmp_path):
         same = [head(**rough)] * 31
         assert judge(tmp_path, script(same, seen=[0.0] * 31))[name][30] == (answer, 0)
         for by in (0.0, 80.0):
-            heads = same[:30] + [head(turn=by, **FIXED, on=OTHERS["a camera"])]
+            heads = same[:30] + [head(turn=by, **FIXED, on="a camera")]
             assert judge(tmp_path, script(heads, seen=[0.0] * 31))[name][30] == (NM, 11)
-    heads = [head(**rough)] * 15 + [none()] + [head(**rough)] * 14 + [head(**rough, on=OTHERS["a camera"])]
+    heads = [head(**rough)] * 15 + [none()] + [head(**rough)] * 14 + [head(**rough, on="a camera")]
     assert judge(tmp_path, script(heads, seen=[0.0] * 31))["still"][30] == (NM, 7)
 
 
@@ -470,6 +532,22 @@ def test_a_head_at_rest_is_not_off_when_the_front_camera_comes_and_goes(tmp_path
         still = [name.startswith("still") for name in mh.SIGNALS]
         off, turning = off + (state[:, still] == OFF).sum(), turning + (state[:, np.invert(still)] == ON).sum()
         on, asked = on + (state[:, 0] == ON).sum(), asked + len(state)
+    assert asked == 30_000 and on > 0
+    assert (off, turning) == (0, 0)
+
+
+@pytest.mark.parametrize("made_from", ["scan", "video"])
+def test_a_head_at_rest_is_not_off_when_points_come_and_go(tmp_path, made_from):
+    """The side cameras alone, each point under the floor in 5 of 100 sets: two sets that each miss another one rest on as many points, and not on the
+    same. The limit is the one above: 0 of 30,000."""
+    off = turning = on = asked = 0
+    (tmp_path / "rig.calibration.json").write_text(file_text(tc.example()))
+    for seed in range(20):
+        make = mh.scan if made_from == "scan" else lambda *a: mh.learn(*a, every=10)
+        states = mh.flickering(make(tmp_path, tc.example(), seed, 2.0), np.random.default_rng([seed, 9]))
+        still = [name.startswith("still") for name in mh.SIGNALS]
+        off, turning = off + (states[:, still] == OFF).sum(), turning + (states[:, np.invert(still)] == ON).sum()
+        on, asked = on + (states[:, 0] == ON).sum(), asked + len(states)
     assert asked == 30_000 and on > 0
     assert (off, turning) == (0, 0)
 
@@ -527,7 +605,7 @@ def test_random_heads_are_judged_alike(tmp_path):
     gone = np.abs(turn) > 110
     gone |= np.repeat(rng.random(n // 40) < 0.05, 40)
     fits, parts = (np.repeat(rng.choice([1.0, 0.2, 0.7], n // 50), 50) for _ in range(2))  # how much of the error is the fit's, and of that noise
-    ons = [((0b10011, 0b10001)[a], 20 - b, c) for a, b, c in (np.repeat(rng.random((n // 25, 3)) < 0.1, 25, axis=0)).astype(int).tolist()]
+    ons = np.repeat(rng.choice([SAME, *OTHERS], n // 25, p=[0.75] + [0.05] * 5), 25).tolist()
     heads = [none(rng.choice([1, 2, 7])) if g else head(*p, t, 10 * math.sin(k / 90), 5 * math.sin(k / 70), e, e, e * fit, e * fit, e * fit * part, e * fit * part, on)
              for k, (g, p, t, e, fit, part, on) in enumerate(zip(gone, place, turn, error, fits, parts, ons))]
     s = script(heads, seen=[None if g and rng.random() < 0.1 else t for g, t in zip(gone, turn)])

@@ -10,6 +10,7 @@ Without OpenCV these are skipped, and with `WLXS_REQUIRE_OPENCV=1` (CI) that fai
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -101,6 +102,8 @@ def test_a_head_at_rest_is_never_said_to_move(request, which):
 
 @pytest.mark.parametrize("which", ["rig", "scanned"])
 def test_a_head_that_turns_fast_is_said_to_turn(request, which):
+    # The limit of 90 is held on this one rig. In the hardest setup, a scan's shape and the front camera in every second set, 2 of 20 trial rigs miss
+    # it, the lowest with 84.8 (docs/measurements/simulation/2026-12-25-head.md); this rig does not. The rest is "not measured".
     rig = request.getfixturevalue(which)
     for states in mh.turning(rig, np.random.default_rng(74)):
         said = dict(zip(mh.SIGNALS, states.T))
@@ -112,11 +115,23 @@ def test_a_head_that_turns_fast_is_said_to_turn(request, which):
 def test_a_head_that_turns_far_enough_is_not_still(request, which):
     """The contract promises "off" only for a movement of more than `within` and 5 errors of a difference more. With the side cameras alone and a scan's
     shape that is 10 and 8 to 13 degrees, and at 100 degrees a second the head turns 20 in the window: "not measured" is then the right answer (the test
-    above). So the turn here is worked out from the contract, by the largest fit error that the session itself states."""
+    above). So the turn here is worked out from the contract, by the largest fit error that the session itself states, and by
+    `MARGIN` errors of a difference more, which are this test's: at just the promised movement the errors decide."""
     deg_s, said = mh.far_enough(request.getfixturevalue(which), 74)
     for states in said:
         assert len(states) > 500
         assert (states == 0).mean() > 0.9, deg_s
+
+
+def test_no_turn_is_tried_where_the_signal_promises_nothing(monkeypatch):
+    """A fit error stated far too large asks for an ever faster turn. Beyond the signal's own `error_most` that is refused, with the error."""
+    def states(fit_deg):
+        return lambda *_: [(np.zeros((1000, len(mh.SIGNALS))), np.full(6, fit_deg))] * 2
+    monkeypatch.setattr(mh, "turning_session", states(mh.ERROR_MOST))
+    assert mh.far_enough(None, 0)[0] == pytest.approx((10 + 6.2816 * math.sqrt(2) * 2) / 0.2)
+    monkeypatch.setattr(mh, "turning_session", states(mh.ERROR_MOST + 0.1))
+    with pytest.raises(ValueError, match="2.10 degrees, above the signal's error_most of 2"):
+        mh.far_enough(None, 0)
 
 
 def test_with_the_stereoscope_in_nothing_is_known(rig):

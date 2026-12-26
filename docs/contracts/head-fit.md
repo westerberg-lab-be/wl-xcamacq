@@ -91,7 +91,7 @@ each point by all that is not known of it (above); how that leaves the six numbe
   apart, the errors come out too small with three cameras (`test_the_claimed_errors_hold`).
 - **The shape's errors are no noise:** the file is off by the same in every set (`test_the_noise_is_what_is_new_in_each_set`). With a shape from a scan
   they are the larger part of the fit's error; with one from video they are small.
-- **They stay the same only while the same points and cameras are used.** When a camera comes or goes, or a point is left out, the head
+- **They stay the same only while the same points and cameras are used.** When a camera or a single point comes or goes, or a point is left out, the head
   rests on other points with other errors, and jumps by a part of the fixed offset that the noise does not hold. **So two heads are compared by the noise
   only on the same points, and else by the fit's error** (`signals.md`, "How the errors enter").
 - **"The rule" above compares heads by the fit's error,** as before the parts were told apart.

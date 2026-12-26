@@ -100,8 +100,8 @@ calibration and the shape they are given: else `Signals` refuses, as `head.calib
 **How the errors enter.** Each number of the head comes with three errors, each one standard deviation: the total, in it the fit's, and in that the noise
 (`signals-message.md`).
 - **What is judged against the world uses the total error:** `facing`, `head_in` and `turned`.
-- **What is judged as a change compares heads,** `head_still` and `head_turning`. **Heads on the same points are compared by the noise:** the same cameras, the same
-  number of points used, and none left out in either. Any others are compared by the fit's error, since the shape's points are off by other amounts, and that does not cancel. The two
+- **What is judged as a change compares heads,** `head_still` and `head_turning`. **Heads on the same points are compared by the noise:** the same
+  keypoints of the same cameras at or above the `[head]` floor, and none left out in either (`signals-message.md` says how a record tells). As many points are not enough. Any others are compared by the fit's error, since the shape's points are off by other amounts, and that does not cancel. The two
   errors are taken as independent: on the safe side, since the points they share make the true difference smaller.
 - **An error above `error_most`** makes the signal not measured, too rough (11). It is held against the error that the comparison goes by. In one set that is the noise; when the
   heads compared do not all rest on the same points, it is the fit's error, of each of them.
@@ -140,6 +140,8 @@ calibration and the shape they are given: else `Signals` refuses, as `head.calib
   numbers, but the two rest on different points, the oldest head of the window on the same points as the last one can show it too, by the noise and over its own time. So a short window needs a faster turn: at 0.8 degrees of
   error, 200 ms adds 28 degrees a second. A nod is no turn. With no earlier head in the window it is not measured, with the
   lowest reason of the window, or 1.
+  - **A fast turn can read "not measured" (11) here too:** as the head turns, or a camera comes and goes, it rests on other points, and then the turn must pass by 5 of the fit's larger errors. In simulation, with a scan's
+    shape and the front camera in every second set, a head at 100 degrees a second was "on" in 96.6 of 100 sets for 50 degrees a second over 200 ms, and in 84.8 in the lowest of 20 trial rigs.
 - **`head_turning` is not judged over a gap** longer than its window: what is on the other side of one is not compared.
 - **`turned`.** While the head is measured, on when its turn is `from_deg` or more to `side`, and off otherwise. **When no head
   is found,** it is told from what is left, and both of these must hold:

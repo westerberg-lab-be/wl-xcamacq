@@ -76,6 +76,12 @@ is written first from the contract; the C++ must give the same events in replay,
    ten predictions missed at that phase (between two feet the true phase is by even division). Before ten, no prediction is sent. **Phase 0 is the foot of the pulse at the ear, not the heart's contraction,** which comes earlier by a time that is not known for our animals and is stated nowhere as known.
 7. **Not measured, with its reason:** card lost; sentinel; no barcode; `flat` (no rise in the longest beat allowed); `clipped` (at `volts_low` or `volts_high`); `unsteady` (three of the last eight intervals outside the allowed rates); `starting` (fewer than eight events since the last gap).
 
+**Added after Task 1 (2026-12-26):**
+- **A sensor's circuit may have complex poles:** the key `pole_pairs_hz`, a list of `[real, imaginary]` in Hz with a real part below 0 and an imaginary part above 0, each standing for the pair. The pulse clip's published circuit has one (-1.47 and 2.32 Hz, COMPUTED in Task 1's report). In both languages, the contract and
+  `sensors/example-pulse.toml`, which then describes that circuit. The key may be left out.
+- **Refused at load, by the key:** `GROUND` in the list but not right before `PULSE`; a card with `PULSE` or `BREATH` whose range does not reach below -5.0 V, since "not measured" would lie at its edge.
+- **Python gets** the sensor file's reader and `BarcodeAlive`, judged against the C++ ones on the same input; `simbody` draws a running time code with the box's real pattern (it rests 800 ms of each second).
+
 - [ ] Write the failing tests, one for each line of Review Focus, one for each reason in 7, `test_the_standard_session_keeps_its_limits` (10 min, 20 seeds, the Global Constraints' limits), and
   `test_the_circuit_is_undone`: at 90, 120, 180, 240 and 300 beats a minute the mean foot moves by less than 5 ms, and by more than 20 ms between 120 and 180 with the undoing turned off.
 - [ ] See them fail. Implement `simbody`, then `bodyref`. Never change a limit to pass: if one is missed, stop and report it.

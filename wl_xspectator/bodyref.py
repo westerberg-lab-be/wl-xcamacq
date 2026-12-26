@@ -207,6 +207,9 @@ def undo(facts: SensorFacts, wait_ms: float) -> tuple[np.ndarray, int]:
     if facts.zeros_hz.count(0) > (facts.band_low_hz > 0):
         raise SensorError(f"{facts.name}: band_low_hz: the circuit passes nothing at 0 Hz, which cannot be undone in this band",
                           "band_low_hz")
+    if 2 * facts.band_high_hz > STEP_HZ / 2:
+        raise SensorError(f"{facts.name}: band_high_hz: is above {STEP_HZ / 4:g} Hz, too high for {STEP_HZ} samples a second",
+                          "band_high_hz")
     ahead = math.ceil(wait_ms * STEP_HZ / 1000)
     for back in range(BACK_STEP, BACK_MOST + 1, BACK_STEP):
         filter_, missed = _fit(facts, ahead, back)
@@ -224,6 +227,7 @@ OUTSIDE = 3  # this many of the last eight intervals outside the allowed rates a
 PERIODS = 5  # the prediction's step is the median of this many intervals
 MISSES = 10  # the prediction's error is over this many
 AHEAD = 24  # the most beats ahead that a moment is predicted
+SLOWEST_LEAST, FASTEST_MOST, MS_MOST = 1, 1000, 2000  # what bounds every buffer: rates a minute, and the settings in ms
 CORNER = 0.25  # a breath in sets in where the slope was last at most this share of its steepest
 
 
@@ -265,6 +269,15 @@ class Settings:
                 raise ValueError(f"{name}: is not above 0")
         if not self.slowest < self.fastest:
             raise ValueError("fastest: is not above slowest")
+        if self.slowest < SLOWEST_LEAST:
+            raise ValueError(f"slowest: is below {SLOWEST_LEAST} a minute")
+        if self.fastest > FASTEST_MOST:
+            raise ValueError(f"fastest: is above {FASTEST_MOST} a minute")
+        for name in ("barcode_quiet_ms", "wait_ms"):
+            if getattr(self, name) > MS_MOST:
+                raise ValueError(f"{name}: is above {MS_MOST}")
+        if self.quiet_ms > self.shortest:  # or eight events could have no noise to state an error from
+            raise ValueError("quiet_ms: is longer than the shortest interval")
 
     @property
     def longest(self) -> int:
@@ -346,7 +359,7 @@ class _Rises:
         slope = (v - self.sign * y[n - 2]) / 2
         if slope > self.slope:
             self.slope, self.steep, self.there = slope, n - 1, self.sign * y[n - 1]
-        if v - self.low <= self.least or slope >= self.slope / 2:
+        if v - self.low <= self.least or slope >= self.slope / 2 or self.slope <= 0:
             return None
         steepest, self.top = self.slope, v
         level = self.low

@@ -1,0 +1,334 @@
+// Heartbeats and breaths, live (include/xspectator/body.hpp, docs/contracts/beats-and-breaths.md). That they are Python's
+// is tests/test_body.py's; here is what only C++ has: blocks, a card that goes, memory, and what is refused.
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <numbers>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "allocations.hpp"
+#include "xspectator/body.hpp"
+
+using namespace xspectator;
+
+namespace {
+
+constexpr double kRate = 2000;
+constexpr std::int64_t kFrameNs = 500'000;
+constexpr double kPeriodS = 0.5;  // of the simulated beats, and three times that for the breaths
+constexpr std::size_t kWidth = 7, kCode = 4, kPulse = 1, kBreath = 3;
+
+/// GROUND, PULSE, MIC2, BREATH, BARCODE_RAW, MIC, ACC.
+daq::DaqFacts card() {
+  daq::DaqFacts f;
+  f.name = "test";
+  f.rate_hz = kRate;
+  f.volts_min = -10;
+  f.volts_max = 10;
+  f.column = {5, 2, 6, 4, 1, 3};
+  f.ground = 0;
+  f.delay_ms = 0;
+  return f;
+}
+
+/// A sensor with no circuit: what it feels is its voltage.
+SensorFacts plain() {
+  SensorFacts f;
+  f.name = "plain";
+  f.gain = 1;
+  f.delay_ms = 2;
+  f.delay_error_ms = 5;
+  f.band_low_hz = 0;
+  f.band_high_hz = 15;
+  f.volts_low = 0.1;
+  f.volts_high = 5;
+  return f;
+}
+
+BodySettings heart() { return {90, 300, 0.2, 1.0, 60, 950, 100}; }
+BodySettings breaths() { return {10, 90, 0.75, 0.5, 200, 950, 200}; }
+
+/// Beats of a height of 1 every 0.5 s, breaths of 3 every 1.5 s, and a running code.
+std::vector<float> session(double seconds) {
+  const auto frames = static_cast<std::size_t>(seconds * kRate);
+  std::vector<float> out(frames * kWidth, 0.0f);
+  for (std::size_t i = 0; i < frames; ++i) {
+    const double t = static_cast<double>(i) / kRate;
+    const double beat = std::fmod(t, kPeriodS) - 0.15, turn = 2 * std::numbers::pi * t / (3 * kPeriodS);
+    out[i * kWidth + kPulse] = static_cast<float>(2 + std::exp(-beat * beat / (2 * 0.04 * 0.04)));
+    out[i * kWidth + kBreath] = static_cast<float>(2 + 1.5 * std::tanh(2 * std::sin(turn)));
+    out[i * kWidth + kCode] = std::fmod(t, 1.0) < 0.2 && std::fmod(t, 0.02) < 0.01 ? 5.0f : 0.0f;
+  }
+  return out;
+}
+
+/// The frames from `first` to before `end` of `samples`, as the card gives them.
+daq::Block cut(const std::vector<float>& samples, std::uint64_t first, std::uint64_t end) {
+  return {0, first, static_cast<std::int64_t>(end - 1) * kFrameNs, static_cast<std::uint32_t>(end - first),
+          std::span(samples).subspan(first * kWidth, (end - first) * kWidth)};
+}
+
+struct Said {
+  std::vector<BodyEvent> events;
+  std::vector<BodyChange> changes;
+};
+
+void feed(Body& body, const std::vector<float>& samples, std::uint64_t first, std::uint64_t end, std::uint64_t frames, Said& said) {
+  for (std::uint64_t at = first; at < end; at += frames) {
+    for (const BodyEvent& e : body.block(cut(samples, at, std::min(end, at + frames)))) said.events.push_back(e);
+    for (const BodyChange& c : body.changes()) said.changes.push_back(c);
+  }
+}
+
+std::string refused(const std::function<void()>& make) {
+  try {
+    make();
+  } catch (const SensorError& e) {
+    return e.key();
+  } catch (const std::invalid_argument& e) {
+    const std::string what = e.what();
+    return what.substr(0, what.find(':'));
+  }
+  return "";
+}
+
+}  // namespace
+
+TEST(Body, RefusesWhatCannotBeByName) {
+  const auto with = [](daq::DaqFacts c, SensorFacts f, BodySettings s, BodySensor sensor = BodySensor::pulse) {
+    return refused([&] { Body body(sensor, c, f, s); });
+  };
+  EXPECT_EQ(with(card(), plain(), heart()), "");
+  EXPECT_EQ(with(card(), plain(), breaths(), BodySensor::breath), "");
+
+  daq::DaqFacts c = card();
+  c.column = {0, 1, 2, 3};
+  c.ground.reset();
+  EXPECT_EQ(with(c, plain(), heart()), "channels");
+  EXPECT_EQ(with(c, plain(), breaths(), BodySensor::breath), "channels");
+  c = card();
+  c.rate_hz = 2500;
+  EXPECT_EQ(with(c, plain(), heart()), "rate_hz");
+
+  const std::vector<std::pair<std::string, std::function<void(BodySettings&)>>> wrong = {
+      {"slowest", [](BodySettings& s) { s.slowest = 0; }},
+      {"slowest", [](BodySettings& s) { s.slowest = 0.5; }},
+      {"fastest", [](BodySettings& s) { s.fastest = 80; }},
+      {"fastest", [](BodySettings& s) { s.fastest = 1001; }},
+      {"rise_least", [](BodySettings& s) { s.rise_least = std::numeric_limits<double>::quiet_NaN(); }},
+      {"jump", [](BodySettings& s) { s.jump = -1; }},
+      {"quiet_ms", [](BodySettings& s) { s.quiet_ms = 0; }},
+      {"quiet_ms", [](BodySettings& s) { s.quiet_ms = 201; }},
+      {"barcode_quiet_ms", [](BodySettings& s) { s.barcode_quiet_ms = 2001; }},
+      {"wait_ms", [](BodySettings& s) { s.wait_ms = std::numeric_limits<double>::infinity(); }},
+      {"wait_ms", [](BodySettings& s) { s.wait_ms = 2001; }}};
+  for (const auto& [key, change] : wrong) {
+    BodySettings s = heart();
+    change(s);
+    EXPECT_EQ(with(card(), plain(), s), key);
+  }
+
+  SensorFacts f = plain();
+  f.zeros_hz = {0};
+  EXPECT_EQ(with(card(), f, heart()), "band_low_hz");
+  f = plain();
+  f.band_high_hz = 251;
+  EXPECT_EQ(with(card(), f, heart()), "band_high_hz");
+}
+
+TEST(Body, TellsEachBeatWithItsTimeAndTheNext) {
+  Body body(BodySensor::pulse, card(), plain(), heart());
+  EXPECT_EQ(body.why(), BodyWhy::card);  // nothing has come
+  EXPECT_FALSE(body.at(0, 0));
+  const auto samples = session(20);
+  Said said;
+  feed(body, samples, 0, 40'000, 40, said);
+  EXPECT_EQ(body.why(), BodyWhy::none);
+  ASSERT_GT(said.events.size(), 25U);
+  for (std::size_t i = 0; i < said.events.size(); ++i) {
+    const BodyEvent& e = said.events[i];
+    EXPECT_EQ(e.kind, BodyKind::beat);
+    EXPECT_EQ(e.number, i);
+    if (i > 0) {
+      EXPECT_NEAR(static_cast<double>(e.time_ns - said.events[i - 1].time_ns), 5e8, 1e4);
+    }
+    EXPECT_NEAR(e.period_ms, 500, 0.01);
+    EXPECT_NEAR(e.error_ms, 5, 0.1);
+    EXPECT_GT(e.found_ns, e.time_ns + 100'000'000);  // the filter's wait
+    EXPECT_FALSE(e.by_arrival);
+    if (!e.next_ns) {
+      EXPECT_TRUE(std::isnan(e.next_error_ms));
+    } else {
+      EXPECT_NEAR(static_cast<double>(*e.next_ns - e.time_ns), 5e8, 1e4);
+    }
+  }
+  const BodyEvent& last = said.events.back();
+  ASSERT_TRUE(last.next_ns);
+  ASSERT_EQ(said.changes.size(), 3U);  // the code runs from its first crossing on
+  EXPECT_EQ(said.changes[0].why, BodyWhy::no_barcode);
+  EXPECT_EQ(said.changes[1].why, BodyWhy::starting);
+  EXPECT_EQ(said.changes[2].why, BodyWhy::none);
+
+  const auto half = body.at(0.5, last.time_ns);
+  ASSERT_TRUE(half);
+  EXPECT_NEAR(static_cast<double>(half->time_ns - last.time_ns), 2.5e8, 1e4);
+  const auto same = body.at(0, *last.next_ns);  // after it, not at it
+  ASSERT_TRUE(same);
+  EXPECT_NEAR(static_cast<double>(same->time_ns - last.time_ns), 1e9, 1e4);
+  const auto early = body.at(0.5, std::numeric_limits<std::int64_t>::min());  // never before the last foot
+  ASSERT_TRUE(early);
+  EXPECT_EQ(early->time_ns, half->time_ns);
+  EXPECT_FALSE(body.at(0, std::numeric_limits<std::int64_t>::max()));
+  for (const double phase : {-0.1, 1.0, std::numeric_limits<double>::quiet_NaN()}) EXPECT_FALSE(body.at(phase, last.time_ns));
+}
+
+TEST(Body, TellsBreathsInTurnEachWithItsOwnDelay) {
+  SensorFacts f = plain();
+  Body same(BodySensor::breath, card(), f, breaths());
+  f.delay_out_ms = 22;
+  f.delay_out_error_ms = 40;
+  Body own(BodySensor::breath, card(), f, breaths());
+  const auto samples = session(40);
+  Said a, b;
+  feed(same, samples, 0, 80'000, 40, a);
+  feed(own, samples, 0, 80'000, 40, b);
+  ASSERT_GT(a.events.size(), 20U);
+  ASSERT_EQ(a.events.size(), b.events.size());
+  for (std::size_t i = 0; i < a.events.size(); ++i) {
+    const bool out = a.events[i].kind == BodyKind::breath_out;
+    EXPECT_EQ(b.events[i].kind, a.events[i].kind);
+    EXPECT_EQ(a.events[i].time_ns - b.events[i].time_ns, out ? 20'000'000 : 0);
+    EXPECT_NEAR(b.events[i].error_ms, out ? 40 : 5, 0.5);
+    EXPECT_FALSE(a.events[i].one_missed);
+    if (i > 0) {
+      EXPECT_NE(a.events[i].kind, a.events[i - 1].kind);
+    }
+  }
+}
+
+TEST(Body, SaysTheSameHoweverTheSamplesAreCut) {
+  auto samples = session(60);
+  for (std::size_t i = 50'000; i < 50'041; ++i) samples[i * kWidth + kPulse] = samples[i * kWidth + kBreath] = -5.0f;
+  for (const BodySensor sensor : {BodySensor::pulse, BodySensor::breath}) {
+    std::vector<Said> all;
+    for (const std::uint64_t frames : {1, 7, 500, 5000, 20'000}) {
+      Body body(sensor, card(), plain(), sensor == BodySensor::pulse ? heart() : breaths());
+      all.emplace_back();
+      feed(body, samples, 0, 30'001, frames, all.back());
+      feed(body, samples, 30'333, 120'000, frames, all.back());  // the frames between never came
+    }
+    EXPECT_GT(all[0].events.size(), 10U);
+    EXPECT_GT(all[0].changes.size(), 6U);
+    for (const Said& one : all) {
+      ASSERT_EQ(one.events.size(), all[0].events.size());
+      for (std::size_t i = 0; i < one.events.size(); ++i) {
+        BodyEvent a = one.events[i], b = all[0].events[i];
+        if (!a.next_ns && !b.next_ns) a.next_error_ms = b.next_error_ms = 0;  // NaN is not equal to itself
+        EXPECT_EQ(a, b);
+      }
+      EXPECT_EQ(one.changes, all[0].changes);
+    }
+  }
+}
+
+TEST(Body, ACardThatGoesIsSaidAndNothingIsCarriedOver) {
+  Body body(BodySensor::pulse, card(), plain(), heart());
+  const auto samples = session(40);
+  Said said;
+  feed(body, samples, 0, 30'001, 40, said);
+  ASSERT_EQ(body.why(), BodyWhy::none);
+  const std::uint64_t sent = said.events.size();
+  body.lost();
+  EXPECT_EQ(body.why(), BodyWhy::card);
+  ASSERT_EQ(body.changes().size(), 1U);
+  EXPECT_EQ(body.changes()[0], (BodyChange{BodyWhy::card, 30'000 * kFrameNs}));  // the millisecond that is not whole
+  EXPECT_FALSE(body.at(0, 15'000'000'000));
+  body.lost();
+  EXPECT_TRUE(body.changes().empty());  // it was said
+
+  // It comes back and counts from 0 again, as after `arm`.
+  Said after;
+  for (std::uint64_t at = 0; at < 40'000; at += 40) {
+    daq::Block b = cut(samples, at, at + 40);
+    b.arrived_ns += 20'000'000'000;
+    for (const BodyEvent& e : body.block(b)) after.events.push_back(e);
+    if (at == 0) {
+      EXPECT_EQ(body.why(), BodyWhy::starting);
+    }
+  }
+  ASSERT_GT(after.events.size(), 20U);
+  EXPECT_EQ(after.events[0].number, sent);  // the count goes on
+  EXPECT_GT(after.events[0].time_ns, 20'000'000'000 + 7 * 500'000'000LL);  // eight anew
+}
+
+TEST(Body, ABlockItCannotTakeIsLost) {
+  const auto samples = session(20);
+  for (const bool cut_short : {true, false}) {
+    Body body(BodySensor::pulse, card(), plain(), heart());
+    Said said;
+    feed(body, samples, 0, 19'000, 40, said);
+    ASSERT_EQ(body.why(), BodyWhy::none);
+    daq::Block bad = cut(samples, 19'000, 19'040);
+    std::vector<float> long_one;
+    if (cut_short) {
+      bad.samples = bad.samples.first(bad.samples.size() - 1);
+    } else {
+      bad.frames = 2 * kBodyBlockMostMs + 1;
+      long_one.assign(bad.frames * kWidth, 2.0f);
+      bad.samples = long_one;
+    }
+    EXPECT_TRUE(body.block(bad).empty());
+    EXPECT_EQ(body.why(), BodyWhy::card);
+    body.block(cut(samples, 19'040, 19'080));
+    EXPECT_EQ(body.why(), BodyWhy::starting);
+  }
+}
+
+TEST(Body, WithoutTheCardsDelayTheTimesAreArrivals) {
+  daq::DaqFacts c = card();
+  c.delay_ms.reset();
+  Body body(BodySensor::pulse, c, plain(), heart());
+  Said said;
+  feed(body, session(20), 0, 40'000, 40, said);
+  ASSERT_FALSE(said.events.empty());
+  for (const BodyEvent& e : said.events) EXPECT_TRUE(e.by_arrival);
+}
+
+TEST(Body, AllocatesNothingAfterItsStart) {
+  auto samples = session(60);
+  for (std::size_t i = 60'000; i < 70'000; ++i) samples[i * kWidth + kPulse] = samples[i * kWidth + kBreath] = 2.0f;  // flat
+  for (std::size_t i = 100'000; i < 100'400; ++i) samples[i * kWidth + kPulse] = samples[i * kWidth + kBreath] = 4.9f;
+  Body pulse(BodySensor::pulse, card(), plain(), heart()), breath(BodySensor::breath, card(), plain(), breaths());
+  std::size_t events = 0, answers = 0;
+  std::vector<bool> said(8, false);
+  {
+    CountAllocations counted;
+    for (std::uint64_t at = 0; at < 120'000; at += 500) {
+      if (at == 40'000) continue;  // a block that never came
+      if (at == 41'000) {
+        pulse.lost();
+        breath.lost();
+      }
+      for (Body* body : {&pulse, &breath}) {
+        events += body->block(cut(samples, at, at + 500)).size();
+        for (const BodyChange& c : body->changes()) said[static_cast<std::size_t>(c.why)] = true;
+        answers += body->at(0.5, static_cast<std::int64_t>(at) * kFrameNs) ? 1 : 0;
+      }
+    }
+    EXPECT_EQ(counted.count(), 0U);
+  }
+  EXPECT_GT(events, 40U);
+  EXPECT_GT(answers, 10U);
+  for (const BodyWhy why : {BodyWhy::none, BodyWhy::card, BodyWhy::flat, BodyWhy::unsteady, BodyWhy::starting}) {
+    EXPECT_TRUE(said[static_cast<std::size_t>(why)]) << static_cast<int>(why);
+  }
+}

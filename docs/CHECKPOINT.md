@@ -89,7 +89,9 @@ both again (below).
 - **Done on `beats-and-breaths`: the beats and breaths plan's Task 1.** The card's PULSE and BREATH, a sensor's file (`sensors/`,
   `include/xspectator/sensor.hpp`) and the test for the time code (`docs/contracts/beats-and-breaths.md`). Card data files are version 2.
 - **Done on `beats-and-breaths`: its Task 2.** A simulated clip and probe (`wl_xspectator/simbody.py`) and the Python reference that finds beats
-  and breaths (`wl_xspectator/bodyref.py`), judged over twenty simulated sessions (`tests/test_body.py`). A beat is told about 150 ms after its foot (Task 2b). Next: the same in C++ (Task 3).
+  and breaths (`wl_xspectator/bodyref.py`), judged over twenty simulated sessions (`tests/test_body.py`). A beat is told about 150 ms after its foot (Task 2b).
+- **Done on `beats-and-breaths`: its Task 3.** The same live in C++ (`Body`, `include/xspectator/body.hpp`), held to the reference on every
+  simulated session of `tests/test_body.py`. Next: the message and the saved file (Task 4).
 - **Approved as a design: the sensor suite** (heartbeat, breath, force, heat camera, radar trial, day notes; `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`), with its bench
   tests (`2026-12-25-sensor-bench-tests.md` beside it). The parts are on the lab's order list, for the PI to order. Nothing goes on an animal before the PI approves its §5 as built.
 - The design: `docs/superpowers/specs/2026-12-16-wl-xcamacq-design.md`. The PI's decisions: `docs/decisions.md`.

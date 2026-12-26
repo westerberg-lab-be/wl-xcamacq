@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+import tempfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, replace
@@ -17,7 +18,7 @@ import numpy as np
 import pytest
 
 import signals_replay as rp
-from wl_xspectator import bodyref, simbody
+from wl_xspectator import bodyref, simbody, simsound
 from wl_xspectator.bodyref import Kind, Settings, Why
 from wl_xspectator.simbody import Event, Script
 from wl_xspectator.simsound import DaqFacts
@@ -39,11 +40,87 @@ def _body(script=Script(), seconds=40.0, seed=1, pulse=PULSE, breath=BREATH, car
 
 
 def _heart(body, facts=PULSE, settings=HEART, card=CARD) -> bodyref.BodyRef:
-    return bodyref.BodyRef(body.volts["PULSE"], card.rate_hz, facts, settings, body.volts["BARCODE_RAW"], body.gaps)
+    return _judged("PULSE", body.volts, body.gaps, facts, settings, card)
 
 
 def _breaths(body, facts=BREATH, settings=BREATHS, card=CARD) -> bodyref.BodyRef:
-    return bodyref.BodyRef(body.volts["BREATH"], card.rate_hz, facts, settings, body.volts["BARCODE_RAW"], body.gaps)
+    return _judged("BREATH", body.volts, body.gaps, facts, settings, card)
+
+
+# ---- C++ on the same samples ----------------------------------------------------------------------------------------
+
+START_NS = 1_700_000_000_123_456_789  # sample 0's time on the program's clock: as large as one can be
+NEAR_NS = 50_000  # C++ within 0.05 ms of Python: the plan's limit
+
+
+class Foretold(bodyref.BodyRef):
+    """The judge, which also keeps what it would answer to `at(0.5)` whenever it finds an event."""
+
+    def _counted(self, finder, now):
+        if not hasattr(self, "halves"):
+            self.halves = []
+        before = len(self.events)
+        super()._counted(finder, now)
+        if len(self.events) > before:
+            self.halves.append((finder.kind, self._at(finder, 0.5, self.events[-1].found_s)))
+
+
+def _cpp(folder: Path, channel, volts, gaps, facts, settings, card=CARD, block_frames=40, lag_ns=0, at=()) -> dict:
+    """What C++'s `Body` says of the same samples (`xspectator_replay --body`), given in blocks of `block_frames`."""
+    n = len(volts[channel])
+    samples = simsound.interleave(card, {c: volts.get(c, np.zeros(n, np.float32)) for c in card.channels})
+    simsound.write(folder / "card.xsdq", simsound.DaqData(card, block_frames, START_NS, lag_ns, samples))
+    numbers = asdict(settings)
+    del numbers["kinds"]
+    (folder / "ask.json").write_text(json.dumps({
+        "sensor": channel.lower(), "daq": str(folder / "card.xsdq"), "facts": asdict(facts), "settings": numbers,
+        "gaps": gaps, "at": [(phase, START_NS + round(after_s * 1e9)) for phase, after_s in at]}))
+    done = subprocess.run([rp.REPLAY, "--body", folder / "ask.json", "--out", folder / "said.json"], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return json.loads((folder / "said.json").read_text())
+
+
+def _off_ns(ns, s) -> float:
+    """How far a time of C++'s lies from one of Python's, ns. Both none is 0, one of them none is not."""
+    if ns is None or s is None:
+        return 0.0 if ns is s else math.inf
+    return ns - START_NS - s * 1e9
+
+
+def _same_moment(cpp, python) -> bool:
+    if cpp is None or python is None:
+        return cpp is python
+    return abs(_off_ns(cpp[0], python.time_s)) < NEAR_NS and cpp[1] == pytest.approx(python.error_ms, rel=1e-4)
+
+
+def assert_same(said: dict, run: bodyref.BodyRef) -> float:
+    """C++ and Python give the same events, and say the same from the same sample on. The furthest apart any two times are, ns."""
+    assert len(said["events"]) == len(run.events)
+    furthest = 0.0
+    for got, e in zip(said["events"], run.events):
+        kind, number, time, found, error, next_, next_error, period, _, one_missed = got
+        assert (kind, number, one_missed) == (e.kind, e.number, e.one_missed), e
+        assert abs(_off_ns(found, e.found_s)) < 1000, e
+        off = max(abs(_off_ns(time, e.time_s)), abs(_off_ns(next_, e.next_s)))
+        assert off < NEAR_NS, (got, e)
+        furthest = max(furthest, off)
+        assert (error, period) == pytest.approx((e.error_ms, e.period_ms), rel=1e-4), (got, e)
+        assert (next_error is None) == (e.next_error_ms is None) and (
+            next_error is None or next_error == pytest.approx(e.next_error_ms, rel=1e-4)), (got, e)
+    changes = [(Why.CARD, START_NS), *((Why(why), ns) for why, ns in said["changes"])]  # nothing has come yet: card
+    if len(changes) > 1 and changes[1][1] == START_NS:
+        del changes[0]
+    assert [why for why, _ in changes] == [s.why for s in run.spans]
+    assert all(abs(_off_ns(ns, s.start_s)) < 1000 for (_, ns), s in zip(changes, run.spans))
+    return furthest
+
+
+def _judged(channel, volts, gaps, facts, settings, card=CARD) -> bodyref.BodyRef:
+    """What Python says of a session; and C++ must say the same, of every one that a test asks about."""
+    run = bodyref.BodyRef(volts[channel], card.rate_hz, facts, settings, volts["BARCODE_RAW"], gaps)
+    with tempfile.TemporaryDirectory() as folder:
+        assert_same(_cpp(Path(folder), channel, volts, gaps, facts, settings, card), run)
+    return run
 
 
 def _times(run, kind=None) -> np.ndarray:
@@ -246,6 +323,7 @@ def test_filter_and_circuit_give_the_target_within_5_percent(facts, wait):
     (replace(PULSE, band_low_hz=0.0), 100, "band_low_hz"),  # the clip's circuit passes nothing at 0 Hz
     (replace(PULSE, zeros_hz=(0.0, 0.0)), 100, "band_low_hz"),
     (PULSE, 20, "band_high_hz"),  # too short a look ahead for waves up to 15 Hz
+    (replace(PULSE, band_high_hz=251.0), 100, "band_high_hz"),  # the filter would reach beyond half of 1000 a second
 ])
 def test_a_sensor_that_cannot_be_undone_is_refused(facts, wait, key):
     with pytest.raises(bodyref.SensorError) as refused:
@@ -371,6 +449,12 @@ def test_eight_beats_come_before_the_first_is_sent():
     assert 7 <= before <= 10  # the filter and the start take the first beat or two
 
 
+def test_a_leap_that_is_no_slope_is_no_rise():
+    """Up again right after a lowest value, each slope over two samples falling: there is no steepest place to take a foot at."""
+    finder = bodyref._Rises(Kind.BEAT, HEART, 0, 0.0, 0.4)
+    assert [finder.step([10.0, 5.0, 0.0, 3.0], n) for n in range(4)] == [None] * 4
+
+
 # ---- Breaths ----------------------------------------------------------------------------------------------------------
 
 
@@ -391,7 +475,7 @@ def test_the_second_of_two_breaths_in_a_row_is_marked():
     for (_, out), (in_, _) in zip(turns, turns[1:]):
         warm[(t >= out) & (t < in_)] = 3.0
     volts = 2.0 + simbody.through(BREATH, warm, simbody.FINE_HZ)
-    events = bodyref.find(volts, 2000.0, BREATH, BREATHS, simbody.time_code(t))
+    events = _judged("BREATH", {"BREATH": volts, "BARCODE_RAW": simbody.time_code(t)}, (), BREATH, BREATHS).events
     marked = [e for e in events if e.one_missed]
     assert [e.kind for e in marked] == [Kind.BREATH_IN]
     assert marked[0].time_s == pytest.approx(31.75, abs=0.05)
@@ -503,10 +587,57 @@ def test_the_spans_cover_the_session_without_a_hole():
 
 
 @pytest.mark.parametrize("change", [{"slowest": 0}, {"fastest": 80}, {"rise_least": math.nan}, {"jump": -1}, {"quiet_ms": 0},
+                                    {"slowest": 0.5}, {"fastest": 1001}, {"quiet_ms": 201}, {"wait_ms": 2001}, {"barcode_quiet_ms": 2001},
                                     {"kinds": (Kind.BREATH_IN,)}])
 def test_settings_that_cannot_be_are_refused_by_name(change):
     with pytest.raises(ValueError, match=next(iter(change))):
         replace(HEART, **change)
+
+
+# ---- C++ against Python ------------------------------------------------------------------------------------------------
+# Every session above was given to C++ too, by `_judged`, and so is every standard session below.
+
+HARD = Script(events=(Event("movement", 10.0, 12.0), Event("lost", 14.0005, 14.02), Event("sentinel", 22.0, 22.3),
+                      Event("lost", 30.0, 30.0005), Event("clip_off", 36.0, 40.0), Event("juice", 45.0, 48.0)))
+
+
+@pytest.mark.parametrize("channel, facts, settings", [("PULSE", PULSE, HEART), ("BREATH", BREATH, BREATHS)])
+def test_blocks_of_any_size_give_the_same(tmp_path, channel, facts, settings):
+    """Gaps inside a millisecond, and reasons that come and go within one block, among them."""
+    body = _body(HARD, 110.0)
+    run = Foretold(body.volts[channel], CARD.rate_hz, facts, settings, body.volts["BARCODE_RAW"], body.gaps)
+    assert len(run.events) > 20 and len(run.spans) > 6
+    asked = [(phase, 110.0 + later) for phase in (0.0, 0.3, 0.99) for later in (-0.5, 0.0, 0.7, 3.0, 90.0)]
+    said = {n: _cpp(tmp_path, channel, body.volts, body.gaps, facts, settings, block_frames=n, at=asked)
+            for n in (1, 7, 500, 5000)}
+    for n, one in said.items():
+        assert_same(one, run)
+        assert (one["events"], one["changes"]) == (said[1]["events"], said[1]["changes"]), n
+        assert all(_same_moment(got, run.at(*ask)) for got, ask in zip(one["at"], asked)), n
+    halves = [half for kind, half in run.halves if kind is not Kind.BREATH_OUT]
+    assert len(halves) == len(said[1]["halves"]) and any(h is not None for h in halves)
+    assert all(map(_same_moment, said[1]["halves"], halves))
+
+
+@pytest.mark.parametrize("delay_ms, off_ns", [(3.0, 0), (None, 3_000_000)])
+def test_the_cards_delay_is_taken_off_or_the_times_are_said_to_be_arrivals(tmp_path, delay_ms, off_ns):
+    body, card = _body(), replace(CARD, delay_ms=delay_ms)
+    run = _heart(body)
+    said = _cpp(tmp_path, "PULSE", body.volts, body.gaps, PULSE, HEART, card, lag_ns=3_000_000)
+    assert len(said["events"]) == len(run.events) > 20
+    for got, e in zip(said["events"], run.events):
+        assert _off_ns(got[2], e.time_s) == pytest.approx(off_ns, abs=1000)
+        assert got[8] is (delay_ms is None)
+
+
+@pytest.mark.parametrize("facts, wait", [(PULSE, 100), (BREATH, 200)])
+def test_both_languages_make_the_same_filter(tmp_path, facts, wait):
+    body = _body(seconds=0.1)
+    settings = replace(HEART, wait_ms=wait)
+    said = np.array(_cpp(tmp_path, "PULSE", body.volts, (), facts, settings)["taps"])
+    taps, _ = bodyref.undo(facts, wait)
+    assert len(said) == len(taps)
+    assert np.abs(said - taps).sum() < 1e-5 * np.abs(taps).sum()
 
 
 # ---- The standard session ---------------------------------------------------------------------------------------------
@@ -532,18 +663,6 @@ def _pairs(true, sent, reach):
     return pairs
 
 
-class _Foretold(bodyref.BodyRef):
-    """The judge, which also keeps what it would answer to `at(0.5)` whenever it finds an event."""
-
-    def _counted(self, finder, now):
-        if not hasattr(self, "halves"):
-            self.halves = []
-        before = len(self.events)
-        super()._counted(finder, now)
-        if len(self.events) > before and (said := self._at(finder, 0.5, self.events[-1].found_s)) is not None:
-            self.halves.append((finder.kind, said))
-
-
 def _session(seed: int) -> dict:
     """One seed's standard session: for each kind its counts, how far each found event was off, and its stated error.
 
@@ -560,8 +679,12 @@ def _session(seed: int) -> dict:
                  replace(breath, delay_ms=breath.delay_ms + missed(3) * breath.delay_error_ms))
     out = {}
     code = body.volts["BARCODE_RAW"]
-    for run, kinds in ((_Foretold(body.volts["PULSE"], CARD.rate_hz, pulse, HEART, code, body.gaps), {Kind.BEAT: body.beats_s}),
-                       (_Foretold(body.volts["BREATH"], CARD.rate_hz, breath, BREATHS, code, body.gaps), {Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s})):
+    for channel, facts, settings, kinds in (
+            ("PULSE", pulse, HEART, {Kind.BEAT: body.beats_s}),
+            ("BREATH", breath, BREATHS, {Kind.BREATH_IN: body.breath_in_s, Kind.BREATH_OUT: body.breath_out_s})):
+        run = Foretold(body.volts[channel], CARD.rate_hz, facts, settings, code, body.gaps)
+        with tempfile.TemporaryDirectory() as folder:
+            furthest = assert_same(_cpp(Path(folder), channel, body.volts, body.gaps, facts, settings), run)
         for kind, true in kinds.items():
             events = [e for e in run.events if e.kind is kind]
             pairs = _pairs(true, [e.time_s for e in events], REACH_S[kind])
@@ -570,11 +693,11 @@ def _session(seed: int) -> dict:
                 if e.kind == "juice" and kind is not Kind.BEAT:  # by the contract not measured until eight more came
                     dry = int(np.searchsorted(true, e.end_s))
                     owed &= (true < e.start_s - 0.5) | (np.arange(len(true)) >= dry + START)
-            halves = [said for k, said in run.halves if k is kind and said.time_s < SECONDS - 1]
+            halves = [said for k, said in run.halves if k is kind and said is not None and said.time_s < SECONDS - 1]
             told = [e for e in events if e.next_s is not None and e.next_s < SECONDS - 1]
             out[kind] = {
                 "owed": int(owed.sum()), "found": sum(bool(owed[i]) for i, _ in pairs), "sent": len(events),
-                "false": len(events) - len(pairs), "off": [(events[j].time_s - true[i]) * 1000 for i, j in pairs],
+                "false": len(events) - len(pairs), "cpp_ns": furthest, "off": [(events[j].time_s - true[i]) * 1000 for i, j in pairs],
                 "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - base / 1000 for e in events],
                 "next_off": _off_ms([e.next_s for e in told], true).tolist(), "next_stated": [e.next_error_ms for e in told],
                 "ahead": [round((e.next_s - e.time_s) / (e.period_ms / 1000)) for e in told],
@@ -601,7 +724,7 @@ def standard_session(workers: int = 3, seeds=range(SEEDS)) -> dict[Kind, dict[st
             "true": total["owed"], "found": total["found"] / total["owed"], "false": total["false"] / total["sent"],
             "near": float((np.abs(off) <= WITHIN_MS[kind]).mean()), "p95_ms": float(np.percentile(np.abs(off), 95)),
             "middle_ms": float(np.median(off)), "covered": float((np.abs(off) <= 2 * stated).mean()),
-            "least_found": min(s["found"] / s["owed"] for s in of), "stated_ms": float(np.median(stated)),
+            "cpp_ns": max(s["cpp_ns"] for s in of), "least_found": min(s["found"] / s["owed"] for s in of), "stated_ms": float(np.median(stated)),
             "measured": total["measured"] / (SECONDS * len(seeds)), "late_s": float(np.median(late)),
             "late_p95_s": float(np.percentile(late, 95)), "next_p95_ms": float(np.percentile(np.abs(next_off), 95)),
             "next_stated_ms": float(np.median(next_stated)),
@@ -615,6 +738,7 @@ def standard_session(workers: int = 3, seeds=range(SEEDS)) -> dict[Kind, dict[st
 def test_the_standard_session_keeps_its_limits():
     for kind, said in standard_session().items():
         assert said["true"] > 5000, kind.name
+        assert said["cpp_ns"] < NEAR_NS, (kind.name, said)
         assert said["found"] >= FOUND, (kind.name, said)
         assert said["false"] <= FALSE, (kind.name, said)
         assert said["near"] >= NEAR, (kind.name, said)

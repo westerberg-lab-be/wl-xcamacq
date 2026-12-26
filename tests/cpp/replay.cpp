@@ -23,7 +23,15 @@
 //   xspectator_replay --sensor FILE                          what `load_sensor` reads, as one line of JSON
 //   xspectator_replay --barcode FILE --rate HZ --quiet-ms MS --out FILE
 //                     `BarcodeAlive` over a file of f32 volts: a u8 for each, alive as of it or not
+//   xspectator_replay --body FILE --out FILE
+//                     `Body` over a card's data file, as the request, a JSON object, asks (tests/test_body.py writes it):
+//                     {"sensor": "pulse" or "breath", "daq": path, "facts": the sensor's file, "settings": {...}, "gaps":
+//                     [[from, before], ...] frames that never came, "at": [[phase, after_ns], ...] asked at the end}.
+//                     Writes a JSON object: "events", "changes", "halves" (`at(0.5, found_ns)` after each block that ended
+//                     with an event of the first kind), "at", "taps", and "block_ns", how long `block` took for each.
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -38,6 +46,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "xspectator/body.hpp"
 #include "xspectator/daq.hpp"
 #include "xspectator/head_fit.hpp"
 #include "xspectator/lines.hpp"
@@ -287,6 +296,85 @@ int say_barcode(std::map<std::string, std::string>& args) {
   return out ? 0 : 1;
 }
 
+int say_body(std::map<std::string, std::string>& args) {
+  using nlohmann::json;
+  std::ifstream in(args["--body"]);
+  const json ask = json::parse(in);
+  const json &file = ask.at("facts"), &set = ask.at("settings");
+  const auto optional = [&](const char* key) {
+    return file.at(key).is_null() ? std::nullopt : std::optional<double>(file.at(key).get<double>());
+  };
+  SensorFacts f;
+  f.name = file.at("name").get<std::string>();
+  f.gain = file.at("gain").get<double>();
+  f.zeros_hz = file.at("zeros_hz").get<std::vector<double>>();
+  f.poles_hz = file.at("poles_hz").get<std::vector<double>>();
+  f.pole_pairs_hz = file.at("pole_pairs_hz").get<std::vector<std::array<double, 2>>>();
+  f.delay_ms = file.at("delay_ms").get<double>();
+  f.delay_error_ms = file.at("delay_error_ms").get<double>();
+  f.delay_out_ms = optional("delay_out_ms");
+  f.delay_out_error_ms = optional("delay_out_error_ms");
+  f.band_low_hz = file.at("band_low_hz").get<double>();
+  f.band_high_hz = file.at("band_high_hz").get<double>();
+  f.volts_low = file.at("volts_low").get<double>();
+  f.volts_high = file.at("volts_high").get<double>();
+  const auto setting = [&](const char* key) { return set.at(key).get<double>(); };
+  const BodySettings settings{setting("slowest"),  setting("fastest"),          setting("rise_least"), setting("jump"),
+                              setting("quiet_ms"), setting("barcode_quiet_ms"), setting("wait_ms")};
+  const auto gaps = ask.at("gaps").get<std::vector<std::array<std::uint64_t, 2>>>();
+
+  daq::FileDaq card(ask.at("daq").get<std::string>());
+  card.open();
+  card.arm();
+  const std::size_t width = card.facts().width();
+  const bool pulse = ask.at("sensor").get<std::string>() == "pulse";
+  Body body(pulse ? BodySensor::pulse : BodySensor::breath, card.facts(), f, settings);
+  json events = json::array(), changes = json::array(), halves = json::array(), at = json::array(), took = json::array();
+  const auto predicted = [](const std::optional<Predicted>& p) {
+    return p ? json{p->time_ns, p->error_ms} : json(nullptr);
+  };
+  const auto feed = [&](const daq::Block& b) {
+    const auto start = std::chrono::steady_clock::now();
+    const auto found = body.block(b);
+    took.push_back(std::chrono::nanoseconds(std::chrono::steady_clock::now() - start).count());
+    for (const BodyEvent& e : found)
+      events.push_back({static_cast<int>(e.kind), e.number, e.time_ns, e.found_ns, e.error_ms,
+                        e.next_ns ? json(*e.next_ns) : json(nullptr), e.next_error_ms, e.period_ms, e.by_arrival,
+                        e.one_missed});
+    if (!found.empty() && found.back().kind != BodyKind::breath_out)
+      halves.push_back(predicted(body.at(0.5, found.back().found_ns)));
+    for (const BodyChange& c : body.changes()) changes.push_back({static_cast<int>(c.why), c.time_ns});
+  };
+  for (;;) {
+    const daq::Next next = card.next(std::chrono::nanoseconds(0));
+    const auto* b = std::get_if<daq::Block>(&next);
+    if (!b) break;
+    // What lies between the gaps, each piece a block that arrived with its own last sample.
+    std::uint64_t from = b->first_sample;
+    const std::uint64_t end = from + b->frames;
+    while (from < end) {
+      std::uint64_t to = end, skip = from;
+      for (const auto& [lost, back] : gaps) {
+        if (from >= lost && from < back) skip = std::max(skip, back);
+        if (lost > from) to = std::min(to, lost);
+      }
+      if (skip > from) {
+        from = skip;
+        continue;
+      }
+      const auto frames = static_cast<std::uint32_t>(to - from);
+      feed({b->index, from,
+            b->arrived_ns - daq::sample_ns(end - 1, card.facts().rate_hz) + daq::sample_ns(to - 1, card.facts().rate_hz),
+            frames, b->samples.subspan((from - b->first_sample) * width, frames * width)});
+      from = to;
+    }
+  }
+  for (const auto& one : ask.at("at")) at.push_back(predicted(body.at(one.at(0).get<double>(), one.at(1).get<std::int64_t>())));
+  std::ofstream(args["--out"]) << json{{"events", events}, {"changes", changes}, {"halves", halves}, {"at", at},
+                                       {"taps", undo(f, settings.wait_ms).taps}, {"block_ns", took}};
+  return 0;
+}
+
 int refused(const auto& e) {
   std::cerr << e.key() << "\n" << e.what() << "\n";
   return 2;
@@ -300,6 +388,7 @@ int main(int argc, char** argv) {
   try {
     if (args.count("--sensor")) return say_sensor(args["--sensor"]);
     if (args.count("--barcode")) return say_barcode(args);
+    if (args.count("--body")) return say_body(args);
     return run(args);
   } catch (const SignalsError& e) {
     return refused(e);

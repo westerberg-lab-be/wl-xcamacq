@@ -3,7 +3,7 @@
 How the pulse clip's and the breath probe's voltages become heartbeats and breaths (the plan:
 `docs/superpowers/plans/2026-12-25-beats-and-breaths.md`; the design: `docs/superpowers/specs/2026-12-25-sensor-suite-design.md`).
 
-- **Its readings:** C++ `include/xspectator/daq.hpp` and `sensor.hpp`; Python `wl_xspectator/bodyref.py`, the reference and the
+- **Its readings:** C++ `include/xspectator/daq.hpp`, `sensor.hpp` and `body.hpp`, the live one; Python `wl_xspectator/bodyref.py`, the reference and the
   judge, and `wl_xspectator/simbody.py`, the simulation. `tests/test_body.py` runs the rules.
 - **Simulation only.** No clip, no probe and no card has been measured, and none is ordered.
 
@@ -99,7 +99,7 @@ within 1 s of the box going off, it is at most 1000.
    - it is good when |h(f) H(f) - T(f)| is at most 0.05 at the 401 even places from low to high, both ends in.
    B is the first good one of 50, 100, ..., 2000. **None good: the sensor is refused at load**, by `band_high_hz`: a longer
    `wait_ms` is what helps most. A circuit with a zero at 0 Hz and a band from 0, or with more than one zero at 0 Hz, is refused by
-   `band_low_hz`.
+   `band_low_hz`, and a band above 250 Hz by `band_high_hz`: the target would reach beyond half of 1000 a second.
 4. **The undone signal** y(n) = sum over m of h(m) x(n - m), known once group n + A has come; none unless all L groups are good.
 
 **`wait_ms` sets how late everything is told.** The example clip cannot be undone with 60 ms and can with 70; at 100, which the
@@ -119,6 +119,9 @@ at 200 it looks 150 back.
 | `barcode_quiet_ms` | 950 | 950 | above, "Whether the time code is running" |
 | `wait_ms` | 100 | 200 | above, how far ahead the filter looks |
 
+**What bounds the memory:** `slowest` is at least 1 a minute, `fastest` at most 1000, `wait_ms` and `barcode_quiet_ms` at most
+2000. `quiet_ms` is at most the shortest interval, or eight events could have no noise to state an error from. Others are refused by name.
+
 A **finder** looks for the rises of a signal v: for a beat and for `breath_out` v is y, for `breath_in` it is -y. "Usual" is
 the median of the last eight (of those there are, before eight).
 
@@ -135,7 +138,7 @@ rise, and the watched stretch itself is judged first, all at once; then sample b
 3. v under the low: v is the new low, at n, and the steepest slope is 0. Nothing else.
 4. Otherwise the slope at n - 1 is (v(n) - v(n - 2)) / 2; the steepest since the low is kept with its place and value. None
    while n - 2 lies before the stretch began.
-5. **A rise is found** when v is more than the least rise over the low, and this slope is under half the steepest.
+5. **A rise is found** when v is more than the least rise over the low, and this slope is under half the steepest, which is above 0.
 
 **Its foot** is where the tangent at the steepest place meets a level: place - (value there - level) / slope.
 - **A beat's and a `breath_out`'s** level is the low.
@@ -191,7 +194,7 @@ Then, of the undone signal:
 
 | Why | When |
 |---|---|
-| `flat` | no rise found for longer than the longest interval, by any one finder; or too little range at a start |
+| `flat` | no rise found for longer than the longest interval, by any one finder (one too early does not count); or too little range at a start |
 | `unsteady` | three of a finder's last eight intervals outside the allowed rates; or a jump |
 | `starting` | fewer than eight events of each kind since the last gap |
 
@@ -200,6 +203,22 @@ kind has eight; the eighth is sent. **A drop of juice** on the probe is a jump, 
 
 `Span`s tell this for every sample from the first to the last, by when it came in, not by the time of what was wrong: `flat` and
 `unsteady` are said `wait_ms` and more after they began.
+
+## Live, in C++
+
+`Body` (`include/xspectator/body.hpp`), one for each sensor, takes the card's blocks and gives the same events, reasons and
+predictions as the reference, within 0.05 ms, however the samples are cut into blocks.
+
+- **Times are placed times** ("The channels"), where the reference has frame / rate. An averaged sample's is the middle of its
+  first's and last's; a foot's lies on the straight line between its two neighbors'. A moment predicted is the foot's time plus
+  as many milliseconds as the reference has samples. `by_arrival` says that the card's delay is not stated.
+- **A gap** is any block that does not start where the last one ended; one that starts earlier too, since a card that is armed
+  again counts from 0. Not taken, and so a gap as well: a block that is not whole frames, or is longer than 10 s.
+- **`lost()`**: the card is gone, `card` from then on. Before the first sample it is `card` too.
+- **`changes()`** gives each change of the reason in the last block, also one that was over again by its end, with the time of the first
+  sample of the millisecond it was said of; for a gap, of the first sample that never came. These are the `Span`s' starts.
+- **At a start** the watched stretch is judged within one block. What that takes, on a laptop:
+  `docs/measurements/simulation/2026-12-26-body-time.md`.
 
 ## The simulation
 

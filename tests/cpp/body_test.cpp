@@ -270,6 +270,19 @@ TEST(Body, ACardThatGoesIsSaidAndNothingIsCarriedOver) {
   EXPECT_GT(after.events[0].time_ns, 20'000'000'000 + 7 * 500'000'000LL);  // eight anew
 }
 
+TEST(Body, ACardThatWasLostIsPlacedAnewAlsoWhenItsCountGoesOn) {
+  Body body(BodySensor::pulse, card(), plain(), heart());
+  const auto samples = session(20);
+  Said said;
+  feed(body, samples, 0, 30'000, 20, said);
+  body.lost();
+  daq::Block b = cut(samples, 30'000, 30'020);
+  b.arrived_ns += 20'000'000;
+  body.block(b);
+  ASSERT_EQ(body.changes().size(), 1U);
+  EXPECT_EQ(body.changes()[0], (BodyChange{BodyWhy::starting, 30'000 * kFrameNs + 20'000'000}));
+}
+
 TEST(Body, ABlockItCannotTakeIsLost) {
   const auto samples = session(20);
   for (const bool cut_short : {true, false}) {
@@ -291,6 +304,37 @@ TEST(Body, ABlockItCannotTakeIsLost) {
     body.block(cut(samples, 19'040, 19'080));
     EXPECT_EQ(body.why(), BodyWhy::starting);
   }
+}
+
+TEST(Body, ACountThatNoLongerFitsTheProgramsClockIsNotMeasuredForASecond) {
+  // From 20 s on every block comes 20 ms later: samples lost that the card did not count.
+  Body body(BodySensor::pulse, card(), plain(), heart());
+  const auto samples = session(40);
+  Said said;
+  feed(body, samples, 0, 40'000, 20, said);
+  ASSERT_EQ(body.why(), BodyWhy::none);
+  const std::size_t before = said.changes.size();
+  std::vector<BodyEvent> after;
+  for (std::uint64_t at = 40'000; at < 80'000; at += 20) {
+    daq::Block b = cut(samples, at, at + 20);
+    b.arrived_ns += 20'000'000;
+    for (const BodyEvent& e : body.block(b)) after.push_back(e);
+    for (const BodyChange& c : body.changes()) said.changes.push_back(c);
+    if (body.why() != BodyWhy::none) {
+      EXPECT_FALSE(body.at(0, b.arrived_ns));
+    }
+  }
+  ASSERT_EQ(said.changes.size(), before + 2);
+  EXPECT_EQ(said.changes[before].why, BodyWhy::starting);
+  EXPECT_NEAR(static_cast<double>(said.changes[before].time_ns), 21.0e9, 0.05e9);
+  EXPECT_EQ(said.changes[before + 1].why, BodyWhy::none);
+  EXPECT_NEAR(static_cast<double>(said.changes[before + 1].time_ns), 22.2e9, 0.3e9);
+  const std::int64_t beat = said.events.back().time_ns;
+  for (const BodyEvent& e : after) {
+    if (e.found_ns < said.changes[before + 1].time_ns) continue;
+    EXPECT_NEAR(static_cast<double>((e.time_ns - beat) % 500'000'000), 20e6, 1e4);  // right again, 20 ms later
+  }
+  EXPECT_GT(after.size(), 30U);
 }
 
 TEST(Body, WithoutTheCardsDelayTheTimesAreArrivals) {

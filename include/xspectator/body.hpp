@@ -36,7 +36,7 @@ struct BodySettings {
   bool operator==(const BodySettings&) const = default;
 };
 
-/// Every time is on the program's clock, placed as sound's samples are, the card's stated delay taken off.
+/// Every time is on the program's clock, placed by the card's count (sample_clock.hpp), the card's stated delay taken off.
 struct BodyEvent {
   BodyKind kind{};
   std::uint64_t number = 0;             ///< of its kind, from 0
@@ -46,7 +46,7 @@ struct BodyEvent {
   std::optional<std::int64_t> next_ns;  ///< the first of its kind to come after `found_ns`; none until ten were judged
   float next_error_ms = 0;              ///< NaN when `next_ns` is none
   float period_ms = 0;                  ///< the median of the last five intervals
-  bool by_arrival = false;              ///< the card's delay is not stated: the times are its samples' arrival
+  bool by_arrival = false;              ///< the card's delay is not stated, and so is still in the times
   bool one_missed = false;              ///< the second breath in, or out, in a row
   bool operator==(const BodyEvent&) const = default;
 };

@@ -12,6 +12,8 @@
 #include <stdexcept>
 #include <string>
 
+#include "xspectator/sample_clock.hpp"
+
 namespace xspectator {
 
 namespace {
@@ -495,21 +497,21 @@ struct Body::State {
         code_column(place_of(card, daq::Channel::barcode_raw)),
         group(group_of(card.rate_hz)),
         rate_hz(card.rate_hz),
-        card_delay_ns(card.delay_ms ? daq::ns_of_ms(*card.delay_ms) : 0),
         by_arrival(!card.delay_ms),
         volts_low(facts.volts_low),
         volts_high(facts.volts_high),
         filter(undo(facts, settings.wait_ms)),
+        clock(card),
         code(card.rate_hz, settings.barcode_quiet_ms),
         finders(finders_of(sensor, steps, facts)),
         x(2 * filter.taps.size()),
         y(size_of(steps.longest + steps.quiet) + 8),
-        times(size_of(steps.longest) + filter.ahead + 8),
         // Two events of a kind lie at least the shortest interval apart, and a block may complete its own length of them
         // and the stretch watched before it.
         events(finders.size() * (size_of((std::int64_t{kBodyBlockMostMs} + steps.longest) / steps.shortest) + 3)),
-        // One for each millisecond, one for a gap, and one more in a millisecond that ends what an event began.
-        changes(kBodyBlockMostMs + 3 + events.size()) {}
+        // One for each millisecond, one for a gap, one for the card's clock, and one more in a millisecond that ends what an
+        // event began.
+        changes(kBodyBlockMostMs + 4 + events.size()) {}
 
   // ---- The card's samples ----
 
@@ -524,12 +526,15 @@ struct Body::State {
       group_lost = in_group > 0;  // its first samples never came
     }
     next_frame = first + b.frames;
+    const std::int64_t end_ns = clock.place(b);
+    if (why == BodyWhy::none && !clock.settled(first))  // the times of late were wrong: not measured until they are believed
+      say(BodyWhy::starting, last_ns + static_cast<std::int64_t>(1e9 / rate_hz));
     for (std::uint32_t i = 0; i < b.frames; ++i) {
-      std::int64_t placed = b.arrived_ns - card_delay_ns -
-                            static_cast<std::int64_t>(std::floor(static_cast<double>(b.frames - 1 - i) * 1e9 / rate_hz));
+      std::int64_t placed = end_ns - static_cast<std::int64_t>(std::floor(static_cast<double>(b.frames - 1 - i) * 1e9 / rate_hz));
       if (any) placed = std::max(placed, last_ns + 1);  // never back
       any = true;
       last_ns = placed;
+      frame_number = first + i;
       const float* frame = b.samples.data() + std::size_t{i} * width;
       sample(frame[column], frame[code_column], placed);
     }
@@ -572,10 +577,11 @@ struct Body::State {
       if (!running) {
         running = true;
         length = 0;
+        stretch_frame = static_cast<double>(frame_number) - static_cast<double>(group - 1) / 2;
         learning = true;
         now = BodyWhy::starting;
       }
-      now = good_sample(sum / group, group_ns + (placed - group_ns) / 2, placed).value_or(now);
+      now = good_sample(sum / group, placed).value_or(now);
     }
     if (event_count > had) say(BodyWhy::none, group_ns);  // also when the same millisecond ends it again
     say(now, group_ns);
@@ -590,10 +596,9 @@ struct Body::State {
   // ---- The undone signal ----
 
   /// The next good averaged sample of this stretch. What is said from it on, if anything new.
-  std::optional<BodyWhy> good_sample(double v, std::int64_t middle_ns, std::int64_t found_ns) noexcept {
+  std::optional<BodyWhy> good_sample(double v, std::int64_t found_ns) noexcept {
     const std::size_t taps = filter.taps.size();
     const std::int64_t at = length++;
-    times.put(at, middle_ns);
     const std::size_t place = size_of(at) % taps;  // each is kept twice, so that the last L always lie in one piece
     x[place] = x[place + taps] = v;
     if (size_of(length) < taps) return std::nullopt;
@@ -655,6 +660,7 @@ struct Body::State {
     f.foot_ns = time_of(f.foot()) - f.delay_ns;
     for (const Finder& one : finders)
       if (one.count < kLast) return BodyWhy::starting;
+    if (!clock.settled(frame_number)) return BodyWhy::starting;
     if (event_count < events.size()) {  // always: see the constructor
       BodyEvent& e = events[event_count++];
       e.kind = f.kind;
@@ -672,13 +678,9 @@ struct Body::State {
     return BodyWhy::none;
   }
 
-  /// The placed time of a place between two averaged samples.
+  /// The time of a place between two averaged samples, by what is known of the card's clock now and not when they came.
   std::int64_t time_of(double n) const noexcept {
-    const double oldest = static_cast<double>(times.oldest());
-    if (n < oldest) return times(times.oldest()) - std::llround((oldest - n) * kStepNs);
-    const auto before_it = std::min(static_cast<std::int64_t>(n), times.newest() - 1);
-    const std::int64_t t = times(before_it);
-    return t + std::llround((n - static_cast<double>(before_it)) * static_cast<double>(times(before_it + 1) - t));
+    return clock.time_of(stretch_frame + n * group);
   }
 
   std::optional<Predicted> at(const Finder& f, double phase, std::int64_t after_ns) const noexcept {
@@ -702,16 +704,17 @@ struct Body::State {
   const std::size_t width, column, code_column;
   const std::uint32_t group;  // the card's samples in one averaged one
   const double rate_hz;
-  const std::int64_t card_delay_ns;
   const bool by_arrival;
   const double volts_low, volts_high;
   const BodyFilter filter;
+  SampleClock clock;
   BarcodeAlive code;
   std::vector<Finder> finders;  // `breath_in` before `breath_out`
 
   std::uint64_t next_frame = 0;
   bool any = false;  // a sample has come
   std::int64_t last_ns = 0;  // the last one's placed time
+  std::uint64_t frame_number = 0;  // its number
   // The group that is being filled:
   std::uint32_t in_group = 0;
   std::int64_t group_ns = 0;
@@ -721,9 +724,9 @@ struct Body::State {
   // The stretch without a gap:
   bool running = false;
   std::int64_t length = 0;       // its averaged samples so far
+  double stretch_frame = 0;      // the middle of the first one, as a frame's number
   std::vector<double> x;         // the last L of them, twice
   Ring<double> y;                // the undone signal
-  Ring<std::int64_t> times;      // the averaged samples' times
   bool learning = true;          // the signal is only watched yet, from `first` on
   std::int64_t first = 0;
   double low = kInf, high = -kInf;
@@ -758,6 +761,7 @@ std::optional<Predicted> Body::at(double phase, std::int64_t after_ns) const noe
 void Body::lost() noexcept {
   state_->event_count = state_->change_count = 0;
   state_->gone();
+  state_->clock.restart();
 }
 
 }  // namespace xspectator

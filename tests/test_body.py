@@ -656,20 +656,53 @@ def arrivals(late_ms, block_frames: int, card=CARD) -> list[int]:
     return np.round(np.maximum.accumulate(even + np.asarray(late_ms) * 1e6) - even).astype(np.int64).tolist()
 
 
-@pytest.mark.parametrize("channel, facts, settings", [("PULSE", PULSE, HEART), ("BREATH", BREATH, BREATHS)])
-def test_blocks_that_arrive_unevenly_move_the_times_and_nothing_else(tmp_path, channel, facts, settings):
-    """The times follow the arrival, as sound's do: by no more than the lateness, and the stated error does not know of it."""
-    body = _body(seconds=60.0)
-    late = np.random.default_rng(4).uniform(0, 5, 6000)
-    late[3000] = 50.0
+BOTH = pytest.mark.parametrize("channel, facts, settings", [("PULSE", PULSE, HEART), ("BREATH", BREATH, BREATHS)])
+
+
+def moved_ms(even: dict, other: dict) -> np.ndarray:
+    """How much later the same events are told to have been, ms. All else that is said of them is the same."""
+    a, b = ([(e[0], e[1], e[4], e[6], e[7], e[9]) for e in said["events"]] for said in (even, other))
+    assert a == b and len(a) > 20  # number, stated errors, period
+    return np.array([(y[2] - x[2]) / 1e6 for x, y in zip(even["events"], other["events"])])
+
+
+@BOTH
+def test_a_late_block_moves_nothing(tmp_path, channel, facts, settings):
+    """One block 50 ms late, and those behind it with it, about every 3 s from the first second on: no event moves by over 1 ms,
+    the plan's limit. (Placed by each block's own arrival, up to 50.)"""
+    body = _body(seconds=120.0)
+    late = np.zeros(12_000)
+    late[100::307] = 50.0
     even = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20)
+    held = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20, late_ns=arrivals(late, 20))
+    assert np.abs(moved_ms(even, held)).max() <= 1.0
+    late = np.random.default_rng(4).uniform(0, 5, 12_000)
     uneven = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20, late_ns=arrivals(late, 20))
-    moved = np.array([(b[2] - a[2]) / 1e6 for a, b in zip(even["events"], uneven["events"])])
-    assert len(even["events"]) == len(uneven["events"]) > 20
-    told = [[(e[0], e[1], e[4], e[6], e[7], e[9]) for e in said["events"]] for said in (even, uneven)]
-    assert told[0] == told[1]  # number, stated errors, period
-    held = np.array([abs(e[2] - START_NS - 30.0e9) < 0.1e9 for e in even["events"]])
-    assert moved.min() >= -0.001 and moved[~held].max() <= 5.001 and moved.max() <= 50.001 and moved[~held].std() > 0.5
+    assert np.abs(moved_ms(even, uneven)).max() <= 1.0
+
+
+@BOTH
+@pytest.mark.parametrize("ppm", [-100, 100])
+def test_a_card_whose_clock_runs_apart_is_followed(tmp_path, channel, facts, settings, ppm):
+    """Ten minutes, blocks 0 to 5 ms late: no event further off by more than 2 ms, the plan's limit."""
+    body = _body(seconds=SECONDS)
+    apart = np.arange(1, 60_001) * 10.0 * ppm / 1e6  # ms
+    even = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20)
+    said = _cpp(tmp_path, channel, body.volts, (), facts, settings, block_frames=20,
+                late_ns=arrivals(apart + np.random.default_rng(4).uniform(0, 5, 60_000), 20))
+    should = np.array([(e[2] - START_NS) / 1e6 * ppm / 1e6 for e in even["events"]])
+    assert np.abs(should).max() > 50
+    assert np.abs(moved_ms(even, said) - should).max() <= 2.0
+
+
+def test_the_first_second_tells_nothing_in_either_language():
+    """With rates so fast that eight beats come sooner, `starting` lasts until the card's clock is believed."""
+    t = np.arange(0, 3, 1 / 2000)
+    volts = {"PULSE": (2 + np.exp(-((t % 0.068 - 0.034) ** 2) / (2 * 0.006**2))).astype(np.float32), "BARCODE_RAW": simbody.time_code(t)}
+    facts = replace(BARE, band_low_hz=0.0, band_high_hz=60.0)
+    run = _judged("PULSE", volts, (), facts, replace(HEART, slowest=800, fastest=1000, quiet_ms=10, wait_ms=40))
+    assert 1.0 <= run.events[0].found_s < 1.07 and run.events[0].number == 0
+    assert _why(run, 0.99) is Why.STARTING
 
 
 @pytest.mark.parametrize("facts, wait", [(PULSE, 100), (BREATH, 200)])
@@ -745,18 +778,22 @@ def _session(seed: int) -> dict:
         run = Foretold(body.volts[channel], CARD.rate_hz, facts, settings, code, body.gaps)
         with tempfile.TemporaryDirectory() as folder:
             furthest = assert_same(_cpp(Path(folder), channel, body.volts, body.gaps, facts, settings), run)
+            late = arrivals(np.random.default_rng([seed, 23]).uniform(0, 5, 60_000), 20)  # blocks of 10 ms
+            uneven = _cpp(Path(folder), channel, body.volts, body.gaps, facts, settings, block_frames=20, late_ns=late)["events"]
+            assert len(uneven) == len(run.events)
         for kind, true in kinds.items():
             events = [e for e in run.events if e.kind is kind]
             pairs = _pairs(true, [e.time_s for e in events], REACH_S[kind])
             owed = owed_of(true, kind, script)
             halves = [said for k, said in run.halves if k is kind and said is not None and said.time_s < SECONDS - 1]
-            told = [e for e in events if e.next_s is not None and e.next_s < SECONDS - 1]
+            foretold = [e for e in events if e.next_s is not None and e.next_s < SECONDS - 1]
+            told = [(e[2] - START_NS) / 1e9 for e in uneven if e[0] == kind]
             out[kind] = {
                 "owed": int(owed.sum()), "found": sum(bool(owed[i]) for i, _ in pairs), "sent": len(events),
                 "false": len(events) - len(pairs), "cpp_ns": furthest, "off": [(events[j].time_s - true[i]) * 1000 for i, j in pairs],
-                "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - BASE_MS / 1000 for e in events],
-                "next_off": _off_ms([e.next_s for e in told], true).tolist(), "next_stated": [e.next_error_ms for e in told],
-                "ahead": [round((e.next_s - e.time_s) / (e.period_ms / 1000)) for e in told],
+                "off_uneven": [(told[j] - true[i]) * 1000 for i, j in pairs], "stated": [events[j].error_ms for _, j in pairs], "late": [e.found_s - e.time_s - BASE_MS / 1000 for e in events],
+                "next_off": _off_ms([e.next_s for e in foretold], true).tolist(), "next_stated": [e.next_error_ms for e in foretold],
+                "ahead": [round((e.next_s - e.time_s) / (e.period_ms / 1000)) for e in foretold],
                 "half_off": _off_ms([h.time_s for h in halves], (true[1:] + true[:-1]) / 2).tolist(),
                 "half_stated": [h.error_ms for h in halves],
                 "measured": sum(s.end_s - s.start_s for s in run.spans if s.why is Why.NONE)}
@@ -773,13 +810,15 @@ def standard_session(workers: int = 3, seeds=range(SEEDS)) -> dict[Kind, dict[st
         total = Counter()
         for s in of:
             total.update({k: s[k] for k in ("owed", "found", "sent", "false", "measured")})
-        off, stated, late, next_off, next_stated, ahead, half_off, half_stated = (
+        off, off_uneven, stated, late, next_off, next_stated, ahead, half_off, half_stated = (
             np.array([x for s in of for x in s[k]])
-            for k in ("off", "stated", "late", "next_off", "next_stated", "ahead", "half_off", "half_stated"))
+            for k in ("off", "off_uneven", "stated", "late", "next_off", "next_stated", "ahead", "half_off", "half_stated"))
         out[kind] = {
             "true": total["owed"], "found": total["found"] / total["owed"], "false": total["false"] / total["sent"],
             "near": float((np.abs(off) <= WITHIN_MS[kind]).mean()), "p95_ms": float(np.percentile(np.abs(off), 95)),
             "middle_ms": float(np.median(off)), "covered": float((np.abs(off) <= 2 * stated).mean()),
+            "near_uneven": float((np.abs(off_uneven) <= WITHIN_MS[kind]).mean()),
+            "covered_uneven": float((np.abs(off_uneven) <= 2 * stated).mean()),
             "cpp_ns": max(s["cpp_ns"] for s in of), "least_found": min(s["found"] / s["owed"] for s in of), "stated_ms": float(np.median(stated)),
             "measured": total["measured"] / (SECONDS * len(seeds)), "late_s": float(np.median(late)),
             "late_p95_s": float(np.percentile(late, 95)), "next_p95_ms": float(np.percentile(np.abs(next_off), 95)),
@@ -792,6 +831,7 @@ def standard_session(workers: int = 3, seeds=range(SEEDS)) -> dict[Kind, dict[st
 
 
 def test_the_standard_session_keeps_its_limits():
+    """With blocks that arrive evenly, and with each late by 0 to 5 ms."""
     for kind, said in standard_session().items():
         assert said["true"] > 5000, kind.name
         assert said["cpp_ns"] < NEAR_NS, (kind.name, said)
@@ -799,3 +839,4 @@ def test_the_standard_session_keeps_its_limits():
         assert said["false"] <= FALSE, (kind.name, said)
         assert said["near"] >= NEAR, (kind.name, said)
         assert COVERED[0] <= said["covered"] <= COVERED[1], (kind.name, said)
+        assert said["near_uneven"] >= NEAR and COVERED[0] <= said["covered_uneven"] <= COVERED[1], (kind.name, said)

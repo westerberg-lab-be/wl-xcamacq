@@ -43,6 +43,7 @@ KNOWN, NEW = range(20), range(40, 60)  # the seeds the settings were chosen on (
 CARD_BLOCK = round(tb.CARD.rate_hz * BLOCK_MS / 1000)
 LATE_MS = 5.0  # a block arrives late by an even chance of 0 to this. ASSUMED
 HELD_MS = 50.0  # and once by this, the blocks behind it with it
+APART_PPM = 100  # the most that the card's clock and the program's may differ, by the contract
 HELD_EVERY_S = 20.0  # in a session of its own, so that many such moments are seen
 KINDS = {"PULSE": (Kind.BEAT,), "BREATH": (Kind.BREATH_IN, Kind.BREATH_OUT)}
 NAMES = {Kind.BEAT: "Beat", Kind.BREATH_IN: "Breath in", Kind.BREATH_OUT: "Breath out"}
@@ -81,7 +82,12 @@ def _late(how: str, seed: int) -> list[int]:
         late[round(rng.uniform(60, tb.SECONDS - 60) * 1000 / BLOCK_MS)] = HELD_MS
     if how == "often":
         late[_held(seed)] = HELD_MS
-    return tb.arrivals(late, CARD_BLOCK)
+    return tb.arrivals(late + _ppm(how) / 1e6 * BLOCK_MS * np.arange(1, n + 1), CARD_BLOCK)
+
+
+def _ppm(how: str) -> int:
+    """By how much the card's clock is slow, so that its samples come later and later."""
+    return {"card slow": APART_PPM, "card fast": -APART_PPM}.get(how.removesuffix(", uneven"), 0)
 
 
 def _held(seed: int) -> np.ndarray:
@@ -196,23 +202,19 @@ def _rows(sorts, rows) -> list[str]:
         f"| {name} | {what} | " + " | ".join(text(of[k], k) for k in Kind) + " |" for name, of in sorts for what, text in rows]
 
 
-def _moved(even: list[dict], often: list[dict], seeds) -> str:
-    """What one block held up does, over many such moments: a line of the table, for one kind."""
-    away, touched, moments = [], 0, 0
-    for a, b, seed in zip(even, often, seeds):
+def _moved(even: list[dict], other: list[dict], how: str) -> str:
+    """What the arrival alone does to the same events: a line of the table, for one kind. A clock that runs apart is taken off."""
+    away = []
+    for a, b in zip(even, other):
         assert len(a["times"]) == len(b["times"]) and np.array_equal(a["all_stated"], b["all_stated"])
-        moved = (b["times"] - a["times"]) * 1000
-        there = moved > 0.01
-        moments += len(_held(seed))
-        touched += int(there.sum())
-        away.append(moved[there])
+        away.append((b["times"] - a["times"] * (1 + _ppm(how) / 1e6)) * 1000)
     away = np.concatenate(away)
-    return f"{moments} | {touched} | {np.median(away):.1f} | {away.max():.1f} | {int((away > 10).sum())} | {int((away > 25).sum())}"
+    return f"{len(away)} | {away.mean():.2f} | {away.std():.2f} | {np.abs(away).max():.2f} | {int((np.abs(away) > 1).sum())}"
 
 
 def found_tables(machine: str) -> list[str]:
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True).stdout.strip()
-    ways = ("even", "uneven", "once", "uneven and once", "often")
+    ways = ("even", "uneven", "once", "uneven and once", "often", "card slow, uneven", "card fast, uneven")
     sorts = [("standard, the tests' seeds", simbody.standard, KNOWN, ("even",)), ("standard, new seeds", simbody.standard, NEW, ways),
              ("steady", steady, NEW, ("even",)), ("rising", rising, NEW, ("even",)), ("restless", restless, NEW, ("even",))]
     jobs = [(name, make, seed, how) for name, make, seeds, how in sorts for seed in seeds]
@@ -287,25 +289,22 @@ def found_tables(machine: str) -> list[str]:
                   ("were they wrong by 1.5 times what the files say", rests(1.5)),
                   ("by twice what the files say", rests(2))])]
     lines += ["", "## 8. Blocks that arrive unevenly", "", f"The new standard sessions again. *Uneven*: each block late by an even chance of 0 to {LATE_MS:g} ms (ASSUMED). "
-              f"*Once*: one block of the session late by {HELD_MS:g} ms, and those behind it at the same moment. The card's delay is not stated, so what "
-              "is late on average is in the times.", "", *HEAD]
+              f"*Once*: one block of the session late by {HELD_MS:g} ms, and those behind it at the same moment. The samples are "
+              "placed by the card's own count, which the least late blocks tie to the program's clock.", "", *HEAD]
     for name, how in (("even", new), *((h, h) for h in ways[1:4])):
         lines += _limits(name, by[how], missed)
     arriving = [("even", by[new]), *((h, by[h]) for h in ways[1:4])]
     lines += ["", *_rows(arriving, [
         ("told less true: the middle one; 95 % within, ms", lambda of, k: f"{np.median(_all(of, 'off')):+.1f}; {_p95(_all(of, 'off')):.1f}"),
         ("stated error, the middle one, ms", lambda of, k: f"{np.median(_all(of, 'stated')):.2f}"),
-        (f"within twice it, %, were {LATE_MS / 2:g} ms, the mean lateness when uneven, taken off (ARITHMETIC)", lambda of, k: _pct(
-            _within(_all(of, "off") - LATE_MS / 2, 2 * _all(of, "stated")), 2) if of is not by[new][k] and of is not by["once"][k] else "–"),
         ("half are known within; 95 % within, ms", lambda of, k: f"{np.median(_all(of, 'known')):.0f}; {np.percentile(_all(of, 'known'), 95):.0f}"),
         ("`next`: 95 % within, ms; within twice the stated, %", lambda of, k: f"{_p95(_all(of, 'next_off')):.0f}; "
          f"{_pct(_within(_all(of, 'next_off'), 2 * _all(of, 'next_stated')))}")])]
-    lines += ["", "What the arrival alone moves, the same events told evenly and not, ms:", "", *_rows(arriving[1:], [
-        ("mean; one standard deviation; the most", lambda of, k: "{0:.2f}; {1:.2f}; {2:.1f}".format(*(lambda m: (m.mean(), m.std(), m.max()))(
-            np.concatenate([b["times"] - a["times"] for a, b in zip(by[new][k], of)]) * 1000)))])]
-    lines += ["", f"One block held up by {HELD_MS:g} ms, seen many times: one about every {HELD_EVERY_S:g} s, all others even. No event was lost or added, and no "
-              "stated error changed.", "", "| | Blocks held up | Events moved | By, the middle one, ms | The most, ms | By over 10 ms | By over 25 ms |",
-              "|---|---:|---:|---:|---:|---:|---:|", *(f"| {NAMES[k]} | {_moved(by[new][k], by['often'][k], NEW)} |" for k in Kind)]
+    lines += ["", f"What the arrival alone moves, the same events told evenly and not. *Often*: one block about every {HELD_EVERY_S:g} s late by {HELD_MS:g} ms, "
+              f"{sum(len(_held(seed)) for seed in NEW)} in all. *Card slow* and *fast*: its clock runs {APART_PPM} ppm behind or ahead of the program's, and the blocks are uneven; "
+              "off is then from where the event truly was on the program's clock. No event was lost or added, and no stated error changed.", "",
+              "| Sessions | | Events | Mean, ms | One standard deviation, ms | The most, ms | By over 1 ms |", "|---|---|---:|---:|---:|---:|---:|",
+              *(f"| {how} | {NAMES[k]} | {_moved(by[new][k], by[how][k], how)} |" for how in ways[1:] for k in Kind)]
     lines[at:at] = ["", "**Missed, in this section or section 8:**" + ("" if missed else " none."), *([""] if missed else []), *(f"- {m}" for m in missed)]
     return lines
 

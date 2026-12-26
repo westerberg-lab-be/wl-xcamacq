@@ -222,6 +222,7 @@ def undo(facts: SensorFacts, wait_ms: float) -> tuple[np.ndarray, int]:
 # ---- Finding beats and breaths --------------------------------------------------------------------------------------
 
 NOT_MEASURED_V = -4.90
+SETTLE = 1000  # samples from the start before the card's clock is believed; only blocks can say that it no longer is
 LAST = 8  # rises, intervals and quiet stretches that count; events before the first is sent
 OUTSIDE = 3  # this many of the last eight intervals outside the allowed rates are `unsteady`
 PERIODS = 5  # the prediction's step is the median of this many intervals
@@ -539,7 +540,7 @@ class BodyRef:
 
     def _counted(self, finder: _Rises, now: int) -> None:
         missed, self.before = finder.kind is self.before and len(self.finders) > 1, finder.kind
-        ready = all(f.count >= LAST for f in self.finders)
+        ready = all(f.count >= LAST for f in self.finders) and now >= SETTLE
         self._say(now, Why.NONE if ready else Why.STARTING)
         if not ready:
             return

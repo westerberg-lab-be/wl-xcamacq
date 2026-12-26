@@ -13,9 +13,30 @@ How the pulse clip's and the breath probe's voltages become heartbeats and breat
 box's voltages for the pulse clip and the breath probe. A card lists either, both or neither. One that is not listed is a
 sensor that is not there: never a number, and never "calm".
 
-**Their times** are the frame's, as sound's are (`signals.md`, "Placing samples in time"): one time for every channel of a
-frame, by arrival alone until the card's delay is stated. The order of reading within a frame, less than one sample's time,
+**Their times** are the frame's: one time for every channel of a frame, by "The card's clock" below, and not by each block's arrival as sound's
+still are (`signals.md`, "Placing samples in time"). Until the card's delay is stated it is in every time, and `by_arrival` says so. The order of reading within a frame, less than one sample's time,
 is in no placed time. The sensor's own `delay_ms` is then taken off.
+
+## The card's clock
+
+The card counts its samples evenly. A block's arrival only says where that count lies on the program's clock, and it can be late but never
+early. So **the least late block is believed, and one that is held up moves nothing** (`SampleClock`, `include/xspectator/sample_clock.hpp`).
+- For each block, o = its arrival, less the card's stated `delay_ms`, less its last frame's number / `rate_hz`. The offset believed is
+  **the least o seen, let grow by 100 ppm** of the time counted since that least one, since two clocks may run apart by so much (ASSUMED; the
+  card's sheet is to say). A frame lies at its number / `rate_hz` plus that offset.
+- **An event's time is worked out when it is told,** by what is known then, so blocks that came after its foot mend it too. The times of
+  the samples themselves (`found`, a change's) are those of when they came, and never go back.
+- **Frames that never came change nothing.** `lost()`, or a block whose first frame's number is lower than expected, starts it afresh.
+- **It is not believed at once.** In the first second counted since a start the least late block may not have come yet. No event is told in
+  it: it is `starting`. With the tests' settings the finder itself needs longer.
+- **It can turn out wrong,** when the card loses samples that it does not count, or the program's clock is set. The rule above alone would then stay
+  wrong for minutes and say nothing: 20 ms take 200 s at 100 ppm. So: when ten blocks in a row, over a second at least, all come more than 5 ms later than believed, the last of them
+  is believed; and when one comes more than 5 ms earlier than believed, all before it were late. After either it is
+  `starting` until a second has been counted since that block. Events told before it was noticed keep their wrong times, for a second or a little more. The
+  5 ms, the ten and the second are ASSUMED.
+- **What the stated error holds of it: nothing.** With blocks 0 to 5 ms late what is left is some tenths of a ms
+  (`docs/measurements/simulation/2026-12-26-beats-and-breaths.md`), small beside `delay_error_ms`. Not seen here: lateness that every block shares, which belongs in `delay_ms`; up to 5 ms of it that comes later;
+  and a card whose blocks are longer than a tenth of a second, so that few of them come in the first second.
 
 ## The sensor's file
 
@@ -199,7 +220,7 @@ Then, of the undone signal:
 |---|---|
 | `flat` | no rise found for longer than the longest interval, by any one finder (one too early does not count); or too little range at a start |
 | `unsteady` | three of a finder's last eight intervals outside the allowed rates; or a jump |
-| `starting` | fewer than eight events of each kind since the last gap |
+| `starting` | fewer than eight events of each kind since the last gap; or the card's clock is not believed ("The card's clock") |
 
 `flat` and `unsteady` are gaps too: the finders start afresh. Each is said until an event is found, then `starting` until each
 kind has eight; the eighth is sent. **A drop of juice** on the probe is a jump, and so `unsteady`, until eight breaths have come.
@@ -216,13 +237,10 @@ length.
 `Body` (`include/xspectator/body.hpp`), one for each sensor, takes the card's blocks and gives the same events, reasons and
 predictions as the reference, within 0.05 ms, however the samples are cut into blocks.
 
-- **Times are placed times** ("The channels"), where the reference has frame / rate. An averaged sample's is the middle of its
-  first's and last's; a foot's lies on the straight line between its two neighbors'. A moment predicted is the foot's time plus
-  as many milliseconds as the reference has samples. `by_arrival` says that the card's delay is not stated.
+- **Times are on the program's clock** ("The card's clock"), where the reference has frame / rate; a foot lies between two frames. A moment predicted is the
+  foot's time plus as many milliseconds as the reference has samples. `by_arrival` says that the card's delay is not stated.
 - **A gap** is any block that does not start where the last one ended; one that starts earlier too, since a card that is armed
   again counts from 0. Not taken, and so a gap as well: a block that is not whole frames, or is longer than 10 s.
-- **A block that arrives late moves the times in it by as much,** for nothing here knows that it was late: the stated error does not hold it,
-  and nothing else changes. What that does: `docs/measurements/simulation/2026-12-26-beats-and-breaths.md`; the cure is XA-040.
 - **`lost()`**: the card is gone, `card` from then on. Before the first sample it is `card` too.
 - **`changes()`** gives each change of the reason in the last block, also one that was over again by its end, with the time of the first
   sample of the millisecond it was said of; for a gap, of the first sample that never came. These are the `Span`s' starts.

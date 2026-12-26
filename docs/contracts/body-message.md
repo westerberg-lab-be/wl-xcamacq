@@ -34,7 +34,7 @@ allowed, more than 32 bits of ns hold.
 | 64 | `next_error_ms` | f32 | the next one's error, the same; NaN exactly when `next_ns` is 0 |
 | 68 | `period_ms` | f32 | the median of the last five intervals, ms; NaN in a change |
 | 72 | `why` | u8 | what holds from a change on: 0 measured, 1 card, 2 sentinel, 3 no barcode, 4 flat, 5 clipped, 6 unsteady, 7 starting. 0 in an event |
-| 73 | `flags` | u8 | bit 0: the times are on the rig's clock, which is trusted; bit 1: they are placed by arrival, the card's delay not being stated; bit 2: a breath before this one was missed. Other bits 0 |
+| 73 | `flags` | u8 | bit 0: the times are on the rig's clock, which is trusted; bit 1: the card's delay is not stated, and so is still in them; bit 2: a breath before this one was missed. Other bits 0 |
 | 74 | zero | u16 | 0 |
 | 76 | `crc` | u32 | CRC-32 (zlib's) of the 76 bytes before it |
 
